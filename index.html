@@ -1409,7 +1409,7 @@ function stage2EnsureGoals(){
   if(dirty()&&!confirm('Goals & reflections has unsaved form changes. Close this tab and discard them?'))return;
   await stage2Repository.flush();if(ownsDraft)stage2Session.set('goalsFormFields',null);observer?.disconnect();window.removeEventListener('beforeunload',unload);window.dispatchEvent(new Event('pos:goals-close'));stage2Workspaces.remove('goals');
  }});
- observer=new MutationObserver(()=>{for(const node of baselines.keys())if(!content.contains(node))baselines.delete(node);if(ownsDraft&&!dirty())stage2Session.set('goalsFormFields',null);stage2Workspaces.update();});observer.observe(content,{childList:true,subtree:true});
+ observer=new MutationObserver(()=>{for(const node of baselines.keys())if(!content.contains(node))baselines.delete(node);if(ownsDraft&&!dirty()){const savedDraft=stage2Session.state.goalsFormFields;stage2Repository.flush().then(()=>{if(stage2Session.valid()&&stage2Session.state.goalsFormFields===savedDraft&&!dirty())stage2Session.set('goalsFormFields',null);}).catch(()=>{});}stage2Workspaces.update();});observer.observe(content,{childList:true,subtree:true});
  return entry;
 }
 function Stage2GoalsPortal(){
@@ -1425,7 +1425,7 @@ function Stage2GoalsPortal(){
 
 /* Local release backups. GitHub never receives browser data or credentials. */
 const stage2AppVersion='0.8.4';
-const stage2AppBuild='960b525dc2f726e25cee';
+const stage2AppBuild='e19d165bd1f08b6d309b';
 let stage2UpdateBackups=null;
 class PersonalOSUpdateBackups {
  constructor(repository,{existing=true,version=stage2AppVersion}={}){this.repository=repository;this.workspace=repository.info().id;this.version=version;this.build=stage2AppBuild;this.existing=existing;this.key='pos:update-backups:'+this.workspace;this.started=false;this.busy=false;this.message='';this.error=null;this.available=null;this.startup=this.capture();}
