@@ -24,7 +24,7 @@ Purchased at 36,000 mi (May 2026).
 | Brake fluid flush, 4 spark plugs, air filter replace | ~48,000 | Upcoming |
 | Valve clearance check | ~51,000 (history unknown, may be earlier) | Do not skip |
 | Brake pads | ~2mm left | New Aug 2026, check through caliper window |
-| Sprockets | **Check now** | Original (likely 44k mi). Hooked or shark-finned teeth wear a new chain fast; replace them if so, and the chain will likely need replacing with them |
+| Sprockets | **Check now** | Unknown age (possibly original, 44k mi). Hooked or shark-finned teeth wear a new chain fast; replace them if so, and the chain will likely need replacing with them |
 | Chain | ~15–20k after Sep 2026 (sooner on worn sprockets) | New. Check slack often in the first few hundred miles (new chains stretch early) |
 | Tires | <2mm tread, or 5–6 years from DOT date | New. Mileage not recorded, so track by tread depth |
 | Fork oil | ~60,000 | Later |
