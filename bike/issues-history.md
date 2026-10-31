@@ -30,9 +30,9 @@
 - One roller at the connecting link loose; chain goes tense at that point and doesn't seat on the sprocket.
 - Diagnosis: failing/loose master link. A safety issue, since the chain could separate.
 - Recommended fix: DID 525VX3 118-link kit with sprockets and a rivet master link.
-- **Resolved:** chain replaced in September 2026 (whether sprockets were too is unconfirmed).
+- **Resolved:** chain replaced in September 2026. Sprockets were **not** replaced, so check their teeth: worn sprockets shorten the new chain's life.
 
 ## Sep 2026: rear flat
 - Tubeless; plugged with the road kit (tread puncture only). Plug is temporary: patch or replace the tire.
-- Both tires have since been replaced.
+- The flat came before the new tires, so the plugged tire is no longer on the bike.
 - Note on buying tires: check DOT date codes; avoid tires more than a few years old.
