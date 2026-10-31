@@ -36,3 +36,9 @@
 - Tubeless; plugged with the road kit (tread puncture only). Plug is temporary: patch or replace the tire.
 - The flat came before the new tires, so the plugged tire is no longer on the bike.
 - Note on buying tires: check DOT date codes; avoid tires more than a few years old.
+
+## 2026-10-31: right heated grip not heating (left works)
+- Left works, so power, fuse, switch and controller are fine. The fault is in the right grip's own circuit.
+- Likely causes, most likely first: wire broken or chafed where it flexes with the throttle; loose/corroded connector; burned-out heating element.
+- Test: unplug both grips, measure each element's resistance with the multimeter. Left gives a few ohms; right reading OL (open) = broken wire or element.
+- **Status: open.**
