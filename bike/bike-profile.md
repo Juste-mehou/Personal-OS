@@ -28,4 +28,6 @@ Bought for a planned year-long tour of the contiguous US. Budget: $5,000 total; 
 - Heated grips
 - 1" handlebar risers
 - 12V accessory socket (cigarette-lighter style)
-- Generic side cases, added July 2026 (3 mounts per side; extra door brackets added to stiffen them)
+- Side case racks + side cases (July 2026; generic, 3 mounts per side, door brackets added to stiffen them)
+- Top case + top case rack
+- **No center stand** (use a rear paddock stand or the side stand for chain work)

@@ -16,7 +16,7 @@ Need: drain bolt socket (17mm per guide, confirm), oil filter wrench (65mm cup),
 11. **Log date and odometer** in [maintenance-log.md](maintenance-log.md).
 
 ## Chain clean and lube
-1. Bike on center stand (or rear stand).
+1. Rear wheel off the ground with a rear paddock stand (no center stand on this bike). Without one: on the side stand, lube a section, roll the bike forward, repeat.
 2. Chain cleaner on a rag or brush (not blasted at the O-rings), wipe while rotating the wheel.
 3. Scrub rollers with a chain brush, wipe off, dry 5 min.
 4. Lube the **inside** of the chain while slowly rotating the wheel.

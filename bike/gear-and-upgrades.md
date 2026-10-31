@@ -17,7 +17,7 @@ Helmet → jacket → gloves → boots. Don't skip anything safety-related.
 - A CarPlay-style screen draws 5–15W, small next to the stator's ~350–500W. Wire it switched so it can't drain the battery when parked.
 
 ## Upgrade wishlist
-- **Center stand**: Suzuki OEM bolt-on (makes chain work much easier). Check whether the bike already has one.
+- **Center stand**: not on the bike yet. Suzuki OEM bolt-on (makes chain work much easier). Note: the care guide wrongly assumes the bike has one.
 - **Highway pegs**: mount on the Givi crash bars (SW-Motech, Givi, Kuryakyn).
 - **Leg/side wind**: Givi or SW-Motech lowers, hand guards.
 - **Better side-case mounting**: model-specific rack if the generic setup keeps loosening.

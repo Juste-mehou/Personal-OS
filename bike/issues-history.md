@@ -20,6 +20,7 @@
 
 ## Jul 2026: brake pads due (front and rear)
 - Researched EBC HH sintered pads (stock spec). Avoid generic SOLLON pads.
+- **Resolved:** front and rear pads replaced in August 2026.
 
 ## Jul 2026: generic side cases feel flimsy
 - 3-point mount is stable by design. Adding a rigid welded 4th point can create a fatigue crack point.
@@ -28,8 +29,10 @@
 ## 2026-09-03: chain noise, tight spot at master link
 - One roller at the connecting link loose; chain goes tense at that point and doesn't seat on the sprocket.
 - Diagnosis: failing/loose master link. A safety issue, since the chain could separate.
-- Fix: DID 525VX3 118-link kit with sprockets and a rivet master link. **Confirm if done.**
+- Recommended fix: DID 525VX3 118-link kit with sprockets and a rivet master link.
+- **Resolved:** chain replaced in September 2026 (whether sprockets were too is unconfirmed).
 
 ## Sep 2026: rear flat
 - Tubeless; plugged with the road kit (tread puncture only). Plug is temporary: patch or replace the tire.
+- Both tires have since been replaced.
 - Note on buying tires: check DOT date codes; avoid tires more than a few years old.
