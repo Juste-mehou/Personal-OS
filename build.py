@@ -32,7 +32,7 @@ replace('function Vr(){try{let e=te(),t=', 'async function Vr(){try{let e=await 
 replace('me(e),he(e.read(`@dayStart`)),Br.render', 'me(e),await e.repository.flush(),he(e.read(`@dayStart`)),Br.render')
 replace('catch(e){Br.render((0,Z.jsx)(en,{error:e instanceof Error?e:Error(String(e))}))}', 'catch(e){const status=document.getElementById(`stage2-status`);if(!stage2Repository?.error){status.dataset.state=`error`;status.textContent=`Local database could not be opened. Use the recovery controls below; existing data has not been cleared.`}Br.render((0,Z.jsx)(en,{error:e instanceof Error?e:Error(String(e))}))}')
 replace('e?(Vr(),await new Promise(()=>{}))', 'e?(await Vr(),await new Promise(()=>{}))')
-replace('we=`0.1.3`,Te=`0.1.3-stage1`', 'we=`0.9.0`,Te=`0.9.0-stage2b`')
+replace('we=`0.1.3`,Te=`0.1.3-stage1`', 'we=`0.9.1`,Te=`0.9.1-stage2b`')
 assert s.count('Personal OS · Stage 1 · v')==2
 s=s.replace('Personal OS · Stage 1 · v','Personal OS · Stage 2B · v')
 replace('onClick:Ut,title:`Push saved data to GitHub and confirm it is safe to close`', 'onClick:stage2Finish,title:`Save locally and synchronize before closing`')
@@ -63,6 +63,22 @@ replace('r.note)),r.planned===!1', 'r.note),!d&&g.createElement(Stage2ActivityNo
 # Remove redundant top-level mode and backup launchers; Data & migration remains.
 replace('g.createElement(`button`,{onClick:()=>t(`log`),style:{...Q(e===`log`),fontSize:12,padding:`5px 14px`,fontWeight:e===`log`?500:400}},`Log`),g.createElement(`button`,{onClick:()=>t(`goals`),style:{...Q(e===`goals`),fontSize:12,padding:`5px 14px`,fontWeight:e===`goals`?500:400}},`Goals`),', '')
 replace('g.createElement(`span`,{style:{color:`var(--border2)`,padding:`0 2px`}},`|`),g.createElement(`button`,{onClick:Nn,title:`Export a complete portable backup`,style:{...Q(!1),padding:`3px 9px`,fontSize:11}},`📤 Export`),g.createElement(`label`,{title:`Preview a ZIP or JSON backup`,style:{...Q(!1),padding:`3px 9px`,fontSize:11,cursor:`pointer`,display:`inline-flex`,alignItems:`center`}},`📥 Import`,g.createElement(`input`,{type:`file`,accept:`.json,.zip`,style:{display:`none`},onChange:e=>{e.target.files[0]&&(Pn(e.target.files[0]),e.target.value=``)}})),','')
+# Reuse the inherited calendar while isolating all personal storage and travel actions.
+calendar_start=s.rindex('function pr({allEntries:')
+calendar_end=s.index('function xr(',calendar_start)
+calendar=s[calendar_start:calendar_end]
+# Only copy the calendar declaration, excluding any following top-level helpers.
+match=re.search(r'\}function [A-Za-z_$][\w$]*\(',calendar)
+if match: calendar=calendar[:match.start()+1]
+calendar=calendar.replace('function pr(', 'function Stage2CompanionCalendar(',1)
+calendar=calendar.replace('nn(`cal-color-mode`,function(){return H.get(`cal-color-mode`)||`fullness`})','(0,g.useState)(`fullness`)')
+calendar=calendar.replace('H.get(`goals-v1`)','({reflections:[]})')
+calendar=calendar.replace('on.setGoals(', 'stage2DenyPersonalGoalWrite(')
+# Travel has no companion function; remove its launcher only.
+travel='g.createElement(`button`,{onClick:function(){O(!D),A(null),M(null),P(null),v(null)},style:ke(D)},`✈ Mark travel`)'
+assert travel in calendar
+calendar=calendar.replace(travel,'null')
+s += '\nfunction stage2DenyPersonalGoalWrite(){throw Error(`Personal goals are not writable from companion calendar.`)}\n'+calendar
 # Place integration before UI boot. Declarations above may reference it lazily.
 i=s.index('var Ir=Stage2Migration')
 s=s[:i]+'const companionDefaults='+json.dumps(json.loads((ROOT/'config/companion-templates.json').read_text()),ensure_ascii=False)+';\n'+'\n'.join((ROOT/('src/'+name)).read_text() for name in ['storage.js','graph.js','sync-store.js','sync.js','sync-ui.js','audio.js','reorder.js','review-model.js','review-ui.js','review-import.js','activity-notes.js','relationship-notes.js','duplicate-entry.js','notifications.js','session.js','goals-workspace.js','update-backups.js','expenses.js','schedule.js','workspaces.js','companion-plan.js','companion.js','integration.js'])+'\n'+s[i:]
@@ -70,7 +86,7 @@ if '--test' in sys.argv:
  i=s.index('var Br=(0,_.createRoot)')
  s=s[:i]+'''globalThis.stage2Test={get repository(){return stage2Repository},get session(){return stage2Session},get updateBackups(){return stage2UpdateBackups},CompanionPlan,ExpenseItems,PersonalOSSchedule,unzip:It,decodeText:kt,hooks:stage2Hooks,Store:Stage2BStore,Codec:GraphCodec,Coordinator:SyncCoordinator,Transport:SupabaseTransport,Review:PeriodReview,ActivityNotes,RelationshipEntryNotes,reviewSafeHTML,CompanionClient,get sync(){return stage2Sync},app:()=>ne(),parse:Yt,export:Jt,plan:qt,canonical:Gt,validate:Xt,migration:()=>new Stage2Migration(stage2Repository)};'''+s[i:]
 html=original.replace(original.split('<script type="module">',1)[1].split('</script>',1)[0],s)
-html=html.replace('Personal OS Stage 1 v0.1.3','Personal OS Stage 2B v0.9.0').replace('content="0.1.3-stage1"','content="0.9.0-stage2b"')
+html=html.replace('Personal OS Stage 1 v0.1.3','Personal OS Stage 2B v0.9.1').replace('content="0.1.3-stage1"','content="0.9.1-stage2b"')
 html=html.replace('</head>','<link rel="manifest" href="./manifest.webmanifest"><link rel="apple-touch-icon" href="./icons/icon-192.png"><meta name="theme-color" content="#1d6b54"></head>')
 html=html.replace('<div id="root"></div>', '''<aside id="stage2-status" role="status" aria-live="polite">Opening local database…</aside><div id="pos-workspace-shell"><header id="pos-workspace-chrome"></header><div id="pos-workspace-panels"><section id="pos-panel-daily"><div id="root"></div></section></div></div>''')
 css='''.pos-reorder-handle{touch-action:none;-webkit-touch-callout:none;user-select:none;flex-shrink:0;cursor:grab;min-width:32px;min-height:40px;padding:4px;background:transparent;border:0;color:var(--text3);font-size:22px;line-height:1}.pos-reorder-handle:disabled{opacity:.35;cursor:default}.pos-reorder-target{outline:3px solid #1D9E75;outline-offset:-3px}.pos-reorder-source{opacity:.55}.pos-reorder-menu{max-width:380px;width:calc(100% - 40px);padding:20px;border:1px solid var(--border);border-radius:10px;background:var(--bg);color:var(--text)}.pos-reorder-menu button{min-height:44px;padding:8px 12px;margin:4px;border:1px solid var(--border);border-radius:6px;background:var(--bg2);color:var(--text)}.pos-screen-reader{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}#stage2-status{position:sticky;top:0;z-index:12000;max-width:680px;margin:auto;padding:10px 16px;background:var(--ok-bg);color:var(--ok);font:12px/1.5 var(--font);border-bottom:1px solid var(--border)}#stage2-status[data-state=pending]{background:var(--warn-bg);color:var(--warn-tc)}#stage2-status[data-state=error]{background:var(--red-bg);color:var(--red-tc)}#stage2-status p{margin:8px 0}#stage2-status button{padding:8px;margin:4px 8px 4px 0;cursor:pointer;color:var(--text);background:var(--bg);border:1px solid var(--border2);border-radius:5px}'''
