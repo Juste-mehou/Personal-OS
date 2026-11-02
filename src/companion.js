@@ -18,28 +18,29 @@ class CompanionClient {
 }
 function stage2OpenCompanions(link=null){
  if(!link?.companionId)link=null;
- if(stage2Workspaces.has('companions')){stage2Workspaces.select('companions');return;}
+ const workspaceId=link?.companionId?'companion-'+link.companionId:'companion-create';
+ if(stage2Workspaces.has(workspaceId)){stage2Workspaces.select(workspaceId);return;}
  const opener=document.activeElement,client=new CompanionClient(stage2Sync.transport);
  const backdrop=document.createElement('div');backdrop.className='cp-backdrop';
  const shell=document.createElement('section');shell.className='cp-shell';shell.setAttribute('role','region');shell.setAttribute('aria-label','Companions');backdrop.append(shell);
- let closed=false,busy=false,dirty=false,mode='plan',selected=null,snapshot=null,companions=[],pending=null,historyBefore=null,historyEvents=[],generation=0,workData=null,runRequest=null,noticeData=null,focusedRun=null,deviceRequest=null;
+ let planning=null;let closed=false,busy=false,dirty=false,mode='plan',selected=null,snapshot=null,companions=[],pending=null,historyBefore=null,historyEvents=[],generation=0,workData=null,runRequest=null,noticeData=null,focusedRun=null,deviceRequest=null;
  const el=(tag,text,cls)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;};
  const button=(label,fn,parent,cls)=>{const b=el('button',label,cls);b.type='button';b.onclick=fn;parent?.append(b);return b;};
- const header=el('header',undefined,'cp-header'),heading=el('div');heading.append(el('h2','Companions'),el('p','A workspace for continuing responsibilities.','cp-muted'));header.append(heading);
+ const header=el('header',undefined,'cp-header'),heading=el('div');heading.append(el('h2','Companions'),el('p','A workspace for continuing responsibilities.','cp-muted'));header.append(heading);button('Day & goals',()=>{mode='plan';render();},header);
  const close=button('Close Companions',()=>finish(),header);shell.append(header);
  const notice=el('p','Stage C · Background work and owner notifications can be enabled separately. Connected sources and web research come later.','cp-stage');shell.append(notice);
  const tools=el('div',undefined,'cp-tools'),picker=el('select');picker.setAttribute('aria-label','Choose companion');tools.append(picker);button('New companion',()=>navigate(()=>editConfig()),tools);button('Refresh companions',()=>navigate(()=>load(selected)),tools);shell.append(tools);
  const status=el('p','Connecting…','cp-status');status.setAttribute('role','status');shell.append(status);
- const tabs=el('nav',undefined,'cp-tabs');tabs.setAttribute('aria-label','Companion views');shell.append(tabs);
+ const legacy=el('details',undefined,'cp-other-tools');legacy.append(el('summary','Other tools'));shell.append(legacy);const tabs=el('nav',undefined,'cp-tabs');tabs.setAttribute('aria-label','Companion tools');legacy.append(tabs);
  const content=el('div',undefined,'cp-content');shell.append(content);
  const names={plan:'Day & goals',desk:'Overview',matter:'Matters',task:'Tasks',question:'Questions',memory:'Memory',work:'Work routine',runs:'Work history',notifications:'Notifications',settings:'Instructions',history:'History'};
- for(const [key,label] of Object.entries(names))button(label,()=>navigate(async()=>{mode=key;if(key==='history'){historyBefore=null;historyEvents=[];await loadHistory();}else render();}),tabs);
+ for(const [key,label] of Object.entries(names).filter(([key])=>key!=='plan'))button(label,()=>navigate(async()=>{mode=key;if(key==='history'){historyBefore=null;historyEvents=[];await loadHistory();}else render();}),tabs);
  function message(text,error=false){status.textContent=text;status.dataset.error=String(error);stage2Workspaces.update();}
  function keepDraft(){return !dirty||confirm('Discard this unsaved companion draft?');}
  async function navigate(fn){if(busy){message('Wait for the current request to finish.');return;}if(!keepDraft())return;dirty=false;pending=null;try{await fn();}catch(e){fail(e);}}
- function finish(force=false){if(!force&&(busy||!keepDraft())){if(busy)message('Wait for the current request to finish.');return;}closed=true;generation++;clearInterval(authWatch);clearInterval(workWatch);window.removeEventListener('beforeunload',unload);backdrop.remove();stage2Workspaces.remove('companions');}
+ function finish(force=false){if(!force&&(busy||!keepDraft())){if(busy)message('Wait for the current request to finish.');return;}closed=true;generation++;clearInterval(authWatch);clearInterval(workWatch);window.removeEventListener('beforeunload',unload);backdrop.remove();stage2Workspaces.remove(workspaceId);}
  function unload(event){if(dirty||busy||pending){event.preventDefault();event.returnValue='';}}window.addEventListener('beforeunload',unload);
- const workWatch=setInterval(async()=>{if(!stage2Workspaces.isActive('companions')||closed||dirty||busy||!selected||!['desk','runs','notifications'].includes(mode))return;try{const next=await client.call({action:'work_status',companionId:selected});if(stage2Workspaces.isActive('companions')&&!closed&&!dirty&&!busy&&JSON.stringify(next)!==JSON.stringify(workData)){workData=next;await load(selected);}}catch{}},15000);
+ const workWatch=setInterval(async()=>{if(!stage2Workspaces.isActive(workspaceId)||closed||dirty||busy||!selected||!['desk','runs','notifications'].includes(mode))return;try{const next=await client.call({action:'work_status',companionId:selected});if(stage2Workspaces.isActive(workspaceId)&&!closed&&!dirty&&!busy&&JSON.stringify(next)!==JSON.stringify(workData)){workData=next;await load(selected);}}catch{}},15000);
  const authWatch=setInterval(()=>{if(client.key()!==client.identity){content.replaceChildren();snapshot=null;companions=[];finish(true);}},500);
  function fail(e){const missing=/pos_companion_v1|schema cache|PGRST202/.test(e.message);message(missing?'Companion setup is needed. Run 005_companions_stage_a.sql in your existing Supabase SQL Editor, then refresh.':e.message,true);}
  function setBusy(value){busy=value;stage2Workspaces.update();picker.disabled=value;shell.querySelectorAll('.cp-tools button,.cp-tabs button').forEach(b=>b.disabled=value);}
@@ -57,8 +58,8 @@ function stage2OpenCompanions(link=null){
  function render(){
   content.replaceChildren();tabs.querySelectorAll('button').forEach(b=>b.setAttribute('aria-current',String(b.textContent===names[mode])));
   if(!snapshot){content.append(el('h3','Your first companion'),el('p','Create the Legal companion and record its responsibilities. AI work stays disabled until you configure and enable its work routine.'));button('Create Legal companion',()=>editConfig(null,'legal'),content,'cp-primary');return;}
-  const c=snapshot.companion;content.append(el('h3',c.config.name),el('p',c.config.kind+' · '+(c.config.status==='paused'?'Paused':'Setup')+' · '+c.config.timezone,'cp-muted'));
-  if(mode==='plan'){new CompanionPlan(client,selected,snapshot.records,content,c.config.timezone).open();return;}
+  const c=snapshot.companion;heading.querySelector('h2').textContent=c.config.name;tools.hidden=true;notice.hidden=true;content.append(el('h3',c.config.name),el('p',c.config.kind+' · '+(c.config.status==='paused'?'Paused':'Setup')+' · '+c.config.timezone,'cp-muted'));
+  if(mode==='plan'){if(!planning||planning.id!==selected)planning=new CompanionPlan(client,selected,snapshot.records,content,c.config.timezone);planning.host=content;planning.openGoals=()=>stage2OpenCompanionGoals(planning,c.config.name);planning.doc?planning.render():planning.open();return;}
   if(mode==='notifications'){renderNotifications();return;}if(mode==='briefing'){renderFocusedRun();return;}if(mode==='work'){editWork();return;}if(mode==='runs'){renderRuns();return;}
   if(mode==='settings'){editConfig(c);return;}
   if(mode==='history'){renderHistory();return;}
@@ -242,6 +243,6 @@ function stage2OpenCompanions(link=null){
   if(!historyEvents.length)content.append(el('p','No history yet.'));if(historyBefore)button('Load older history',()=>loadHistory(historyBefore).catch(fail),content);
  }
  function download(){const blob=new Blob([JSON.stringify({format:'personal-os-companion-stage-b',exportedAt:new Date().toISOString(),...snapshot,work:workData},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=el('a');a.href=url;a.download='personal-os-companion-snapshot.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);message('Snapshot downloaded. History is retained separately on the backend; see the Stage A backup guide.');}
- stage2Workspaces.mount('companions',backdrop,{label:'Companions',close:()=>finish(),state:()=>({dirty,busy,error:!!pending&&!busy})});
- close.focus();load(link?.companionId).then(async ok=>{if(!ok||!link)return;if(selected!==link.companionId){message('This notification belongs to a different account or an unavailable companion.',true);return;}if(link.runId){await openBriefing(link.runId);}else{mode='notifications';render();}}).catch(fail);
+ stage2Workspaces.mount(workspaceId,backdrop,{label:link?.name||'New companion',close:()=>finish(),state:()=>({dirty,busy,error:!!pending&&!busy})});
+ close.focus();load(link?.companionId).then(async ok=>{if(!ok)return;const entry=stage2Workspaces.entries.get(workspaceId);if(entry&&snapshot){entry.label=snapshot.companion.config.name;entry.tab.setAttribute('aria-label',entry.label);entry.tab.querySelector('.pos-tab-label').textContent=entry.label;}if(!link){editConfig();return;}if(selected!==link.companionId){message('This notification belongs to a different account or an unavailable companion.',true);return;}if(link.runId){await openBriefing(link.runId);}else{mode='plan';render();}}).catch(fail);
 }
