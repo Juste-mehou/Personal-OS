@@ -1,8 +1,8 @@
 # Personal OS Companion Architecture
 
 **Owner:** Juste Mehou  
-**Architecture:** 4.0 — November 3, 2026  
-**Current frontend baseline:** Personal OS v0.9.3; v0.9.4 implements the manual life-model transition described below  
+**Architecture:** 4.1 — November 3, 2026  
+**Current frontend baseline:** Personal OS v0.9.5; manual life model and cumulative activity history, with worker integration still pending  
 **Existing companion backend:** legacy migrations 005–011; manual planning 012–013; life-model migration 014 supplied with this increment; hosted installation details require confirmation where noted.  
 **Document purpose:** explain what exists, define the agreed redesign, and specify a staged route to implementation. Updating this document does not deploy the redesign.
 
@@ -57,7 +57,7 @@ These frontend releases were merged and checked on the live Netlify site. Deskto
 | Providers | OpenAI, Claude and optional trusted-computer local adapter; default/matter/task profile routing. | Do not infer that every provider/local adapter has completed a live test. |
 | Domain instructions | Generic execution policy plus saved companion-specific standards; migration 011 and configuration history. | Source implementation exists; exact latest hosted worker/migration revision is not independently established here. |
 | Communication, legacy Stage C | Supplied email/Web Push worker, delivery outbox, quiet hours, devices and links to saved briefings. | Owner explicitly says email and phone communication setup is not completed. End-to-end delivery is unconfirmed. |
-| Redesigned companion experience | v0.9.0–0.9.3 supplied manual day planning, independent goals, exact taxonomy, per-companion tabs, shared Calendar/Goals UI, rich notes and autosaving. v0.9.4 adds taxonomy-derived naming, continuity, scoped questions, reviewed continuation and legacy incorporation. | Autonomous execution from the day plan, artifacts, source grants and context retrieval remain pending. Hosted 014 installation must be confirmed. |
+| Redesigned companion experience | v0.9.0–0.9.3 supplied manual day planning, independent goals, exact taxonomy, per-companion tabs, shared Calendar/Goals UI, rich notes and autosaving. v0.9.4 adds taxonomy-derived naming, continuity, scoped questions, reviewed continuation and legacy incorporation. v0.9.5 adds editable cumulative activity history, goal filtering, related reflections and manual HTTPS source/output references; it groups legacy tools and removes duplicate Overview navigation. | Autonomous execution from the day plan, artifacts, source grants and context retrieval remain pending. Hosted 014 installation must be confirmed. |
 
 ### 2.3 Execution reliability: diagnostic progress and remaining gates
 
@@ -123,7 +123,19 @@ Example Legal activity, not a pre-created instruction:
 - Entry notes: Inventory the supplied research evidence. Work from existing materials before requesting new ones.
 - Results: Linked output files, records actually examined and coverage limitations.
 
-### 4.3 Manual intervention
+### 4.3 Notes, activity history and outputs
+
+Each dated entry has two narrative fields: brief notes visible while collapsed, and longer editor notes. Its completed-work/result field remains a compatibility/completion signal, not a third independent notebook. The taxonomy activity has an optional description defining what the activity means. Its cumulative history is a view of original dated entries, not copied text appended to that description. Editing brief or editor notes from history updates the original entry and uses the same local-draft/cloud-autosave path.
+
+Activity history includes dates, brief notes, formatted editor notes, questions, results and source/output references. All work / goal filtering disambiguates reuse of an activity for different goals; ancestor-goal selection includes descendants. Companion-wide and goal/entry-linked reflections provide the interpretive layer and remain editable in Goals & reflections. Later conclusions belong in later dated entries with links back; AI must not silently rewrite prior understanding. Owner corrections remain supported and revision history preserves saved versions.
+
+Evidence is a role played by sources supporting a claim, not another notebook. Notes must distinguish owner-reported claims, source observations, interpretations and uncertainty. A source reference records origin, consulted date and what it supports; an output reference identifies what the work produced. Notes can contain working links, but a link alone never proves the model read or verified its contents.
+
+Each entry exposes Sources & outputs. The v0.9.5 implementation supports manually linked HTTPS references with title, type, recorded-version URL, optional latest-version URL, basis/limitations and linkage timestamp. It does not upload files, verify availability, generate artifacts or confer repository access. For GitHub, use the commit-specific file URL as the recorded version and the branch URL for latest. Deleting a reference does not delete external bytes. Duplicating an entry does not claim its previous outputs were produced again.
+
+Execution history describes actual worker sessions/attempts, provider, usage, errors and checkpoints. One entry can have many attempts; failures do not create fictitious new activities. The target UI places collapsed execution details on the entry and retains aggregate troubleshooting. Until worker-to-entry linkage exists, current Execution history remains a separate tool; no association is guessed by title or date.
+
+### 4.4 Manual intervention
 
 The owner can add/reorder/edit activities and revise goals at any level. Notes can explain why. A moved activity with the note “Wait until after my meeting” must not be silently pulled back by the next planning pass.
 
@@ -145,8 +157,9 @@ Routine replanning within approved scope does not require repeated approvals. Pr
 | Run | Durable execution session for an activity/focus. Can include multiple steps/attempts. |
 | Attempt | One actual provider/tool invocation, with its own outcome, usage and retry identity. |
 | Question | Missing information and why it matters; answer, deferral or decline is recorded. |
-| Memory | Reusable attributed fact, preference, decision, assumption or lesson. |
-| Handover | Concise continuation record after work; not the only source of truth. |
+| Activity history | Derived view of original dated entries, brief/editor notes, questions, sources and outputs under one taxonomy activity; optional goal-hierarchy filter. No duplicate appended notebook. |
+| Memory | The use of durable goals, notes, reflections, questions and outputs for continuity, not a separate target notebook/entity. Legacy memory records remain until reviewed incorporation. |
+| Handover | A concise next-step/checkpoint note in the entry, not a separate competing narrative. |
 | Artifact | Durable output with immutable versions, actual stored bytes, provenance and access rules. |
 | Source | Original material available through an authorized source connection or upload. |
 | Reflection | Review of intentions, results, blockers, lessons and proposed changes over a period. |
@@ -311,10 +324,13 @@ The OS owns the persistent record, so changing model does not erase the companio
 
 ### 8.2 Context bundle
 
+Before continuing an activity, assemble its goals, earlier entries, reflections, unresolved questions and outputs. Notes record what happened; reflections explain what changed in priorities or approach and why. Include relevant owner corrections and broader companion reflections, not only the most recent same-day note. Preserve source IDs/revisions and record which reflections were supplied. The current UI surfaces related reflections; automatic bounded retrieval and provider submission remain worker-integration work.
+
+
 | Layer | Contents |
 |---|---|
 | Always-required authority | Companion identity, Compass, standing policy, access/tool limits and protected owner constraints. |
-| Current direction | Relevant independent goals, current weekly plan and recent owner changes. |
+| Current direction | Relevant independent goals, current weekly plan, reflections at daily/weekly/monthly/broader levels, and recent owner changes. |
 | Active work | Taxonomy activity and dated entry, goal, rationale, dependencies, completion criteria and prior useful outputs. |
 | Recent continuity | Recent execution result, unanswered questions, concise handover and material changes. |
 | Retrieved evidence | Relevant source passages, original notes, past decisions and artifact contents actually retrieved. |
@@ -325,7 +341,7 @@ Retrieval-augmented generation means locating relevant stored material and suppl
 
 ### 8.3 Memory maintenance
 
-After useful work, propose/store permitted durable lessons, update a concise handover, and retain detailed source/work records. Scope memories by companion, project and activity as appropriate. Resolve contradictions by source and recency rather than silently blending them. Owner corrections can supersede a memory while preserving history.
+After useful work, record durable lessons, observations and continuation steps in the dated entry and update permitted goals/reflections. Retrieve these originals instead of maintaining a second Memory notebook. A future current-understanding summary is an optional rebuildable index with links to supporting entries, never an independent authority or mandatory writing surface. Resolve contradictions by source and recency rather than silently blending them; subsequent notes record changed understanding while preserving earlier history.
 
 Permission revocation applies at retrieval and commit, and marks/invalidate affected indexes and derived summaries as needed. It cannot unsend material already transmitted to a provider or guarantee deletion of independent backups. No claim is made that this revocation workflow is implemented today.
 
@@ -333,7 +349,7 @@ Permission revocation applies at retrieval and commit, and marks/invalidate affe
 
 ### 9.1 Owner-facing behavior
 
-An activity can request a spreadsheet, PDF, image, document, presentation, dataset, code project or written output. The companion selects configured tools, creates the file, validates it, stores it privately and attaches it to that activity. The OS shows preview, download, versions and GitHub access where applicable. A collection view supports finding artifacts across activities.
+An activity can request a spreadsheet, PDF, image, document, presentation, dataset, code project or written output. The companion selects configured tools, creates the file, validates it, stores it privately and attaches it to that activity. The OS shows preview, download, versions and GitHub access where applicable. Activity history displays outputs beside their producing or revising entry. A recorded immutable version and a latest-version link serve different purposes: Monday retains Monday’s result when Wednesday revises the same logical file. A collection view may support finding artifacts across activities if needed; it is not another mandatory primary tab.
 
 Existing text-only work does not already supply a file execution environment. Text/code/SVG/HTML content can be generated and saved; document binaries generally need document-building tools or code; generated imagery needs an image-generation capability. Capability availability is explicit per profile/executor.
 
@@ -408,13 +424,19 @@ The redesigned UI should look unified without putting companion records through 
 
 ### 13.2 Additive migration strategy
 
-Proposed entity groups: companion goals/versions and source-goal links; companion taxonomy and mappings; weekly/daily plans; activities/journal; taxonomy activity/entry/run/attempt links; source grants and context manifests; artifacts/versions; memories and reviews; audit events and budget records.
+Proposed entity groups: companion goals/versions and source-goal links; companion taxonomy and mappings; weekly/daily plans; activities/journal; taxonomy activity/entry/run/attempt links; source grants and context manifests; artifacts/versions; original entry notes and reflections plus optional rebuildable retrieval indexes; audit events and budget records.
 
 The current planning document contains taxonomy, goals, dated entries, reflections and scoped questions. Migration 014 validates question dependencies and canonicalizes entry names while retaining original assignment wording in notes. Legacy matters/tasks remain historical source records: owner-reviewed incorporation records source ID/revision in the destination goal or notes. Do not bulk rename or destroy historical records, guess a bucket/period, or fabricate scheduled time for an old task. Retain old records and history, explicitly map old runs and handovers, and introduce compatibility/version checks. Do not reinterpret a historical run as a full scheduled activity without a transparent migration rule.
 
 New permissions and grants belong in the migrations that add their objects. Preserve RLS and narrow owner/worker APIs. Do not reset the live schema to install a redesign. Ship capable backend first, then enable compatible UI/execution paths. Keep rollback possible without deleting owner work.
 
-### 13.3 Backup and restore
+### 13.3 Legacy transfer and tool retirement
+
+Inventory and preserve existing goals/matters, assignments/tasks, questions/answers, memory, sources, outputs and sessions before mapping them. Matters become goals with explicit period/bucket; assignment details become entry notes using approved taxonomy names; memory becomes attributed notes/sources; unanswered questions retain validation and blocking scope. Historical work lacking reliable timing stays explicitly undated legacy material until correctly represented; never fabricate hours or count it toward daily completion. Preserve IDs, revisions and provenance, verify counts and content, and resolve ambiguous classifications with the owner.
+
+Remove duplicate Overview navigation now; group old goals/assignments/questions/memory under Legacy records (migration). Do not remove their backend while the worker consumes/emits those formats. After reviewed transfer and worker cutover, retire redundant screens. Keep execution diagnostics distinct from change audit, and retain working-hours/provider/settings, notifications and recovery controls for their actual operational functions. No source data is deleted by this interface cleanup.
+
+### 13.4 Backup and restore
 
 A complete companion recovery set includes database records/history, artifact manifests and bytes, repository versions, source originals where retained, and privately managed configuration/credentials. Database restore cannot recreate missing files. Git history is version history, not proof of a complete operational backup.
 
@@ -531,3 +553,7 @@ Owner confirmed all four exact roots, mandatory taxonomy for every real activity
 ### 16.6 Revision 4.0: one representation per concept
 
 Owner decisions supersede the proposed separate task/matter entities: taxonomy supplies names and continuity; details belong in notes; only goals remain, with explicit period/bucket hierarchy. Added scoped questions, validation states and last-resort provisional-work rules; review-driven daily/weekly transition; historical intent preservation; familiar single-companion tabs and reused Goals UI; automatic saving and Recovery-only controls. Updated the domain model, interface, planning, context, routing, storage, migration and roadmap sections accordingly. Existing legacy data remains historical and reviewable rather than silently deleted.
+
+### 16.7 Revision 4.1: notes, reflections and activity history
+
+Parsimony now applies to memory/evidence as well as tasks/matters. Two narrative note fields on dated entries supply cumulative activity history without copying; taxonomy descriptions remain definitions. Reflections are explicit continuation context. Sources support claims; outputs retain recorded and latest versions. Execution attempts and audit changes remain technical records, not extra notes or activities. v0.9.5 implements editable history, goal filtering, related reflections, manually linked source/output references and grouped legacy tools. It does not migrate live owner records, retrieve artifact contents, connect private GitHub output repositories, or change the legacy AI worker. No additional SQL migration is required beyond 014 for these UI fields. Next gates are a verified companion-data inventory/backup, reviewed mapping, worker context/execution contract, and private artifact generation/storage.
