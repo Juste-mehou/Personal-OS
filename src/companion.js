@@ -26,8 +26,8 @@ function stage2OpenCompanions(link=null){
  let planning=null;let closed=false,busy=false,dirty=false,mode='plan',selected=null,snapshot=null,companions=[],pending=null,historyBefore=null,historyEvents=[],generation=0,workData=null,runRequest=null,noticeData=null,focusedRun=null,deviceRequest=null;
  const el=(tag,text,cls)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;};
  const button=(label,fn,parent,cls)=>{const b=el('button',label,cls);b.type='button';b.onclick=fn;parent?.append(b);return b;};
- const header=el('header',undefined,'cp-header'),heading=el('div');heading.append(el('h2','Companions'),el('p','A workspace for continuing responsibilities.','cp-muted'));header.append(heading);button('Day & goals',()=>{mode='plan';render();},header);
- const close=button('Close Companions',()=>finish(),header);shell.append(header);
+ const header=el('header',undefined,'cp-header'),heading=el('div');heading.append(el('h2','Companions'),el('p','A workspace for continuing responsibilities.','cp-muted'));header.append(heading);const backToDay=button('Return to day',()=>{mode='plan';render();},header);backToDay.hidden=true;
+ const close=heading;close.tabIndex=-1;shell.append(header);
  const notice=el('p','Stage C · Background work and owner notifications can be enabled separately. Connected sources and web research come later.','cp-stage');shell.append(notice);
  const tools=el('div',undefined,'cp-tools'),picker=el('select');picker.setAttribute('aria-label','Choose companion');tools.append(picker);button('New companion',()=>navigate(()=>editConfig()),tools);button('Refresh companions',()=>navigate(()=>load(selected)),tools);shell.append(tools);
  const status=el('p','Connecting…','cp-status');status.setAttribute('role','status');shell.append(status);
@@ -56,7 +56,7 @@ function stage2OpenCompanions(link=null){
  }
  picker.onchange=()=>{const id=picker.value;picker.value=selected||'';navigate(()=>{mode='plan';return load(id);});};
  function render(){
-  content.replaceChildren();tabs.querySelectorAll('button').forEach(b=>b.setAttribute('aria-current',String(b.textContent===names[mode])));
+  content.replaceChildren();backToDay.hidden=mode==='plan';tabs.querySelectorAll('button').forEach(b=>b.setAttribute('aria-current',String(b.textContent===names[mode])));
   if(!snapshot){content.append(el('h3','Your first companion'),el('p','Create the Legal companion and record its responsibilities. AI work stays disabled until you configure and enable its work routine.'));button('Create Legal companion',()=>editConfig(null,'legal'),content,'cp-primary');return;}
   const c=snapshot.companion;heading.querySelector('h2').textContent=c.config.name;tools.hidden=true;notice.hidden=true;content.append(el('h3',c.config.name),el('p',c.config.kind+' · '+(c.config.status==='paused'?'Paused':'Setup')+' · '+c.config.timezone,'cp-muted'));
   if(mode==='plan'){if(!planning||planning.id!==selected)planning=new CompanionPlan(client,selected,snapshot.records,content,c.config.timezone);planning.host=content;planning.openGoals=()=>stage2OpenCompanionGoals(planning,c.config.name);planning.doc?planning.render():planning.open();return;}
