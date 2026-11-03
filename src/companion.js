@@ -33,7 +33,7 @@ function stage2OpenCompanions(link=null){
  const status=el('p','Connecting…','cp-status');status.setAttribute('role','status');shell.append(status);
  const legacy=el('details',undefined,'cp-other-tools');legacy.append(el('summary','Other tools'));shell.append(legacy);const tabs=el('nav',undefined,'cp-tabs');tabs.setAttribute('aria-label','Companion tools');legacy.append(tabs);
  const content=el('div',undefined,'cp-content');shell.append(content);
- const names={plan:'Day & goals',desk:'Overview',matter:'Matters',task:'Tasks',question:'Questions',memory:'Memory',work:'Work routine',runs:'Work history',notifications:'Notifications',settings:'Instructions',history:'History'};
+ const names={plan:'Day & goals',desk:'Overview',matter:'Legacy goals',task:'Legacy assignments',question:'Questions',memory:'Memory',work:'Work routine',runs:'Work history',notifications:'Notifications',settings:'Instructions',history:'History'};
  for(const [key,label] of Object.entries(names).filter(([key])=>key!=='plan'))button(label,()=>navigate(async()=>{mode=key;if(key==='history'){historyBefore=null;historyEvents=[];await loadHistory();}else render();}),tabs);
  function message(text,error=false){status.textContent=text;status.dataset.error=String(error);stage2Workspaces.update();}
  function keepDraft(){return !dirty||confirm('Discard this unsaved companion draft?');}
@@ -67,11 +67,11 @@ function stage2OpenCompanions(link=null){
    content.append(el('p',c.config.purpose,'cp-prose'));if(c.config.priority)content.append(el('p','Current priority: '+c.config.priority,'cp-prose'));
    const cards=el('div',undefined,'cp-cards');for(const kind of ['matter','task','question','memory']){const list=snapshot.records.filter(r=>r.kind===kind),open=list.filter(r=>!['done','cancelled','closed','answered','declined','archived'].includes(r.payload.status));const card=button(names[kind]+' · '+open.length+' active / '+list.length,()=>{mode=kind;render();},cards);card.className='cp-card';}content.append(cards);
    const section=el('section');section.append(el('h4','Start with what you know'),el('p','Add a matter for an ongoing issue, tasks for next steps, questions to resolve, and memory with its source. Records may be entered by you or created by the worker. History records their origin; none is independently verified automatically.'));
-   button('Add matter',()=>editRecord('matter'),section,'cp-primary');content.append(section);
+   section.append(el('p','New work is organized through goals and taxonomy-named activity entries. Existing legacy records remain available for review.'));content.append(section);
    renderWorkSummary();content.append(el('p','Connected sources and web research are not available yet. Configure owner delivery in Notifications.','cp-muted'));
    button('Download companion snapshot',()=>download(),content);return;
   }
-  const kind=mode,items=snapshot.records.filter(r=>r.kind===kind);button('Add '+kind,()=>editRecord(kind),content,'cp-primary');
+  const kind=mode,items=snapshot.records.filter(r=>r.kind===kind);if(!['task','matter'].includes(kind))button('Add '+kind,()=>editRecord(kind),content,'cp-primary');
   if(!items.length)content.append(el('p','No '+names[kind].toLowerCase()+' yet.'));
   for(const r of items){const article=el('article',undefined,'cp-record');article.append(el('h4',r.payload.title));const matter=snapshot.records.find(m=>m.id===r.matter_id);article.append(el('p',[r.payload.status,r.payload.priority,matter?'Matter: '+matter.payload.title:null].filter(Boolean).join(' · '),'cp-muted'));
    if(r.payload.body)article.append(el('p',r.payload.body,'cp-prose'));if(kind==='task'&&r.payload.dueDate)article.append(el('p',(r.payload.dateKind==='verified'?'Verified deadline':r.payload.dateKind==='followup'?'Follow-up':'Working target')+': '+r.payload.dueDate));
