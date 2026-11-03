@@ -1,0 +1,21 @@
+/* Personal Goals UI components, supplied exclusively with companion-owned records. */
+function CompanionGoalsView({plan}){
+ const [view,setView]=g.useState('reflections'),[,refresh]=g.useState(0);
+ const roots=['work','rel','self','overhead'];
+ const notify=()=>{plan.changed();refresh(v=>v+1);};
+ const compass=plan.doc.goals.find(g=>g.level==='compass');
+ const compassValue=compass?{...compass,description:compass.description??compass.note??'',timeline:compass.timeline||[]}:{id:'compass',title:'Companion compass',description:'',timeline:[]};
+ const nodes=plan.doc.goals.filter(g=>g.level!=='compass').map(g=>({...g,bucket:g.bucket||'work',status:g.uiStatus||({completed:'done',archived:'dropped'})[g.status]||'active',description:g.description??g.note??'',parentId:!g.parentId||g.parentId===compass?.id?'compass':g.parentId}));
+ const setCompass=value=>{let row=plan.doc.goals.find(g=>g.level==='compass');if(!row){row={id:crypto.randomUUID(),level:'compass',status:'active',title:'Companion compass'};plan.doc.goals.push(row);}Object.assign(row,value,{id:row.id,level:'compass',status:'active'});for(const g of plan.doc.goals)if(g.level==='annual')g.needsReview=true;notify();};
+ const save=value=>{const row=plan.doc.goals.find(g=>g.id===value.id);if(!row)return;Object.assign(row,value,{uiStatus:value.status,status:({done:'completed',deferred:'active',dropped:'archived'})[value.status]||'active',parentId:value.parentId==='compass'?(compass?.id||''):value.parentId});for(const child of plan.doc.goals)if(child.parentId===row.id)child.needsReview=true;notify();};
+ const review=id=>{const row=plan.doc.goals.find(g=>g.id===id);if(row){row.needsReview=false;notify();}};
+ const remove=id=>{const ids=new Set([id]);let changed=true;while(changed){changed=false;for(const g of plan.doc.goals)if(ids.has(g.parentId)&&!ids.has(g.id)){ids.add(g.id);changed=true;}}if(plan.doc.activities.some(a=>ids.has(a.goalId))){plan.status.textContent='This goal is linked to activities. Remove those links before deleting it.';return;}plan.doc.goals=plan.doc.goals.filter(g=>!ids.has(g.id));notify();};
+ const add=(level,period,bucket)=>{if(!roots.includes(bucket))return;const order=['compass','annual','quarterly','monthly','weekly','daily'];const parentPeriod=level==='quarterly'?period.slice(0,4):level==='monthly'?period.slice(0,4)+'-Q'+Math.ceil(Number(period.slice(5,7))/3):'';const parent=nodes.find(g=>g.bucket===bucket&&order.indexOf(g.level)===order.indexOf(level)-1&&g.period===parentPeriod);plan.doc.goals.push({id:crypto.randomUUID(),title:'New goal — edit me',level,period,bucket,parentId:parent?.id||compass?.id||'',status:'active',description:'',needsReview:false});notify();};
+ const reflections=plan.doc.reflections.map(r=>({...r,text:r.text??r.writing??'',tags:r.tags||[],createdAt:r.createdAt||r.from+'T12:00:00'}));
+ const tags=[...new Set(plan.doc.reflections.flatMap(r=>r.tags||[]))];
+ const props={goals:nodes,compass:compassValue,onSave:save,onReview:review,onAdd:add,onDelete:remove};
+ return g.createElement('div',{className:'cp-personal-goals'},g.createElement('div',{style:{display:'flex',gap:4,marginBottom:14}},[['reflections','Reflections'],['monthly','Monthly'],['quarterly','Quarterly'],['annual','Annual'],['compass','Compass']].map(([id,label])=>g.createElement('button',{key:id,onClick:()=>setView(id),style:{...Q(view===id),fontSize:11}},label))),
+ view==='compass'&&g.createElement(Stage2CompanionCompass,{compass:compassValue,onSave:setCompass,onSaveTimeline:timeline=>setCompass({...compassValue,timeline})}),
+ view==='annual'&&g.createElement(Ar,props),view==='quarterly'&&g.createElement(jr,props),view==='monthly'&&g.createElement(Mr,props),
+ view==='reflections'&&g.createElement(Nr,{reflections,allTags:tags,onAdd:r=>{const date=(r.createdAt||new Date().toISOString()).slice(0,10);plan.doc.reflections.push({...r,title:r.text.trim().slice(0,100)||'Reflection',from:date,to:date,writing:r.text});notify();},onUpdate:(id,value)=>{const row=plan.doc.reflections.find(r=>r.id===id);if(row){Object.assign(row,typeof value==='string'?{text:value,writing:value}:{...value,...(value.text!==undefined?{writing:value.text}:{})});row.updatedAt=new Date().toISOString();notify();}},onAddTag:tag=>tag.trim().toLowerCase().replace(/\s+/g,'-'),onDelete:id=>{plan.doc.reflections=plan.doc.reflections.filter(r=>r.id!==id);notify();}}));
+}
