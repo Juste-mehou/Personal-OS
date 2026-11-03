@@ -1,5 +1,5 @@
 /* Local release backups. GitHub never receives browser data or credentials. */
-const stage2AppVersion='0.9.3';
+const stage2AppVersion='0.9.4';
 const stage2AppBuild='__PERSONAL_OS_BUILD__';
 let stage2UpdateBackups=null;
 class PersonalOSUpdateBackups {

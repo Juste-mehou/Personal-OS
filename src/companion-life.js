@@ -1,0 +1,10 @@
+/* One activity identity in taxonomy; dated entries record its use of time. */
+const CompanionLife={
+ label(doc,id){return doc.roots.find(r=>r.id===id)?.name||doc.categories.find(c=>c.id===id)?.title||'';},
+ bucket(doc,id){const root=doc.roots.find(r=>r.id===id)?.id||doc.categories.find(c=>c.id===id)?.root;return root==='relationships'?'rel':root;},
+ normalize(doc){doc.questions??=[];for(const a of doc.activities){const name=this.label(doc,a.categoryId);if(name&&a.title!==name){if(!a.taxonomyNamed&&a.title&&a.title!=='New activity'){a.note=[a.note,'Original assignment: '+a.title].filter(Boolean).join('\n\n');a.legacyTitle=a.title;}a.title=name;a.taxonomyNamed=true;}}return doc;},
+ ancestors(doc,id){const seen=new Set();while(id&&!seen.has(id)){seen.add(id);id=doc.goals.find(g=>g.id===id)?.parentId;}return seen;},
+ blockers(doc,a){const goals=this.ancestors(doc,a.goalId);return(doc.questions||[]).filter(q=>q.blocking&&q.status!=='validated'&&((q.activityIds||[]).includes(a.id)||(q.goalIds||[]).some(id=>goals.has(id))));},
+ next(doc,day){const rows=doc.activities.filter(a=>a.date===day&&['planned','doing'].includes(a.status));const independent=rows.filter(a=>!this.blockers(doc,a).length);if(independent.length)return{activity:independent[0],provisional:false};const fallback=rows.find(a=>a.reversible===true&&this.blockers(doc,a).length&&this.blockers(doc,a).every(q=>q.kind==='investigable'&&q.status==='proposed'&&q.proposedAnswer?.trim()));return{activity:fallback||null,provisional:!!fallback};},
+ carry(doc,goal,period,rationale){if(!rationale?.trim())throw Error('Record the review rationale before carrying work forward.');const existing=doc.goals.find(g=>g.continuesFrom===goal.id&&g.period===period);if(existing)return existing;const next={...structuredClone(goal),id:crypto.randomUUID(),period,status:'active',uiStatus:'active',continuesFrom:goal.id,note:[goal.note,'Review: '+rationale].filter(Boolean).join('\n\n'),description:rationale,updatedAt:new Date().toISOString()};doc.goals.push(next);return next;}
+};
