@@ -33,8 +33,8 @@ function stage2OpenCompanions(link=null){
  const status=el('p','Connecting…','cp-status');status.setAttribute('role','status');shell.append(status);
  const legacy=el('details',undefined,'cp-other-tools');legacy.append(el('summary','Other tools'));shell.append(legacy);const tabs=el('nav',undefined,'cp-tabs');tabs.setAttribute('aria-label','Companion tools');legacy.append(tabs);
  const content=el('div',undefined,'cp-content');shell.append(content);
- const names={plan:'Day & goals',desk:'Overview',matter:'Legacy goals',task:'Legacy assignments',question:'Questions',memory:'Memory',work:'Work routine',runs:'Work history',notifications:'Notifications',settings:'Instructions',history:'History'};
- for(const [key,label] of Object.entries(names).filter(([key])=>key!=='plan'))button(label,()=>navigate(async()=>{mode=key;if(key==='history'){historyBefore=null;historyEvents=[];await loadHistory();}else render();}),tabs);
+ const names={plan:'Day & goals',desk:'Overview',matter:'Legacy goals',task:'Legacy assignments',question:'Legacy questions',memory:'Legacy memory',work:'Work routine',runs:'Execution history',notifications:'Notifications',settings:'Instructions',history:'Change history'};
+ const oldRecords=el('details');oldRecords.append(el('summary','Legacy records (migration)'));tabs.append(oldRecords);for(const [key,label] of Object.entries(names).filter(([key])=>!['plan','desk'].includes(key)))button(label,()=>navigate(async()=>{mode=key;if(key==='history'){historyBefore=null;historyEvents=[];await loadHistory();}else render();}),['matter','task','question','memory'].includes(key)?oldRecords:tabs);
  function message(text,error=false){status.textContent=text;status.dataset.error=String(error);stage2Workspaces.update();}
  function keepDraft(){return !dirty||confirm('Discard this unsaved companion draft?');}
  async function navigate(fn){if(busy){message('Wait for the current request to finish.');return;}if(!keepDraft())return;dirty=false;pending=null;try{await fn();}catch(e){fail(e);}}
