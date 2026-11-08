@@ -2,7 +2,7 @@ const assert=require('node:assert/strict'),{domainFixture,sql}=require('./compan
 (async()=>{
  const {db,base,work,worker,call}=await domainFixture(),cid=crypto.randomUUID(),op=(action,b={})=>({action,companionId:cid,requestId:crypto.randomUUID(),...b});
  try{
-  for(const file of ['011_companion_domain_instructions.sql','012_companion_planning.sql','014_companion_life_model.sql','015_companion_activity_runs.sql','015_companion_activity_runs.sql'])await db.exec(sql(file));
+  for(const file of ['011_companion_domain_instructions.sql','012_companion_planning.sql','014_companion_life_model.sql','015_companion_activity_runs.sql','015_companion_activity_runs.sql','016_companion_tomorrow_drafts.sql'])await db.exec(sql(file));
   await base(op('create',{config:{kind:'legal',name:'Fixture',purpose:'Organize evidence',priority:'Evidence',timezone:'America/New_York',status:'draft'}}));
   const plan=(action,extra={})=>call('pos_companion_plan_v1',{action,companionId:cid,...extra});
   const doc=(await plan('plan_get')).document;
