@@ -7,12 +7,12 @@ class CompanionPlan {
  button(text,fn,parent){const b=this.node('button',text,parent);b.type='button';Object.assign(b.style,Q(false));b.onclick=fn;return b;}
  setStatus(text){for(const view of this.shared.views)if(view.status?.isConnected)view.status.textContent=text;}
  changed(){this.dirty=true;this.shared.blocked=false;try{localStorage.setItem(this.key,JSON.stringify({revision:this.revision,document:this.doc}));this.setStatus('Saved on this device · saving to cloud…');}catch{this.setStatus('Local draft storage unavailable · saving to cloud…');}clearTimeout(this.shared.timer);this.shared.timer=setTimeout(()=>this.save(),900);}
- async save(){if(this.saving||!this.dirty||this.shared.blocked)return;this.saving=true;this.setStatus('Saving…');const doc=structuredClone(CompanionLife.normalize(this.doc));let accepted=false;try{if(!this.pending)this.pending={action:'plan_save',companionId:this.id,requestId:crypto.randomUUID(),expectedRevision:this.revision,document:doc};const sent=this.pending;const saved=await this.client.call(sent);this.revision=saved.revision;this.pending=null;accepted=true;if(JSON.stringify(this.doc)===JSON.stringify(sent.document)){this.dirty=false;localStorage.removeItem(this.key);this.setStatus('Saved');}else{localStorage.setItem(this.key,JSON.stringify({revision:this.revision,document:this.doc}));}}catch(e){this.shared.blocked=true;if(e.status===400)this.pending=null;this.setStatus(e.message+' Draft retained on this device. Open Other tools → Recovery if needed.');}finally{this.saving=false;if(accepted&&this.dirty)this.shared.timer=setTimeout(()=>this.save(),200);}}
+ save(){if(this.shared.saveFlight)return this.shared.saveFlight;const flight=this.saveDraft();this.shared.saveFlight=flight;const clear=()=>{if(this.shared.saveFlight===flight)this.shared.saveFlight=null;};flight.then(clear,clear);return flight;}
+ async saveDraft(){if(this.saving||!this.dirty||this.shared.blocked)return;this.saving=true;this.setStatus('Saving…');const doc=structuredClone(CompanionLife.normalize(this.doc));let accepted=false;try{if(!this.pending)this.pending={action:'plan_save',companionId:this.id,requestId:crypto.randomUUID(),expectedRevision:this.revision,document:doc};const sent=this.pending;const saved=await this.client.call(sent);this.revision=saved.revision;this.pending=null;accepted=true;this.shared.saveError=null;if(JSON.stringify(this.doc)===JSON.stringify(sent.document)){this.dirty=false;localStorage.removeItem(this.key);this.setStatus('Saved');}else{localStorage.setItem(this.key,JSON.stringify({revision:this.revision,document:this.doc}));}}catch(e){this.shared.saveError=e.message;this.shared.blocked=true;if(e.status===400)this.pending=null;this.setStatus(e.message+' Draft retained on this device. Open Other tools → Recovery if needed.');}finally{this.saving=false;if(accepted&&this.dirty)this.shared.timer=setTimeout(()=>this.save(),200);}}
  async runActivity(entry){if(this.shared.running)return;
   this.shared.running=true;
   try{
-   if(this.dirty&&!this.saving)await this.save();
-   if(this.dirty||this.saving)throw Error('Save the activity and resolve any planning conflict before running AI.');
+   await this.requireSavedPlan();
    const revision=this.revision;
    let pending=this.shared.activityRequest;
    if(pending&&(pending.activityId!==entry.id||pending.planningRevision!==revision))throw Error('A prior request could not be confirmed. Check Execution history before starting another run.');
@@ -43,6 +43,95 @@ class CompanionPlan {
   }catch(e){this.setStatus(e.message+(this.shared.activityRequest?' · Request unconfirmed; check Execution history or retry this same entry.':''));}
   finally{this.shared.running=false;}
  }
+ async requireSavedPlan(){
+  if(this.shared.saveFlight)await this.shared.saveFlight;
+  if(this.dirty&&!this.shared.blocked)await this.save();
+  if(this.dirty||this.saving)throw Error(this.shared.saveError||'The plan still has unsaved changes. Check Recovery before running AI.');
+ }
+ async tomorrowDraft(start){
+  if(this.shared.running)return;
+  this.shared.running=true;
+  try{
+   let runId;
+   if(start){
+    await this.requireSavedPlan();
+    const revision=this.revision;
+    let request=this.shared.tomorrowRequest;
+    if(request&&request.planningRevision!==revision)throw Error('A previous request is unconfirmed. Check the latest draft before trying again.');
+    request??={action:'work_run',companionId:this.id,planningRevision:revision,draftTomorrow:true,requestId:crypto.randomUUID()};
+    this.shared.tomorrowRequest=request;
+    try{runId=(await this.client.call(request)).runId;this.shared.tomorrowRequest=null;}
+    catch(e){if(e.status>=400&&e.status<500)this.shared.tomorrowRequest=null;throw e;}
+    this.setStatus('Tomorrow draft queued. Nothing has been added to the plan.');
+   }
+   for(let i=0;i<(start?48:1)&&this.host.isConnected;i++){
+    if(i)await new Promise(resolve=>setTimeout(resolve,3000));
+    if(!this.host.isConnected)return;
+    const status=await this.client.call({action:'work_status',companionId:this.id});
+    const run=(status.runs||[]).find(r=>runId?r.id===runId:r.draftDay);
+    if(!run){if(start)continue;throw Error('No next-day draft found. Choose Draft tomorrow’s plan first.');}
+    if(!start)this.shared.tomorrowRequest=null;
+    if(['queued','generating','checkpointed'].includes(run.state)){
+     if(start)continue;
+     this.setStatus('Tomorrow draft is '+run.state+'. Check again shortly.');return;
+    }
+    if(!run.checkpoint?.draft||!['completed','partial'].includes(run.state))throw Error(run.error||'Tomorrow draft '+run.state+'. See Execution history.');
+    this.reviewTomorrow(run);return;
+   }
+   this.setStatus('Tomorrow draft may still be running. Use Review latest draft to check.');
+  }catch(e){this.setStatus(e.message);}
+  finally{this.shared.running=false;}
+ }
+ reviewTomorrow(run){
+  const dialog=this.node('dialog'),title='Review draft for '+run.draftDay;
+  dialog.className='period-review activity-note-editor';dialog.setAttribute('aria-label',title);
+  const body=this.node('div',undefined,dialog);body.className='an-body';
+  this.node('h2',title,body);
+  this.node('p',run.checkpoint.summary||'',body);
+  this.node('p','Only the included items will be added. Existing activities stay in place.',body);
+  const draft=run.checkpoint.draft;
+  const input=(parent,label,value,tag='input',type='text')=>{
+   const wrap=this.node('label',undefined,parent);wrap.className='cp-field';this.node('span',label,wrap);
+   const field=this.node(tag,undefined,wrap);if(tag==='input')field.type=type;field.value=value??'';return field;
+  };
+  const toggle=(parent,label)=>{const field=input(parent,label,'','input','checkbox');field.checked=true;return field;};
+  const select=(parent,label,value,choices)=>{
+   const field=input(parent,label,'','select');
+   for(const [id,name]of choices){const o=this.node('option',name,field);o.value=id;}field.value=value??'';return field;
+  };
+  const keepReflection=toggle(body,'Include reflection on today');
+  const reflection=input(body,'Reflection',draft.reflection,'textarea');reflection.rows=5;reflection.maxLength=4000;
+  if(draft.taxonomyProposal){
+   this.node('h3','Category suggestion',body);this.node('p',draft.taxonomyProposal,body);
+   this.node('p','This suggestion does not change your taxonomy. You can add a category separately if it fits.',body);
+  }
+  const categories=this.choices().filter(([id])=>!this.doc.categories.some(c=>c.id===id&&c.archived));
+  const goals=[['','No linked goal'],...this.doc.goals.filter(g=>g.status==='active').map(g=>[g.id,g.title])];
+  const rows=draft.activities.map((a,i)=>{
+   const section=this.node('fieldset',undefined,body);section.className='cp-record';
+   this.node('legend','Activity '+(i+1),section);
+   const include=toggle(section,'Include activity '+(i+1));
+   const categoryId=select(section,'Category',a.categoryId,categories),goalId=select(section,'Goal',a.goalId,goals);
+   const start=input(section,'Start',a.start,'input','time'),duration=input(section,'Duration (minutes)',a.duration,'input','number');
+   const note=input(section,'Activity instructions',a.note,'textarea');note.rows=3;note.maxLength=1500;
+   return{include,read:()=>({...a,categoryId:categoryId.value,goalId:goalId.value,start:start.value,duration:duration.value,note:note.value})};
+  });
+  const message=this.node('p','',body);message.setAttribute('role','status');
+  const canApply=()=>run.state==='completed'&&!this.dirty&&!this.saving&&run.planningRevision===this.revision;
+  const apply=this.button('Approve selected items',()=>{
+   try{
+    this.client.check();
+    if(!canApply())throw Error('This draft was based on an older plan or there are unsaved edits. Generate a fresh draft.');
+    if(run.draftDay<new Intl.DateTimeFormat('en-CA',{timeZone:this.timezone}).format(new Date()))throw Error('The draft day has passed. Generate a fresh draft.');
+    CompanionLife.approveTomorrow(this.doc,run,rows.filter(row=>row.include.checked).map(row=>row.read()),keepReflection.checked?reflection.value:'');
+    this.day=run.draftDay;this.view='day';dialog.close();this.render();this.changed();
+   }catch(e){message.textContent=e.message;}
+  },body);
+  if(!canApply()){apply.disabled=true;message.textContent=run.error||'The plan has changed since this draft was created. Generate a fresh draft to approve it.';}
+  this.button('Close',()=>dialog.close(),body);
+  dialog.onclose=()=>dialog.remove();
+  document.body.append(dialog);dialog.showModal();
+ }
  field(parent,label,row,key,type='text',choices=null){const wrap=this.node('label',undefined,parent);wrap.className='cp-field';this.node('span',label,wrap);const input=this.node(choices?'select':type==='textarea'?'textarea':'input',undefined,wrap);if(choices){for(const [v,t]of choices){const o=this.node('option',t,input);o.value=v;}}else if(type!=='textarea')input.type=type;else input.rows=6;input.value=row[key]??'';input.setAttribute('aria-label',label);input.oninput=()=>{row[key]=type==='number'?Number(input.value):input.value;this.changed();};return input;}
  render(){CompanionLife.normalize(this.doc);for(const root of this.reactRoots.splice(0))root.unmount();this.host.replaceChildren();const nav=this.node('div',undefined,this.host);nav.className='cp-tools';for(const [v,t]of (this.goalsOnly?[]:[['day','Today'],['calendar','Calendar'],['taxonomy','Taxonomy']]))this.button(t,()=>{this.view=v;this.render();},nav);for(const b of nav.querySelectorAll('button'))Object.assign(b.style,{fontSize:'11px',padding:'5px 12px',...(b.textContent===({day:'Today',calendar:'Calendar',taxonomy:'Taxonomy'})[this.view]?Q(true):{})});const legacyTools=this.host.closest('.cp-shell')?.querySelector('.cp-other-tools');legacyTools?.querySelector('.cp-plan-recovery')?.remove();const tools=legacyTools||this.node('details',undefined,this.host);if(!legacyTools)this.node('summary','Other tools',tools);const recovery=this.node('details',undefined,tools);recovery.className='cp-plan-recovery';this.node('summary','Recovery',recovery);this.button('Retry saving',()=>{this.shared.blocked=false;this.save();},recovery);this.button('Download planning draft',()=>{const b=new Blob([JSON.stringify({revision:this.revision,document:this.doc},null,2)],{type:'application/json'});const u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download='companion-planning-draft.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1500);},recovery);this.button('Reload cloud plan',async()=>{if(this.saving)return;if(this.dirty&&!confirm('Discard this local draft and reload the saved version? Download it first to keep a copy.'))return;localStorage.removeItem(this.key);this.pending=null;this.doc=null;this.dirty=false;await this.open();},recovery);if(!this.goalsOnly){this.button('Goals & reflections',()=>this.openGoals?.(),nav);const waiting=(this.doc.questions||[]).filter(q=>q.status!=='validated').length;this.button('Needs your input'+(waiting?' · '+waiting:''),()=>{this.view='questions';this.render();},nav);}this.status=this.node('p',this.message||'Manual planning · saved separately from your personal schedule',this.host);this.status.setAttribute('role','status');
  if(this.view==='questions'){this.questions();return;}if(this.view==='calendar'){this.calendar();return;}if(['day','week'].includes(this.view))this.activities();else if(this.view==='goals')this.goals();else this.taxonomy();}
@@ -51,7 +140,7 @@ class CompanionPlan {
  tree(){const colors={work:'#378ADD',relationships:'#D85A30',self:'#1D9E75',overhead:'#888780'},buckets={work:'work',relationships:'rel',self:'self',overhead:'overhead'};const children=(parent,root,depth)=>this.doc.categories.filter(c=>(c.parentId||c.root)===parent).map(c=>({id:c.id,label:c.title,bucket:buckets[root],color:colors[root],level:depth,archived:!!c.archived,children:children(c.id,root,depth+1)}));return this.doc.roots.map(r=>({id:r.id,label:r.name,bucket:buckets[r.id],color:colors[r.id],level:1,children:children(r.id,r.id,2)}));}
  choices(){const result=[];const walk=(nodes,path='')=>{for(const n of nodes){const text=(path?path+' / '+n.label:n.label)+(n.archived?' (archived)':'');result.push([n.id,text]);walk(n.children,text);}};walk(this.tree());return result;}
  root(a){return this.doc.roots.some(r=>r.id===a.categoryId)?a.categoryId:this.doc.categories.find(c=>c.id===a.categoryId)?.root;}
- activities(){const dateBar=this.node('div',undefined,this.host);dateBar.className='cp-day-navigation';const move=offset=>{const d=new Date(this.day+'T12:00:00');d.setDate(d.getDate()+offset);this.day=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');this.render();};this.button('←',()=>move(-1),dateBar).setAttribute('aria-label','Previous day');const date=this.node('input',undefined,dateBar);date.type='date';date.value=this.day;date.setAttribute('aria-label','Companion date');date.onchange=()=>{if(date.value){this.day=date.value;this.render();}};this.button('→',()=>move(1),dateBar).setAttribute('aria-label','Next day');this.button('Today',()=>{this.day=new Intl.DateTimeFormat('en-CA',{timeZone:this.timezone||'America/New_York'}).format(new Date());this.render();},dateBar);this.button('Add activity',()=>{this.doc.activities.push({id:crypto.randomUUID(),title:'New activity',date:this.day,start:'09:00',duration:30,categoryId:'',status:'planned',note:'',writing:'',result:'',locked:false,goalId:'',recordId:''});this.openActivities.add(this.doc.activities.at(-1).id);this.changed();this.render();},this.host);
+ activities(){const dateBar=this.node('div',undefined,this.host);dateBar.className='cp-day-navigation';const move=offset=>{const d=new Date(this.day+'T12:00:00');d.setDate(d.getDate()+offset);this.day=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');this.render();};this.button('←',()=>move(-1),dateBar).setAttribute('aria-label','Previous day');const date=this.node('input',undefined,dateBar);date.type='date';date.value=this.day;date.setAttribute('aria-label','Companion date');date.onchange=()=>{if(date.value){this.day=date.value;this.render();}};this.button('→',()=>move(1),dateBar).setAttribute('aria-label','Next day');this.button('Today',()=>{this.day=new Intl.DateTimeFormat('en-CA',{timeZone:this.timezone||'America/New_York'}).format(new Date());this.render();},dateBar);this.button('Draft tomorrow’s plan',()=>this.tomorrowDraft(true),dateBar);this.button('Review latest draft',()=>this.tomorrowDraft(false),dateBar);this.button('Add activity',()=>{this.doc.activities.push({id:crypto.randomUUID(),title:'New activity',date:this.day,start:'09:00',duration:30,categoryId:'',status:'planned',note:'',writing:'',result:'',locked:false,goalId:'',recordId:''});this.openActivities.add(this.doc.activities.at(-1).id);this.changed();this.render();},this.host);
  const days=[this.day];if(this.view==='week'){const d=new Date(this.day+'T12:00:00');for(let i=1;i<7;i++){d.setDate(d.getDate()+1);days.push(d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'));}}
  for(const day of days){this.node('h3',day,this.host);const next=CompanionLife.next(this.doc,day);this.node('p',next.activity?('Next eligible: '+CompanionLife.label(this.doc,next.activity.categoryId)+(next.provisional?' · provisional answer, reversible work only':'')):'No eligible planned work for this day.',this.host);const rows=this.doc.activities.filter(a=>a.date===day);const coverage=this.doc.roots.slice(0,3).map(r=>r.name+': '+(rows.some(a=>this.root(a)===r.id&&a.status==='completed'&&a.result?.trim())?'completed':'not completed'));this.node('p',coverage.join(' · '),this.host);for(const a of rows){const card=this.node('details',undefined,this.host);card.className='cp-record cp-activity-row';card.open=this.openActivities.has(a.id);card.ontoggle=()=>card.open?this.openActivities.add(a.id):this.openActivities.delete(a.id);const summary=this.node('summary',undefined,card);const color=this.tree().find(r=>r.id===this.root(a))?.color||'var(--border2)';card.style.borderLeft='3px solid '+color;const heading=this.node('span',undefined,summary);heading.className='cp-entry-heading';this.node('span',this.choices().find(([id])=>id===a.categoryId)?.[1]||'Choose category',heading).className='cp-entry-category';this.node('strong',a.title,heading);const time=this.node('span',a.start+'–'+this.end(a)+' · '+a.duration+'m',summary);time.className='cp-entry-time';time.style.background=color+'18';const short=this.node('span',a.note||'',summary);short.className='cp-entry-note';card.addEventListener('input',()=>{heading.querySelector('strong').textContent=a.title;time.textContent=a.start+'–'+this.end(a)+' · '+a.duration+'m';short.textContent=a.note||'';});const compact=this.node('div',undefined,card);compact.className='cp-entry-fields';this.categoryField(compact,a);this.field(compact,'Date',a,'date','date');this.field(compact,'Start',a,'start','time');this.field(compact,'Duration (minutes)',a,'duration','number');const lock=this.node('label',' Lock this planned start ',card),check=this.node('input',undefined,lock);check.type='checkbox';check.checked=a.locked;check.onchange=()=>{a.locked=check.checked;this.changed();};this.field(card,'Status',a,'status','text',['planned','doing','completed','blocked','cancelled'].map(v=>[v,v]));this.field(card,'Goal',a,'goalId','text',[['','No linked goal'],...this.doc.goals.map(g=>[g.id,g.title])]);this.field(card,'Quick note / rationale',a,'note');const blocked=CompanionLife.blockers(this.doc,a);if(blocked.length)this.node('p','Blocked by: '+blocked.map(q=>q.title).join('; '),card);this.button('Add question',()=>{this.newQuestion(a);},card);this.button('Activity history',()=>this.showContinuity(a),card);const reversible=this.node('label',' Reversible internal work ',card),rv=this.node('input',undefined,reversible);rv.type='checkbox';rv.checked=!!a.reversible;rv.onchange=()=>{a.reversible=rv.checked;this.changed();};const editor=this.node('div',undefined,card);this.button('Open editor',()=>this.openWriting(a,'writing','Activity notes'),editor);this.field(card,'Completed work / result',a,'result','textarea');if(a.categoryId&&!blocked.length&&['planned','doing'].includes(a.status))this.button('Run AI on this entry',()=>this.runActivity(a),card);this.attachments(card,a);for(const [label,offset]of [['Move up',-1],['Move down',1]])this.button(label,()=>{const i=this.doc.activities.indexOf(a),other=rows[rows.indexOf(a)+offset];if(other){const j=this.doc.activities.indexOf(other);[this.doc.activities[i],this.doc.activities[j]]=[this.doc.activities[j],this.doc.activities[i]];this.changed();this.render();}},card);this.button('Duplicate',()=>{const copy=structuredClone(a);copy.id=crypto.randomUUID();copy.status='planned';copy.result='';copy.attachments=[];this.doc.activities.splice(this.doc.activities.indexOf(a)+1,0,copy);this.openActivities.add(copy.id);this.changed();this.render();},card);this.button('Delete activity',()=>{if((this.doc.questions||[]).some(q=>(q.activityIds||[]).includes(a.id))){this.status.textContent='This entry has linked questions. Resolve or remove those links before deleting it.';return;}if(confirm('Delete this activity? Saved cloud versions retain its earlier history.')){this.doc.activities=this.doc.activities.filter(x=>x.id!==a.id);this.openActivities.delete(a.id);this.changed();this.render();}},card);}}}
  goals(){const host=this.node('div',undefined,this.host),root=_.createRoot(host);this.reactRoots.push(root);root.render(g.createElement(CompanionGoalsView,{plan:this}));}
