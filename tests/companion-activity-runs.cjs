@@ -1,0 +1,54 @@
+const assert=require('node:assert/strict'),{domainFixture,sql}=require('./companion-domain.cjs'),{other}=require('./backend-harness.cjs');
+(async()=>{
+ const {db,base,work,worker,call}=await domainFixture(),cid=crypto.randomUUID(),op=(action,b={})=>({action,companionId:cid,requestId:crypto.randomUUID(),...b});
+ try{
+  for(const file of ['011_companion_domain_instructions.sql','012_companion_planning.sql','014_companion_life_model.sql','015_companion_activity_runs.sql','015_companion_activity_runs.sql'])await db.exec(sql(file));
+  await base(op('create',{config:{kind:'legal',name:'Fixture',purpose:'Organize evidence',priority:'Evidence',timezone:'America/New_York',status:'draft'}}));
+  const plan=(action,extra={})=>call('pos_companion_plan_v1',{action,companionId:cid,...extra});
+  const doc=(await plan('plan_get')).document;
+  const entry=(id,date,goalId='g')=>({id,title:'Work',categoryId:'work',date,start:'09:00',duration:30,status:'planned',note:id,goalId});
+  const goal=(id,level,parentId='')=>({id,title:id,level,parentId,period:'2026-Q4',bucket:'work',status:'active'});
+  Object.assign(doc,{activities:[entry('past','2026-11-05'),entry('other-goal','2026-11-05','unrelated'),entry('focus','2026-11-06'),entry('blocked','2026-11-06')],goals:[goal('g','quarterly','parent'),goal('parent','annual'),goal('unrelated','quarterly')],questions:[{id:'q',title:'Unresolved',kind:'owner',status:'open',blocking:true,activityIds:['blocked'],goalIds:[]},{id:'answered',title:'Answered',kind:'owner',status:'answered',answer:'Owner report',blocking:false,activityIds:[],goalIds:['parent']}],reflections:[{id:'review',title:'Relevant reflection',from:'2026-11-01',to:'2026-11-05',goalId:'parent'},{id:'unrelated-review',title:'Unrelated reflection',from:'2026-11-01',to:'2026-11-05',goalId:'unrelated'}]});
+  await plan('plan_save',{requestId:crypto.randomUUID(),expectedRevision:0,document:doc});
+  const oldCatalog={'cloud.openai':{provider:'openai',model:'fixture',reservationCents:1}};
+  await worker({action:'dispatch',ready:true,profiles:oldCatalog});
+  await work(op('work_settings',{expectedRevision:0,settings:{enabled:true,scheduled:false,time:'07:00',timezone:'America/New_York',days:[1],assignment:'Legacy task',perRunCents:5,dailyCents:20,monthlyCents:100}}));
+  const focus=op('work_run',{activityId:'focus',planningRevision:1});
+  await assert.rejects(work(focus),/not ready/);
+  const catalog={'cloud.openai':{...oldCatalog['cloud.openai'],activityRuns:true}};
+  await worker({action:'dispatch',ready:true,profiles:catalog});
+  await assert.rejects(work(focus,other),/not found/);
+  await assert.rejects(work(op('work_run',{activityId:'blocked',planningRevision:1})),/blocked/);
+  await assert.rejects(work({...focus,planningRevision:0}),/Reload/);
+  const run=await work(focus);assert.deepEqual(await work(focus),run);
+  assert.equal((await worker({action:'claim',profiles:oldCatalog})).job,null);
+  const {createWorker}=await import('../supabase/functions/companion-worker/worker.mjs');
+  const generated={summary:'Draft evidence inventory',handover:'Check original sources',waitingForOwner:false,proposals:[]};
+  let calls=0;
+  const tick=createWorker({SUPABASE_URL:'https://fixture.supabase.co',SUPABASE_SERVICE_ROLE_KEY:'fixture',OPENAI_API_KEY:'fixture',COMPANION_PROFILES:JSON.stringify([{id:'openai',provider:'openai',model:'fixture',keyEnv:'OPENAI_API_KEY',inputRate:0.1,outputRate:0.5}])},async(url,opts)=>{
+   const body=JSON.parse(opts.body);if(url.endsWith('/pos_companion_worker_v1'))return Response.json(await worker(body.p_request));
+   calls++;
+   const input=JSON.parse(body.input);assert.equal(input.mode,'activity');assert.equal(input.activity.entry.id,'focus');
+   assert.deepEqual(input.activity.goals.map(g=>g.id),['g','parent']);assert.deepEqual(input.activity.history.map(a=>a.id),['past']);
+   assert.deepEqual(input.activity.reflections.map(r=>r.id),['review']);assert.deepEqual(input.activity.questions.map(q=>q.id),['answered']);
+   assert.match(body.instructions,/proposals as an empty array/);assert.equal(input.records,undefined);
+   return Response.json({status:'completed',id:'fixture',usage:{input_tokens:100,output_tokens:100},output:[{content:[{type:'output_text',text:JSON.stringify(generated)}]}]});
+  });
+  assert.equal((await tick()).processed,'checkpoint');assert.equal((await tick()).processed,'commit');assert.equal(calls,1);
+  const saved=await plan('plan_get');assert.equal(saved.revision,2);assert.match(saved.document.activities[2].result,/Draft evidence inventory/);
+  assert.equal(saved.document.activities[2].status,'planned');assert.equal(saved.document.activities[3].result,undefined);
+  assert.equal((await work(op('work_status'))).runs.find(r=>r.id===run.runId).activityId,'focus');
+  assert.deepEqual((await base(op('snapshot'))).records,[]);
+  await work(op('work_run',{activityId:'focus',planningRevision:2}));
+  assert.equal((await tick()).processed,'checkpoint');
+  saved.document.activities[2].note='Owner changed the entry';
+  await plan('plan_save',{requestId:crypto.randomUUID(),expectedRevision:2,document:saved.document});
+  assert.equal((await tick()).processed,'commit');assert.equal(calls,2);
+  const unchanged=await plan('plan_get');assert.equal(unchanged.revision,3);assert.equal(unchanged.document.activities[2].note,'Owner changed the entry');
+  assert.equal(unchanged.document.activities[2].result,saved.document.activities[2].result);
+  const status=await work(op('work_status'));assert(status.runs.some(r=>r.state==='partial'&&r.checkpoint.summary===generated.summary));
+  const legacy=await work(op('work_run'));const legacyJob=(await worker({action:'claim',profiles:oldCatalog})).job;
+  assert.equal(legacyJob.id,legacy.runId);assert.equal(legacyJob.input.assignment,'Legacy task');
+  console.log('PASS: manual activity run, scoped model input, blocked/unauthorized/old-worker rejection, persisted result, revision conflict, and legacy compatibility');
+ }finally{await db.close();}
+})().catch(e=>{console.error(e);process.exitCode=1});
