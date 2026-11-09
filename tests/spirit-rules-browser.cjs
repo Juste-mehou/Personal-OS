@@ -79,7 +79,8 @@ const taxonomy=[node('health','Health','self',0,node('gym','Gym','self',1),node(
   const saved=await page.evaluate(()=>PersonalOSSpirit.rules().find(r=>r.text.startsWith('Saturdays')));
   assert.equal(saved.activityId,'walk');assert.deepEqual(saved.days,[6]);assert.equal(saved.start,'09:00');assert.equal(saved.minutes,90);
   await shell.getByRole('button',{name:'Add a rule'}).click();await shell.getByLabel('The rule in your words').fill('Sundays, reading at 20:00');
-  await shell.getByRole('button',{name:'Fill in from my sentence'}).click();await shell.getByText('No model is connected here. Fill in the fields yourself.').waitFor({timeout:20000});
+  await shell.getByRole('button',{name:'Fill in from my sentence'}).click();await shell.getByText('Read from your sentence; no model is connected for the rest. Still to choose: the duration.').waitFor({timeout:20000});
+  assert.equal(await shell.getByLabel('Start time').inputValue(),'20:00');assert.equal(await shell.getByLabel('Activity').inputValue(),'read');
   await shell.getByRole('button',{name:'Cancel'}).click();
   // "Forget what Spirit has learned" keeps the owner's rules and drops Spirit's learned answers.
   page.once('dialog',d=>d.accept());await shell.getByRole('button',{name:'Settings'}).click();await shell.getByRole('button',{name:'Forget what Spirit has learned'}).click();
@@ -107,16 +108,16 @@ assert.equal(errors.length,0,errors.join('\n'));
    await p2.goto('file://'+path.resolve(__dirname,'../dist/test.html'));await p2.waitForFunction(()=>window.PersonalOSSpirit?.memory);
    await p2.evaluate(taxonomy=>{stage2Test.app().set('taxonomy',taxonomy);},taxonomy);
    await p2.evaluate(()=>PersonalOSSpirit.open('rules'));const sh=p2.locator('.sp-shell');
-   await sh.getByRole('button',{name:'Add a rule'}).click();await sh.getByLabel('The rule in your words').fill('Saturdays, a long walk at 9 for an hour and a half, unless it rains');
+   await sh.getByRole('button',{name:'Add a rule'}).click();await sh.getByLabel('The rule in your words').fill('Saturdays, a long stroll at 9 for an hour and a half, unless it rains');
    await sh.getByRole('button',{name:'Fill in from my sentence'}).click();await sh.getByText('Check the fields, then save.').waitFor({timeout:20000});
    assert.equal(await sh.getByLabel('Activity').inputValue(),'walk','the model named the activity; Spirit matched it to the taxonomy');
    assert.deepEqual(await sh.locator('.sp-wd input:checked').evaluateAll(i=>i.map(x=>x.value)),['6'],'invalid and duplicate days dropped');
    assert.equal(await sh.getByLabel('Start time').inputValue(),'09:00');assert.equal(await sh.getByLabel('Minutes').inputValue(),'90');
-   await sh.getByText('Not captured by the fields: "only if it is not raining"',{exact:false}).waitFor();
-   assert.equal(sent.length,1);assert.equal(sent[0].format,'json');assert(!sent[0].tools,'no tools when translating');assert.match(sent[0].messages[0].content,/walk = Health › Walk/);
-   await sh.getByRole('button',{name:'Save rule'}).click();await sh.getByText('Saturdays, a long walk at 9 for an hour and a half, unless it rains').waitFor();
+   await sh.getByText('Not captured by the fields: "unless it rains"',{exact:false}).waitFor();
+   assert.equal(sent.length,1);assert.equal(sent[0].format,'json');assert(!sent[0].tools,'no tools when translating');assert.match(sent[0].messages[0].content,/walk = Health › Walk/);assert.equal(sent[0].options.num_predict,250);
+   await sh.getByRole('button',{name:'Save rule'}).click();await sh.getByText('Saturdays, a long stroll at 9 for an hour and a half, unless it rains').waitFor();
    await ctx2.close();
-   console.log('PASS a local model fills in a rule from a sentence; Spirit checks the answer, matches the activity, and shows what the fields could not capture');
+   console.log('PASS what Spirit cannot read itself, a local model fills in; Spirit checks the answer, matches the activity, and shows what the fields could not capture');
   }
   await ctx.close();
  }}finally{await browser.close();}
