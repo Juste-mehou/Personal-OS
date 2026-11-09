@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.11, November 9, 2026 (6.10 plus the staging backend pipeline of step 0.3)
+**Revision:** 6.12, November 9, 2026 (6.11 plus the staging project in use, and Appendix A explaining the setup in plain terms)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -540,7 +540,7 @@ Each step names what it changes, the principle it serves, and the evidence that 
 | 0.0 | **Make GitHub the source of truth.** Reconstruct the v0.9.19 source from the released file (modules extracted at their exact boundaries, patched Stage 1 bundle frozen in `legacy/`), add migrations 017 to 024, the 0.9.19 worker, tests, and the architecture documents; tag `v0.9.19`. Record which migrations the live Supabase project actually has (`docs/check_installed_migrations.sql`) | 3, 6 | `python3 build.py --check` on a fresh clone of `main` reproduces the v0.9.19 file byte for byte; the repository's migrations match the live database's list | **Done**: source reconstructed byte-identical (pull request 24), migrations 001 to 024, notify function and a full migration test added (pull request 25); the live database has every migration through 024 (owner's check, November 9) |
 | 0.1 | Remove the excerpt truncation: read text files of any size by chunking in the browser (TXT, MD, CSV, JSON), with page-like navigation and a "fully read / partly read" label | 6 | The file from the owner's test opens completely; a question about its last section is answered from the last chunk, and the manifest shows all chunks | **Done in v0.9.20** (pull request pending): text files up to 6 MB split into lossless parts with section labels; whole-document and most-relevant reading with a stated manifest; cloud excerpts state exactly what they cover. Verified on the 5.0 document (12 parts, last-section question answered from part 12; full pass reads all 12) |
 | 0.2 | Move the repository toward the layout of 13.1 with a live development server, while the built app stays unchanged (legacy bundle wrapped, not rewritten) | 13 | The built app is byte-identical to the last release, and `npm run dev` serves a working live copy that reloads on save | **Done in pull request 27 (pending merge):** Node build (`scripts/`) byte-identical to v0.9.20; Vite development server with live reload and a development banner; `dist/site/` as the future hosting folder; migrations moved to `supabase/migrations/`; static files in `static/`; Windows-safe line endings; GitHub Actions run every check and attach the built app to each pull request. Vite bundling (not only serving) begins when the kernel becomes real modules in step 1.1 |
-| 0.3 | Create a staging Supabase project; apply the migrations to it; load a scrubbed copy of production | 9 | A local dev copy signs in to staging and syncs without touching production | **Backend pipeline ready** (pull request pending): `scripts/migrate-remote.mjs` applies migrations with `psql`, records each in `pos_migrations.applied` (reruns apply only new files; a failure stops the run unrecorded; 007 and 010 skipped; refuses an unrecorded database unless `--baseline`; refuses production unless explicitly allowed) and enables the owner account; the manual workflow "Apply migrations to staging" runs it with the secret `STAGING_DATABASE_URL`. Tested against a real Postgres 16 server with the Supabase stand-ins (14 checks), and the Storage rules for private files are now tested as the signed-in role. Owner creates the project and runs the workflow (README, "Staging backend"). **0.3b, scrubbing tool ready** (pull request pending): `npm run scrub -- <backup.zip>` runs on the owner's laptop and writes an importable JSON plus a report; personal text replaced word by word with same-length made-up words under a fresh random key each run (linked names still match, nothing traceable); IDs, dates, times, numbers, colors and short codes kept; calendar addresses and emails replaced; credentials and device-only settings dropped. Tested end to end: the app's own backup of planted personal text, scrubbed, contains none of it and imports through Data & migration collection for collection. Remaining: owner scrubs and imports a real backup into the local copy and enables sync to staging |
+| 0.3 | Create a staging Supabase project; apply the migrations to it; load a scrubbed copy of production | 9 | A local dev copy signs in to staging and syncs without touching production | **Backend pipeline ready** (pull request pending): `scripts/migrate-remote.mjs` applies migrations with `psql`, records each in `pos_migrations.applied` (reruns apply only new files; a failure stops the run unrecorded; 007 and 010 skipped; refuses an unrecorded database unless `--baseline`; refuses production unless explicitly allowed) and enables the owner account; the manual workflow "Apply migrations to staging" runs it with the secret `STAGING_DATABASE_URL`. Tested against a real Postgres 16 server with the Supabase stand-ins (14 checks), and the Storage rules for private files are now tested as the signed-in role. **Staging in use (November 9):** project `personal-os-staging` created, migrations applied by the workflow with the owner enabled, live copy running on the owner's laptop (Appendix A). **Next, 0.3b:** a scrubbing tool that turns a production backup into staging data (same structure and sizes, placeholder text) |
 | 0.4 | Remove all built-in personal defaults from the code (compass, timeline, goal titles, anchor rules, metrics, any other owner content in the compiled bundle); a new user starts empty. Take down or blank any older deployment that still serves them | 8, 14 | A search of the built files finds none of the owner's personal text; the old Netlify address no longer serves it | **Done in v0.9.21** (pull request pending): default taxonomy, daily focus, compass, goals, timeline, anchor rule, metrics and reference calendar emptied in the frozen bundle (about 12,000 characters); compass label no longer shows a target date; Spirit's manual examples and the Legal template's default priority made generic. The built app contains none of the owner's personal text; a fresh workspace starts empty and every main screen opens; an existing workspace is unchanged by the upgrade (tested). The old Netlify site was deleted by the owner |
 | 0.5 | Move Spirit memory into synced records before changing addresses | 9, 15 | A fresh browser shows the same Spirit dismissals and ledger after sign-in | **Done in v0.9.22 with migration 025** (pull request pending): learned state in the synced collection `spirit-v1` (record type `spiritState`), one record per device and kind so devices never conflict; thresholds in one shared record; model choices, auto-planning, conversations and briefs stay on the device with a local mirror of learned state; existing local memory moves into synced records on first start; only the device that planned an entry may infer a dismissal from its absence; included in Data & migration backups. Tested: a fresh browser shows the same dismissals and ledger and does not replan; the server accepts these records after 025 and refuses them before |
 | 0.6 | Full backup procedure for the move (records, Spirit, file manifest) | 15 | Backup downloaded and checked | Open |
@@ -718,6 +718,57 @@ Each step names what it changes, the principle it serves, and the evidence that 
 | Staging | A separate copy of the backend for testing changes before production |
 | Migration | A numbered change to the database structure |
 | RLS | Row-level security: database rules limiting who can see which rows |
+
+
+## Appendix A. The staging setup in plain terms
+
+Written after step 0.3 so the owner can explain the setup to himself later without the technical sections.
+
+### A.1 What it rests on
+
+1. **The app has two halves.** The *app* is what runs in the browser. The *backend* (Supabase) is the cloud store where entries sync.
+2. **A browser keeps each web address's data in a separate drawer.** What the app saves at `os.jmsquared.work` is invisible to the same app at any other address, such as `localhost:5173`.
+3. **New code can have bugs**, and a bug running against real data can damage it.
+
+Together these mean a safe test needs a different address *and* a different backend. Staging provides both.
+
+### A.2 What was set up on November 9, 2026
+
+| Step | What it did | Why |
+|---|---|---|
+| Created the Supabase project `personal-os-staging` | A second, empty cloud store used only for testing | Real data never takes part in experiments |
+| Added the GitHub secret `STAGING_DATABASE_URL` (session pooler address) | Lets GitHub's machines reach staging's database | The session pooler is the address GitHub can reach (the direct address needs IPv6) |
+| Added the GitHub variable `PRODUCTION_PROJECT_REF` | Names the real project | The migration runner refuses to touch it by mistake |
+| Installed Git and Node on the laptop, cloned the repository to `C:\Users\Manonfi\Personal-OS` | Git fetches the code from GitHub; Node runs the tools that build and serve it | The live copy runs from the owner's user folder (not `system32`, where an administrator window had first put it) |
+| Allowed PowerShell scripts for the owner's account (`RemoteSigned`) | Windows had been blocking `npm` | Unsigned scripts downloaded from the internet stay blocked |
+| `npm ci` | Downloaded the exact helper tools the project lists ("0 vulnerabilities": none with known security problems) | Every machine builds with the same tools |
+| `npm run dev` | Runs a small web server on the laptop at `http://localhost:5173`, reachable only from that computer | A third address, so its own empty browser drawer; it also reloads the moment a file changes |
+| Ran **Apply migrations to staging** with the owner's email | Built the inside of the empty backend (A.3) and approved the owner account | Without it, the app has nothing to sync into and staging refuses every account |
+
+### A.3 What the migration run was for
+
+A new Supabase project is an empty database, like a warehouse with no shelves, labels, rules or guard. The app expects a specific layout:
+
+- tables for entries, companions and Spirit's memory;
+- functions such as the sync service, which the app hands its requests to;
+- rules about who may touch what.
+
+That layout grew feature by feature, and each piece was written down as a numbered instruction file, a *migration*: `001_sync` (the original sync) through `025_spirit_state` (Spirit's synced memory).
+
+The run did three things:
+
+- **Executed the files in order on staging.** It skipped 007 and 010, which switch on the companions' scheduled background jobs; those need secret keys staging does not have, and a test copy does not need companions working around the clock.
+- **Recorded each applied file in a logbook table** (`pos_migrations.applied`). A later run applies only new files, and a file that fails is not recorded.
+- **Enabled the owner's email.** The sync service serves only accounts on an approved list, which starts empty.
+
+The real backend got its migrations by hand, pasted into Supabase's SQL editor, which is why `docs/check_installed_migrations.sql` exists. The new routine is to test each new migration on staging first. Later the real backend gets the same logbook (with `--baseline`, which records what is already installed without rerunning it) and the same one-click workflow.
+
+### A.4 Day to day
+
+- **To use the test copy:** in PowerShell, `cd Personal-OS`, `git pull`, `npm run dev`, then open `http://localhost:5173`. Closing the window stops it.
+- **The test copy signs in to staging only.** On first sign-in there, **Enable cloud sync for this copy** is correct, because staging starts empty. On the real addresses, always use **Open** next to the existing workspace instead.
+- **When a pull request adds a migration:** run the workflow again with *owner_email* left empty, before testing.
+- **If staging is paused** (free projects pause after 7 days without use), click **Restore** in the Supabase dashboard.
 
 ---
 
