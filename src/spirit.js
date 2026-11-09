@@ -68,7 +68,7 @@ const PersonalOSSpirit=(()=>{
    return state;},
   load(){let s={};try{s=JSON.parse(localStorage.getItem(this.key())||'{}');}catch{}
    s.settings={...DEFAULTS,...(s.settings||{})};s.ledger??={};s.dismissed??={};s.unmuted??={};s.chat??=[];s.briefs??={};s.sent??=[];
-   s.calendars??={};s.undos??={};s.rules??={};s.decisions??={};s.decisions.rejected??={};s.decisions.suggestions??={};s.decisions.judged??={};s.decisions.dismissed??={};s.decisions.auto??={};s.exchanges??=[];s.peerDecisions={};
+   s.calendars??={};s.undos??={};s.rules??={};s.decisions??={};s.decisions.rejected??={};s.decisions.suggestions??={};s.decisions.judged??={};s.decisions.dismissed??={};s.decisions.auto??={};s.exchanges??=[];s.qdrafts??={};s.later??={};s.peerDecisions={};
    this.lastSynced=canon(this.synced());return this.merge(s,this.synced());},
   prune(state){const cut=addDays(today(),-45);for(const d of Object.keys(state.ledger))if(d<cut)delete state.ledger[d];
    for(const [k,dates] of Object.entries(state.dismissed)){state.dismissed[k]=dates.filter(d=>d>=cut);if(!state.dismissed[k].length)delete state.dismissed[k];}
@@ -77,7 +77,7 @@ const PersonalOSSpirit=(()=>{
    for(const [id,r] of Object.entries(state.rules))if(r.deleted&&(r.updatedAt||'')<cut)delete state.rules[id];
    for(const [id,u] of Object.entries(state.undos||{}))if(u.at<Date.now()-30*864e5)delete state.undos[id];
    for(const id of Object.keys(state.calendars||{}))if(!state.rules[id]||state.rules[id].deleted)delete state.calendars[id];
-   state.chat=state.chat.filter(m=>!m.at||m.at>=Date.now()-30*864e5).slice(-400);state.exchanges=(state.exchanges||[]).filter(x=>x.at>=Date.now()-30*864e5).slice(-EXCHANGE_MAX);state.sent=state.sent.slice(-30);return cut;},
+   state.chat=state.chat.filter(m=>!m.at||m.at>=Date.now()-30*864e5).slice(-400);state.exchanges=(state.exchanges||[]).filter(x=>x.at>=Date.now()-30*864e5).slice(-EXCHANGE_MAX);for(const [k,d] of Object.entries(state.qdrafts||{}))if(d.at<Date.now()-30*864e5)delete state.qdrafts[k];for(const [k,t] of Object.entries(state.later||{}))if(t<Date.now())delete state.later[k];state.sent=state.sent.slice(-30);return cut;},
   save(state){try{const cut=this.prune(state);const {_sharedChanged,peerDecisions,...local}=state;localStorage.setItem(this.key(),JSON.stringify(local));this.commit(state,cut);}catch(e){console.warn('Spirit could not save its memory',e);}},
   commit(state,cut){
    const dev=this.device(),cur=this.synced(),next={};
@@ -298,6 +298,7 @@ const PersonalOSSpirit=(()=>{
   const b=mem.briefs[date];let comments=[];
   const confirms=overdueOn(date,tax);
   if(date>=t&&date<=last)notices.push(...calendarChanges(date,tax));
+  if(date===t&&companionQ.items.length){const n=companionQ.items.length,b=companionQ.items.filter(x=>x.q.blocking).length;notices.unshift({kind:'questions',count:n,text:`${n} ${n===1?'question':'questions'} from your companions ${n===1?'is':'are'} waiting for you${b?` (${b} blocking work)`:''}.`});}
   if(date===t){const older=overdueBetween(scanFrom(),addDays(t,-1)).length;if(older)notices.unshift({kind:'unreconciled',count:older,text:`${older} planned ${older===1?'entry':'entries'} from earlier days ${older===1?'was':'were'} never confirmed.`});}
   /* The brief is tied to the facts it was written from; once they change it is hidden at once, and
      a fresh one is written within seconds (see briefSoon). Dismissed comments stay hidden until then. */
@@ -493,6 +494,88 @@ ${list}`;
   return done({kind:'schedule',activityId:local.activityId||modelAct,days:local.days.length?local.days:days,start:local.start||start,minutes:local.minutes||(Number.isInteger(j.minutes)?j.minutes:Math.round(Number(j.minutes))||null),
    leftOut:local.leftOut||(typeof j.leftOut==='string'&&j.leftOut.trim()?j.leftOut.trim():null),notes:local.notes},'model');}
 
+ /* ── companions' questions: Spirit drafts, the owner answers ─────────────────
+    Read-only check of each companion's plan (signed in, main tab, every regular check and when the
+    Questions tab opens). Drafts come only from evidence: the owner's own entries, notes, goals and
+    reflections, other companions' work, and this companion's earlier validated answers, each cited.
+    Nothing reaches a companion until the owner presses Share; the answer is then written into that
+    question only, with the plan's version check, and recorded as validated by the owner. */
+ const companionQ={items:[],docs:new Map(),names:new Map(),at:0,error:null,loading:null};
+ const OPEN_Q=['open','proposed'];
+ const planDoc=d=>CompanionLife.normalize({activities:[],goals:[],questions:[],roots:[],categories:[],...(d||{})});
+ function companionClient(){const t=stage2Sync?.transport;if(!t?.config||!t.session)return null;return new CompanionClient(t);}
+ async function refreshQuestions({force=false}={}){if(companionQ.loading)return companionQ.loading;if(!force&&Date.now()-companionQ.at<5*60000)return companionQ;
+  const client=companionClient();if(!client){companionQ.error='Sign in through Settings › Cloud sync to see your companions\' questions.';companionQ.items=[];return companionQ;}
+  companionQ.loading=(async()=>{try{const list=(await client.list()).filter(c=>c?.config?.status!=='archived'),items=[],docs=new Map();
+    for(const c of list){companionQ.names.set(c.id,c.config?.name||'Companion');let saved;try{saved=await client.call({action:'plan_get',companionId:c.id});}catch(e){if(/schema cache|PGRST202/.test(e.message))continue;throw e;}
+     const doc=planDoc(saved.document);docs.set(c.id,{doc,revision:saved.revision});
+     for(const q of doc.questions||[])if(OPEN_Q.includes(q.status)&&!(mem.later?.[c.id+':'+q.id]>Date.now()))items.push({companionId:c.id,companion:c.config?.name||'Companion',q,
+      linked:[...(doc.activities||[]).filter(a=>(q.activityIds||[]).includes(a.id)).map(a=>a.title),...(doc.goals||[]).filter(g=>(q.goalIds||[]).includes(g.id)).map(g=>g.title)].filter(Boolean)});}
+    items.sort((a,b)=>(!!b.q.blocking-!!a.q.blocking)||(a.companion.localeCompare(b.companion)));
+    Object.assign(companionQ,{items,docs,at:Date.now(),error:null});}
+   catch(e){companionQ.error='Could not read your companions: '+e.message;}finally{companionQ.loading=null;dataVersion++;UI.signal();}return companionQ;})();
+  return companionQ.loading;}
+ const STOP=new Set('a an the and or but if of to in on at for from by with about into over after before is are was were be been being do does did have has had i me my mine you your it its this that these those what which who whom when where why how can could should would will shall may might must not no yes any all some there their they them we our us as so than then also just only very more most up out'.split(' '));
+ const words=t=>String(t||'').toLowerCase().replace(/[’']/g,'').split(/[^a-z0-9]+/).filter(w=>w.length>2&&!STOP.has(w)).map(w=>w.replace(/(ing|ed|es|s)$/,'')||w);
+ /* Everything Spirit may draw on, as labelled passages. */
+ function corpus(companionId){const out=[],tax=taxonomy(),push=(where,label,text,origin)=>{text=String(text||'').trim();if(text.length>=12)out.push({where,label,text,origin});};
+  const snap=repo().snapshot();
+  for(const [k,v] of Object.entries(snap)){
+   if(/^log:\d{4}-\d{2}-\d{2}$/.test(k))for(const e of v||[]){if(e?.note)push('entry',`Your entry ${k.slice(4)}${e.startTime?' '+e.startTime:''} · ${fullPath(tax,e.activityId)}`,e.note,'personal');}
+   else if(k==='goals-v1'&&v){for(const n of v.nodes||[])push('goal',`Your goal "${n.title||''}" (${n.level||'goal'})`,[n.title,n.description,n.note].filter(Boolean).join('. '),'personal');
+    for(const r of v.reflections||[])push('reflection',`Your reflection ${r.date||r.period||''}`.trim(),r.text||r.body||r.content,'personal');}
+   else if(k==='node-notes'&&v&&typeof v==='object')for(const [id,n] of Object.entries(v))push('note',`Your notes on ${fullPath(tax,id)||'an activity'}`,typeof n==='string'?n:n?.text||n?.body||JSON.stringify(n),'personal');}
+  for(const [cid,{doc}] of companionQ.docs){const name=companionQ.names.get(cid)||'Companion';
+   if(cid===companionId){for(const q of doc.questions||[])if(q.status==='validated'&&q.answer)push('answer',`Your earlier answer to ${name}: "${q.title}"`,q.title+' → '+q.answer,'same');continue;}
+   for(const q of doc.questions||[])if(q.answer)push('answer',`Your answer to ${name}: "${q.title}"`,q.title+' → '+q.answer,'other');
+   for(const g of doc.goals||[])push('goal',`${name}'s goal "${g.title||''}"`,[g.title,g.note,g.description].filter(Boolean).join('. '),'other');
+   for(const a of doc.activities||[])push('work',`${name}'s entry "${a.title||''}"${a.date?' ('+a.date+')':''}`,[a.note,a.result].filter(Boolean).join('\n'),'other');
+   for(const pv of doc.productVersions||[]){const p=(doc.products||[]).find(x=>x.id===pv.productId);push('document',`${name}'s document "${p?.title||'work product'}" (${pv.stage||'version'})`,pv.content||pv.text,'other');}}
+  return out;}
+ function evidence(item,max=6){const qw=[...new Set(words(item.q.title+' '+(item.q.body||'')))];if(!qw.length)return [];const docs=corpus(item.companionId),df=new Map();
+  for(const d of docs){d.w=new Set(words(d.text));for(const w of qw)if(d.w.has(w))df.set(w,(df.get(w)||0)+1);}
+  const n=docs.length||1,scored=[];
+  for(const d of docs){const hit=qw.filter(w=>d.w.has(w));if(!hit.length)continue;const score=hit.reduce((s,w)=>s+Math.log(1+n/(df.get(w)||1)),0);
+   if(hit.length<Math.min(2,qw.length))continue;scored.push({...d,score,hit});}
+  return scored.sort((a,b)=>b.score-a.score).slice(0,max).map((d,i)=>{const t=d.text,low=t.toLowerCase(),at=Math.max(0,d.hit.map(w=>low.indexOf(w)).filter(x=>x>=0).sort((a,b)=>a-b)[0]-120||0);
+   return {n:i+1,where:d.where,label:d.label,origin:d.origin,excerpt:(at>0?'…':'')+t.slice(at,at+420).trim()+(t.length>at+420?'…':'')};});}
+ /* A draft from the sources only; with no sources there is no draft. */
+ async function draftAnswer(item,{signal=null}={}){const key=item.companionId+':'+item.q.id,sources=evidence(item);
+  const save=d=>{mem.qdrafts[key]={...d,at:Date.now(),sources};remember();return mem.qdrafts[key];};
+  if(!sources.length){journal('action',`Looked for an answer to ${item.companion}'s question "${item.q.title}": nothing reliable in your records`);return save({text:'',none:true});}
+  const status=Runtime.status.kind==='none'||Runtime.status.kind==='browser-idle'?await Runtime.resolve():Runtime.status;
+  if(status.kind==='none')return save({text:'',noModel:true});
+  const sys=`You draft an answer for the owner to a question from their companion "${item.companion}". Use ONLY the numbered sources. Cite each fact with its number in brackets, like [2]. Be short and concrete. If the sources do not answer the question, reply exactly: NOT FOUND.`;
+  const user=`Question: ${item.q.title}${item.q.body?'\n'+item.q.body:''}${item.linked.length?'\nIt concerns: '+item.linked.join('; '):''}\n\nSources:\n`+sources.map(s=>`[${s.n}] ${s.label}: ${s.excerpt}`).join('\n');
+  const t0=Date.now(),label=`Drafting an answer for ${item.companion}`;let text='';
+  try{text=status.kind==='server'?(await Runtime.chatServer([{role:'system',content:sys},{role:'user',content:user}],{tools:false,ms:120000,maxTokens:400,signal,label})).content:await Runtime.chatBrowser([{role:'system',content:sys},{role:'user',content:user}],null,{signal,label});}
+  catch(e){journal('model',`Tried to draft an answer for ${item.companion} with ${modelName()}: ${e?.name==='AbortError'?'stopped':'failed'} after ${seconds(Date.now()-t0)}`);throw e;}
+  text=String(text||'').replace(/<think>[\s\S]*?<\/think>/g,'').trim();const none=!text||/^NOT FOUND\.?$/i.test(text);
+  journal('model',`Drafted an answer for ${item.companion}'s question "${item.q.title}" with ${modelName()} in ${seconds(Date.now()-t0)}${none?': the sources did not answer it':` from ${sources.length} ${sources.length===1?'source':'sources'}`}`);
+  return save({text:none?'':text,none,by:modelName()});}
+ /* Writes the owner's answer into that question only. withSources adds the cited excerpts. */
+ async function answerQuestion(item,text,{withSources=false,decline=false}={}){const client=companionClient();if(!client)return {ok:false,reason:'Sign in through Settings › Cloud sync first.'};
+  text=String(text||'').trim();if(!decline&&!text)return {ok:false,reason:'Write the answer first.'};
+  const d=mem.qdrafts[item.companionId+':'+item.q.id],used=d?.text&&text?(d.sources||[]).filter(s=>text.includes('['+s.n+']')):[];
+  for(let attempt=0;attempt<2;attempt++){const saved=await client.call({action:'plan_get',companionId:item.companionId}),doc=planDoc(saved.document),q=(doc.questions||[]).find(x=>x.id===item.q.id);
+   if(!q)return {ok:false,reason:'The companion removed this question.'};
+   if(!OPEN_Q.includes(q.status)||q.title!==item.q.title)return {ok:false,changed:true,reason:'The question changed since you read it. It has been reloaded; check it again.'};
+   const before={status:q.status,answer:q.answer??null,basis:q.basis??null};
+   if(decline){q.status='declined';q.basis=[q.basis,'Declined by the owner.'].filter(Boolean).join('\n\n');}
+   else{q.answer=text;q.status='validated';
+    q.basis=['Answered and validated by the owner'+(d?.text?' (drafted by Spirit'+(used.length?' from: '+used.map(s=>s.label).join('; '):'')+')':'')+'.',
+     withSources&&used.length?'Sources shared for this answer:\n'+used.map(s=>`[${s.n}] ${s.label}: ${s.excerpt}`).join('\n'):null].filter(Boolean).join('\n\n');}
+   try{const r=await client.call({action:'plan_save',companionId:item.companionId,requestId:crypto.randomUUID(),expectedRevision:saved.revision,document:doc});
+    const undoId=crypto.randomUUID().slice(0,8);mem.undos[undoId]={at:Date.now(),kind:'answer',companionId:item.companionId,qid:q.id,before,after:{status:q.status,answer:q.answer??null}};delete mem.qdrafts[item.companionId+':'+item.q.id];remember();
+    journal('action',decline?`Declined ${item.companion}'s question "${q.title}"`:`Sent your answer to ${item.companion}: "${q.title}"${withSources&&used.length?` with ${used.length} ${used.length===1?'source':'sources'}`:''}`,{undo:undoId});
+    companionQ.items=companionQ.items.filter(x=>!(x.companionId===item.companionId&&x.q.id===item.q.id));companionQ.docs.set(item.companionId,{doc,revision:r.revision});dataVersion++;UI.signal();return {ok:true};}
+   catch(e){if(attempt===0&&/changed on another device|revision/i.test(e.message))continue;return {ok:false,reason:e.message};}}
+  return {ok:false,reason:'The plan kept changing; try again.'};}
+ async function undoAnswer(id){const u=mem.undos[id],client=companionClient();if(!u||u.kind!=='answer'||u.undone||!client)return false;
+  const saved=await client.call({action:'plan_get',companionId:u.companionId}),doc=planDoc(saved.document),q=(doc.questions||[]).find(x=>x.id===u.qid);
+  if(!q||q.status!==u.after.status||(q.answer??null)!==u.after.answer)return false;Object.assign(q,u.before);
+  await client.call({action:'plan_save',companionId:u.companionId,requestId:crypto.randomUUID(),expectedRevision:saved.revision,document:doc});u.undone=true;remember();journal('action',`Took back your answer to "${q.title}"`);await refreshQuestions({force:true});return true;}
+ function questionLater(item){(mem.later??={})[item.companionId+':'+item.q.id]=Date.now()+20*3600000;remember();companionQ.items=companionQ.items.filter(x=>x!==item);dataVersion++;UI.signal();}
  /* ── time with Spirit is logged as "With Spirit" entries ───────────────────
     Counted on this device: the Spirit tab while it is open and used, and the day strip when
     touched. Ends 5 minutes after the last sign of use (or on leaving); under 2 minutes is not
@@ -776,7 +859,7 @@ ${list}`;
    el.replaceChildren(rows.length?h('ul',{class:'sp-now-list','aria-label':'What Spirit is doing'},rows):h('span',{class:'sp-muted',text:'Idle: nothing running or waiting.'}));
    clearTimeout(this.nowTimer);if(rows.length&&stage2Workspaces.isActive('spirit'))this.nowTimer=setTimeout(()=>this.renderNow(),1000);},
   renderStatus(){const el=this.host?.querySelector('.sp-runtime');if(el){el.textContent=Runtime.status.detail;el.dataset.kind=Runtime.status.kind;}},
-  render(){if(!this.host)return;if(!this['view_'+this.view])this.view='ask';const tabs=[['ask','Chat'],['rules','Rules'],['activity','Activity'],['settings','Settings']];
+  render(){if(!this.host)return;if(!this['view_'+this.view])this.view='ask';const nq=companionQ.items.length,tabs=[['ask','Chat'],['questions','Questions'+(nq?' · '+nq:'')],['rules','Rules'],['activity','Activity'],['settings','Settings']];
    this.host.replaceChildren(h('header',{class:'sp-head'},h('div',{class:'sp-title'},this.icon(),h('strong',{text:'Spirit'}),h('span',{class:'sp-runtime','data-kind':Runtime.status.kind,text:Runtime.status.detail})),
     h('div',{class:'sp-now',role:'status','aria-live':'polite'}),
     h('nav',{class:'sp-tabs'},tabs.map(([id,t])=>h('button',{type:'button','aria-current':String(this.view===id||id==='ask'&&this.view==='send'||id==='activity'&&this.view==='reconcile'),onclick:()=>{this.view=id;this.render();}},t)))),
@@ -892,6 +975,34 @@ ${list}`;
       this.lastUndo=r.undo;this.toast(`${r.confirmed} confirmed, ${r.deleted} deleted.`);this.render();}},`Confirm ${items.length} ${items.length===1?'entry':'entries'}`),
     h('button',{type:'button',onclick:()=>{for(const [b] of boxes)b.checked=true;}},'Tick all'),h('button',{type:'button',onclick:()=>{for(const [b] of boxes)b.checked=false;}},'Untick all')),status);
    return wrap;},
+  /* Companions' questions: Spirit's draft (from cited sources only), the owner's answer, and what sharing reveals. */
+  view_questions(){const wrap=h('div');if(!this.qLoaded){this.qLoaded=true;refreshQuestions({force:true}).then(()=>{if(this.view==='questions')this.render();});}
+   wrap.append(h('div',{class:'sp-row sp-q-head'},h('p',{class:'sp-muted',text:'Questions your companions are waiting on. Spirit drafts from your own records and cites them; nothing is sent until you press Share.'}),
+    h('button',{type:'button',class:'sp-mini',onclick:async ev=>{ev.target.disabled=true;await refreshQuestions({force:true});this.render();}},companionQ.loading?'Checking…':'Check now')));
+   if(companionQ.error)wrap.append(h('p',{class:'sp-warn',text:companionQ.error}));
+   if(!companionQ.items.length&&!companionQ.error)wrap.append(h('p',{class:'sp-muted',text:companionQ.at?'No questions waiting.':'Checking your companions…'}));
+   for(const item of companionQ.items){const key=item.companionId+':'+item.q.id,d=mem.qdrafts[key],q=item.q;
+    const box=h('textarea',{rows:5,'aria-label':'Your answer to '+q.title,placeholder:'Your answer…'});box.value=this.qText?.[key]??d?.text??'';box.addEventListener('input',()=>{(this.qText??={})[key]=box.value;});
+    const status=h('p',{class:'sp-muted',role:'status'});
+    const send=async(opts)=>{status.textContent='Sending…';const r=await answerQuestion(item,box.value,opts).catch(e=>({ok:false,reason:e.message}));if(r.ok){delete this.qText?.[key];this.toast(opts.decline?'Question declined.':'Answer sent to '+item.companion+'.');this.render();}else{status.textContent=r.reason;if(r.changed){await refreshQuestions({force:true});this.render();}}};
+    const sources=d?.sources||[],others=sources.filter(s=>s.origin!=='same');
+    const reveal=others.length?`Sharing with sources would show ${item.companion}: `+[...new Set(others.map(s=>s.origin==='personal'?'your own '+({entry:'entries',goal:'goals',reflection:'reflections',note:'notes',answer:'answers'}[s.where]||s.where):'material from other companions'))].join(' and ')+'.':'';
+    wrap.append(h('section',{class:'sp-card sp-question','data-blocking':String(!!q.blocking)},
+     h('div',{class:'sp-q-meta'},h('b',{text:item.companion}),q.blocking?h('span',{class:'sp-tag sp-tag-warn',text:'blocking work'}):null,h('span',{class:'sp-tag',text:q.kind==='investigable'?'it can investigate':'needs you'}),q.status==='proposed'?h('span',{class:'sp-tag',text:'it proposed an answer'}):null),
+     h('h4',{text:q.title}),q.body?h('p',{text:q.body}):null,
+     item.linked.length?h('small',{class:'sp-muted',text:'Waiting on it: '+item.linked.join(' · ')}):null,
+     q.proposedAnswer?h('details',{class:'sp-q-proposed'},h('summary',{text:`${item.companion}'s own proposed answer`}),h('p',{text:q.proposedAnswer}),q.basis?h('small',{class:'sp-muted',text:q.basis}):null,
+      h('button',{type:'button',class:'sp-mini',onclick:()=>{box.value=q.proposedAnswer;(this.qText??={})[key]=box.value;}},'Use it as a start')):null,
+     d?h('p',{class:d.none||d.noModel?'sp-warn':'sp-muted',text:d.none?(sources.length?'Your records have related material (below), but not the answer. Answer it yourself.':'Nothing reliable in your records answers this. Answer it yourself.'):d.noModel?'No model is connected, so there is no draft; the sources Spirit found are below.':'Drafted by Spirit from the sources below. Check it before sharing.'}):null,
+     h('div',{class:'sp-actions'},h('button',{type:'button',onclick:async ev=>{ev.target.disabled=true;ev.target.textContent='Drafting…';try{await draftAnswer(item);delete this.qText?.[key];}catch(e){this.toast('Could not draft: '+e.message);}this.render();}},d?'Draft again':'Draft with Spirit')),
+     box,
+     sources.length?h('details',{class:'sp-q-sources',open:true},h('summary',{text:`Sources (${sources.length})`}),...sources.map(s=>h('div',{class:'sp-q-source','data-origin':s.origin},h('b',{text:`[${s.n}] ${s.label}`}),s.origin==='same'?null:h('span',{class:'sp-tag',text:s.origin==='personal'?'not visible to '+item.companion:'from another companion'}),h('p',{text:s.excerpt})))):null,
+     reveal?h('small',{class:'sp-muted',text:reveal}):null,status,
+     h('div',{class:'sp-actions'},h('button',{type:'button',class:'sp-primary',onclick:()=>send({})},'Share answer'),
+      sources.length?h('button',{type:'button',onclick:()=>send({withSources:true}),title:'Also give the excerpts you cited with [n], for this answer only'},'Share answer and sources'):null,
+      h('button',{type:'button',onclick:()=>{questionLater(item);this.render();}},'Not now'),
+      h('button',{type:'button',class:'sp-quiet',onclick:()=>{if(confirm('Decline this question? '+item.companion+' will see it as declined.'))send({decline:true});}},'Decline'))));}
+   return wrap;},
   view_activity(){const wrap=h('div'),me=Memory.device();
    const items=[...journalItems().map(i=>({...i,mine:i.device===me})),...mem.chat.filter(m=>m.at).map(m=>({at:new Date(m.at).toISOString(),kind:'message',role:m.role,text:m.text,mine:true,undoId:m.undo}))]
     .sort((a,b)=>b.at.localeCompare(a.at)).slice(0,500);
@@ -904,7 +1015,7 @@ ${list}`;
     const tag=i.kind==='message'?(i.role==='user'?'You':'Spirit'):{action:'Spirit',model:'Model',conversation:'Chat'}[i.kind]||i.kind;
     card.append(h('div',{class:'sp-act','data-kind':i.kind},h('span',{class:'sp-act-time',text:time}),h('span',{class:'sp-act-tag',text:tag}),
      h('span',{class:'sp-act-text',text:i.text+(i.mine?'':' (another device)')}),
-     undo&&mem.undos[undo]&&!mem.undos[undo].undone?h('button',{type:'button',class:'sp-mini',onclick:()=>{undoBatch(undo);this.toast('Undone.');this.render();}},'Undo'):null,
+     undo&&mem.undos[undo]&&!mem.undos[undo].undone?h('button',{type:'button',class:'sp-mini',onclick:async ev=>{if(mem.undos[undo].kind==='answer'){ev.target.disabled=true;const ok=await undoAnswer(undo).catch(()=>false);this.toast(ok?'Answer taken back.':'Could not take it back: the companion already changed the question.');}else{undoBatch(undo);this.toast('Undone.');}this.render();}},'Undo'):null,
      i.mine?this.exchangeView(i.data?.exchanges):null));}
    return wrap;},
   /* The model calls behind one journal line: each message sent and the reply, folded away. */
@@ -1002,7 +1113,7 @@ tailscale serve --bg 11434
  let ticking=false,leader=!navigator.locks;
  function claimLeadership(){if(!navigator.locks)return;navigator.locks.request('pos-spirit-leader:'+repo().info().id,{mode:'exclusive'},()=>{leader=true;tick();return new Promise(()=>{});}).catch(()=>{leader=true;});}
  async function tick(){if(!ready()||ticking)return;ticking=true;try{const date=today(),fresh=date!==lastDay;lastDay=date;let changed=fresh;
-   if(leader){importRecurring();retireRecurring();autoAdd();if(document.visibilityState==='visible')await refreshCalendars().catch(e=>console.info('Spirit calendars',e.message));await morningBrief();
+   if(leader){importRecurring();retireRecurring();autoAdd();if(document.visibilityState==='visible')await refreshQuestions().catch(()=>{});if(document.visibilityState==='visible')await refreshCalendars().catch(e=>console.info('Spirit calendars',e.message));await morningBrief();
     if(document.visibilityState==='visible'&&judgmentRules().length&&!ModelQueue.ownerBusy()){if(Runtime.status.kind==='none')await Runtime.resolve().catch(()=>{});for(const d of [date,addDays(date,1)])await judgeDay(d);}}
    UI.signal();if(changed&&stage2Workspaces.isActive('spirit'))UI.render();}catch(e){console.warn('Spirit tick failed',e);}finally{ticking=false;}}
  async function start(){for(let i=0;i<240&&!(ready()&&document.querySelector('.pos-launchers'));i++)await new Promise(r=>setTimeout(r,500));if(!ready())return;
@@ -1013,7 +1124,7 @@ tailscale serve --bg 11434
   catch(e){console.warn('Spirit could not start',e);}}
  start();
  return {analyze:(d)=>analyze(d),planDay,undoPlan,nudges,briefing,ask,runTool,graduationCandidates,graduate,open:v=>UI.open(v),Runtime,get memory(){return mem;},
-  rules:()=>rulesList(),resolveRuleConflict,linkRuleEntry,importRecurring,retireRecurring,autoAdd,exchanges:()=>mem.exchanges.slice(),refreshCalendars,acceptCalendarEvent,linkCalendarEvent,activities:()=>activityList().sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))),applyCalendarChange,rejectCalendarEvent,calendarProposals:d=>calendarProposals(d,taxonomy()),reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
+  rules:()=>rulesList(),refreshQuestions,draftAnswer,answerQuestion,companionQuestions:()=>companionQ,evidence,resolveRuleConflict,linkRuleEntry,importRecurring,retireRecurring,autoAdd,exchanges:()=>mem.exchanges.slice(),refreshCalendars,acceptCalendarEvent,linkCalendarEvent,activities:()=>activityList().sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))),applyCalendarChange,rejectCalendarEvent,calendarProposals:d=>calendarProposals(d,taxonomy()),reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
   logSession,endSession,withSpiritId,get leader(){return leader;},ModelQueue,tick,get session(){return session;},
   judgeDay,dismissNote,dismissComment,now:()=>({...ModelQueue.list(),calendar:calendarReading}),openStrip:date=>{stripRequest=date;},takeStripRequest:date=>{if(stripRequest!==date)return false;stripRequest=null;return true;},
   discussNotice:(text)=>{mem.chat.push({role:'assistant',text,at:Date.now()});remember();UI.open('ask');}};
@@ -1114,12 +1225,13 @@ function Stage2SpiritDay({dateKey}){
    e('div',null,e('b',null,x.text),x.ruleText&&x.kind!=='rejected-often'?e('small',null,'Rule: '+x.ruleText):null),
    e('div',{className:'sp-day-actions'},
     x.kind==='unreconciled'?btn('Review',()=>S.open('reconcile'),{className:'sp-day-accept'}):null,
+    x.kind==='questions'?btn('Answer',()=>S.open('questions'),{className:'sp-day-accept'}):null,
     x.kind==='calendar-moved'?btn('Update',()=>{S.applyCalendarChange(dateKey,x,'update');refresh();},{className:'sp-day-accept'}):null,
     x.kind==='calendar-gone'?btn('Remove',()=>{S.applyCalendarChange(dateKey,x,'remove');refresh();},{className:'sp-day-accept'}):null,
     /^calendar-/.test(x.kind)?btn('Keep',()=>{S.applyCalendarChange(dateKey,x,'keep');refresh();}):null,
     x.kind==='missed'?btn('Ignore',()=>{S.rejectProposal(dateKey,x.ruleId,'ignored');refresh();}):null,
     x.kind==='conflict'?btn('Not today',()=>{S.rejectProposal(dateKey,x.ruleId,'not-today');refresh();},{'aria-label':'Not today: '+x.label}):null,
-    x.kind==='judgment'?btn('Dismiss',()=>{S.dismissNote(dateKey,x.noteId);refresh();}):x.kind==='unreconciled'||/^calendar-/.test(x.kind)?null:btn('Edit rule',()=>S.editRule(x.ruleId),x.kind==='conflict'?{className:'sp-day-quiet'}:{}),
+    x.kind==='judgment'?btn('Dismiss',()=>{S.dismissNote(dateKey,x.noteId);refresh();}):x.kind==='unreconciled'||x.kind==='questions'||/^calendar-/.test(x.kind)?null:btn('Edit rule',()=>S.editRule(x.ruleId),x.kind==='conflict'?{className:'sp-day-quiet'}:{}),
     x.kind==='rejected-often'||x.kind==='judgment'?btn('Discuss',()=>S.discussNotice((x.kind==='judgment'?'About '+dateKey+': ':'')+x.text+(x.ruleText?' (your guidance: "'+x.ruleText+'")':''))):null),
    x.kind==='conflict'&&x.overlapping?.length?e('div',{className:'sp-day-overlap'},
     e('small',null,'Already at that time: '+x.overlapping.map(o=>o.label+' ('+xe(o.startMin)+' – '+xe(o.endMin)+')').join(', ')),

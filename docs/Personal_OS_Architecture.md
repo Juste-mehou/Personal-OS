@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.26, November 9, 2026 (choices when a rule's time is taken; the pill always stays; v0.9.34)
+**Revision:** 6.27, November 9, 2026 (first version of Spirit answering companions' questions, step 4.8; v0.9.35)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -419,6 +419,24 @@ The owner adds external calendars (school, work, family) and sometimes forgets t
 
   Calendar events and rules share one placement routine, `placeEntry`.
 - *The pill stays.* It shows "all clear" when nothing is left, instead of disappearing under the hand after the last item is handled.
+
+**v0.9.35: first version of 4.8 (answers to companions' questions).** Built ahead of 4.4 and 4.5, so for now the owner's review of each send is the only safeguard on what is shared.
+- *Reading.* When signed in, the leader tab reads each companion's plan (`plan_get`, read only) on the regular check and when Questions opens. Open and proposed questions are listed, blocking first, and counted in today's pill.
+- *Evidence.* Passages come from:
+  - the owner's entry notes, goals, reflections and activity notes;
+  - other companions' answers, goals, entries and work product versions ("material the companion does not have");
+  - this companion's earlier validated answers.
+
+  Ranking is by matched question words weighted by rarity, with at least two distinct words. Each passage is labelled, and personal passages are marked "not visible to <companion>".
+- *Draft.* The local model gets only the numbered passages and must cite them, or reply NOT FOUND. With no passages there is no model call and no draft. Drafts stay on the device for 30 days.
+- *Send.* Only on Share:
+  - fresh `plan_get`, then only that question is changed, then `plan_save` with the expected revision (retried once after a conflict);
+  - refused if the question changed meanwhile;
+  - `status: validated`, `answer`, and `basis` recording "validated by the owner", what Spirit drafted from, and, only with *Share answer and sources*, the cited excerpts;
+  - journal entry with Undo, which restores the question if the companion has not changed it since.
+
+  Other options: Not now (hidden for 20 hours) and Decline.
+- *Still to do from the plan.* Share grants (4.5), the manifest and context builder (4.4), an in-app restore of earlier plan versions, companions in the backup, and reading companions' files (phase 5).
 
 ### 11.2 Handoffs: Spirit as your delegate
 
