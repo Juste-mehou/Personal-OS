@@ -7,9 +7,29 @@ class CompanionClient {
   this.check();const t=this.transport;
   if(t.session.expires_at<Date.now()/1000+45)await t.refresh();this.check();
   const request={protocolVersion:1,...body};let result;
-  const send=()=>t.request('/rest/v1/rpc/'+(body.action?.startsWith('plan_')?'pos_companion_plan_v1':body.action?.startsWith('notify_')?'pos_companion_notify_v1':body.action?.startsWith('work_')?'pos_companion_work_v1':'pos_companion_v1'),{p_request:request},t.session.access_token);
+  const send=()=>t.request('/rest/v1/rpc/'+(body.action?.startsWith('files_')?'pos_companion_files_v1':body.action?.startsWith('plan_')?'pos_companion_plan_v1':body.action?.startsWith('notify_')?'pos_companion_notify_v1':body.action?.startsWith('work_')?'pos_companion_work_v1':'pos_companion_v1'),{p_request:request},t.session.access_token);
   try{result=await send();}catch(e){if(e.status!==401)throw e;await t.refresh();this.check();result=await send();}
   this.check();return result;
+ }
+ async fileObject(path,file){
+  this.check();
+  if(!/^[0-9a-f-]{36}\/[0-9a-f-]{36}\/[0-9a-f-]{36}$/.test(path)||!path.startsWith(this.transport.session.user.id+'/'))throw Error('Invalid private file path.');
+  const t=this.transport;
+  if(t.session.expires_at<Date.now()/1000+45)await t.refresh();
+  const send=async()=>{
+   this.check();
+   const response=await fetch(t.config.url+'/storage/v1/object/'+(file?'':'authenticated/')+'pos-companion-files/'+path,{
+    method:file?'POST':'GET',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(60000),
+    headers:{apikey:t.config.key,Authorization:'Bearer '+t.session.access_token,...(file?{'x-upsert':'false'}:{})},
+    ...(file?{body:(()=>{const data=new FormData();data.append('cacheControl','0');data.append('',new Blob([file],{type:'application/octet-stream'}),'file');return data;})()}:{})
+   });
+   this.check();return response;
+  };
+  let response=await send();
+  if(response.status===401){await t.refresh();response=await send();}
+  if(!response.ok)throw Object.assign(Error(file?'Upload could not be confirmed. Choose the same file to retry.':'Private file could not be downloaded.'),{status:response.status});
+  if(file)return;
+  const blob=await response.blob();this.check();return blob;
  }
  async list(){const data=await this.call({action:'list'});this.configSchemaVersion=data.configSchemaVersion||1;return data.companions;}
  snapshot(id){return this.call({action:'snapshot',companionId:id});}
@@ -26,7 +46,7 @@ function stage2OpenCompanions(link=null){
  let planning=null;let closed=false,busy=false,dirty=false,mode='plan',selected=null,snapshot=null,companions=[],pending=null,historyBefore=null,historyEvents=[],generation=0,workData=null,runRequest=null,noticeData=null,focusedRun=null,deviceRequest=null;
  const el=(tag,text,cls)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;};
  const button=(label,fn,parent,cls)=>{const b=el('button',label,cls);b.type='button';b.onclick=fn;parent?.append(b);return b;};
- const header=el('header',undefined,'cp-header'),heading=el('div');heading.append(el('h2','Companions'),el('p','A workspace for continuing responsibilities.','cp-muted'));header.append(heading);const backToDay=button('Return to day',()=>{mode='plan';render();},header);backToDay.hidden=true;
+ const header=el('header',undefined,'cp-header'),heading=el('div');heading.append(el('h2','Companions'));header.append(heading);const backToDay=button('Return to day',()=>{mode='plan';render();},header);backToDay.hidden=true;
  const close=heading;close.tabIndex=-1;shell.append(header);
  const notice=el('p','Stage C · Background work and owner notifications can be enabled separately. Connected sources and web research come later.','cp-stage');shell.append(notice);
  const tools=el('div',undefined,'cp-tools'),picker=el('select');picker.setAttribute('aria-label','Choose companion');tools.append(picker);button('New companion',()=>navigate(()=>editConfig()),tools);button('Refresh companions',()=>navigate(()=>load(selected)),tools);shell.append(tools);
@@ -58,8 +78,8 @@ function stage2OpenCompanions(link=null){
  function render(){
   content.replaceChildren();backToDay.hidden=mode==='plan';tabs.querySelectorAll('button').forEach(b=>b.setAttribute('aria-current',String(b.textContent===names[mode])));
   if(!snapshot){content.append(el('h3','Your first companion'),el('p','Create the Legal companion and record its responsibilities. AI work stays disabled until you configure and enable its work routine.'));button('Create Legal companion',()=>editConfig(null,'legal'),content,'cp-primary');return;}
-  const c=snapshot.companion;heading.querySelector('h2').textContent=c.config.name;tools.hidden=true;notice.hidden=true;content.append(el('h3',c.config.name),el('p',c.config.kind+' · '+(c.config.status==='paused'?'Paused':'Setup')+' · '+c.config.timezone,'cp-muted'));
-  if(mode==='plan'){if(!planning||planning.id!==selected)planning=new CompanionPlan(client,selected,snapshot.records,content,c.config.timezone);planning.host=content;planning.openGoals=()=>stage2OpenCompanionGoals(planning,c.config.name);planning.doc?planning.render():planning.open();return;}
+  const c=snapshot.companion;heading.querySelector('h2').textContent=c.config.name;tools.hidden=true;notice.hidden=true;
+  if(mode==='plan'){const dayStart=(workData?.settings?.day_start||'00:00').slice(0,5);if(!planning||planning.id!==selected)planning=new CompanionPlan(client,selected,snapshot.records,content,c.config.timezone,dayStart);else if(workData?.dayStartSupported){if(planning.day===CompanionLife.today(planning.timezone,planning.dayStart))planning.day=CompanionLife.today(c.config.timezone,dayStart);planning.dayStart=dayStart;planning.timezone=c.config.timezone;}planning.host=content;planning.openGoals=()=>stage2OpenCompanionGoals(planning,c.config.name);planning.doc?planning.render():planning.open();return;}
   if(mode==='notifications'){renderNotifications();return;}if(mode==='briefing'){renderFocusedRun();return;}if(mode==='work'){editWork();return;}if(mode==='runs'){renderRuns();return;}
   if(mode==='settings'){editConfig(c);return;}
   if(mode==='history'){renderHistory();return;}
@@ -168,17 +188,29 @@ function stage2OpenCompanions(link=null){
   const profileChoices=(workData.availableProfiles||[]).map(p=>[p.id,p.provider+' · '+p.model+' · '+p.executorId+(p.ready?'':' (offline)')]);
   const profileId=p?.provider_profile||'cloud.openai';if(!profileChoices.some(p=>p[0]===profileId))profileChoices.unshift([profileId,profileId+' (not configured)']);
   const providerProfile=field(form,'AI provider and model',profileId,{choices:profileChoices});providerProfile.disabled=!workData.availableProfiles;
-  form.append(el('p','Changing this selection applies to future sessions. Saved memory stays with the companion. Each provider receives the selected context when used; there is no automatic fallback. Local inference still uses the current cloud record store.','cp-muted'));
+  form.append(el('p','Applies to future AI runs.','cp-muted'));
   if(!workData.availableProfiles)form.append(el('p','Install migration 008 and update the worker to enable provider selection.'));
-  const workScope=field(form,'Scheduled / desk work scope',p?.target_id||'',{choices:[['','Whole companion (default model)'],...snapshot.records.filter(r=>['matter','task'].includes(r.kind)).map(r=>[r.id,r.kind+': '+r.payload.title])]});
+  const enabled=field(form,'Allow AI work',p?.enabled?'yes':'no',{choices:[['no','Disabled'],['yes','Enabled']]});
+  const dayStart=workData.dayStartSupported?field(form,'Companion day starts at',(p?.day_start||'00:00').slice(0,5),{type:'time',required:true}):null;
+  if(dayStart)form.append(el('p','Activities before this time belong to the previous planning day. Their actual dates and run times stay the same.','cp-muted'));
+  const reviewEnabled=workData.dailyReviewSupported?field(form,'Daily review and tomorrow draft',p?.daily_review_time?'yes':'no',{choices:[['no','Off'],['yes','Draft automatically each day']]}):null;
+  const reviewTime=reviewEnabled?field(form,'Daily review time',(p?.daily_review_time||'20:00').slice(0,5),{type:'time',required:true}):null;
+  if(reviewEnabled)form.append(el('p','Uses '+snapshot.companion.config.timezone+' every day, including weekends. The draft needs your approval. Find it in Today → Review latest draft.','cp-muted'));
+  const limits=el('details');limits.className='cp-settings-group';limits.append(el('summary','Spending limits'));form.append(limits);
+  const perRun=field(limits,'Maximum reserved USD per session',((p?.per_run_cents||10)/100).toFixed(2),{type:'number',required:true}),daily=field(limits,'Daily estimated USD cap, all companions',((account?.daily_cents||50)/100).toFixed(2),{type:'number',required:true}),monthly=field(limits,'Monthly estimated USD cap, all companions',((account?.monthly_cents||500)/100).toFixed(2),{type:'number',required:true});
+  limits.append(el('p','Estimates use your configured rates. Daily and monthly limits reset at UTC boundaries.','cp-muted'));
+  const advanced=el('details');advanced.className='cp-settings-group';advanced.open=!!p?.scheduled;
+  advanced.append(el('summary','Legacy scheduled sessions'));form.append(advanced);
+  advanced.append(el('p','This older schedule is separate from daily reviews and approved activities.','cp-muted'));
+  const scheduled=field(advanced,'Scheduled sessions',p?.scheduled?'yes':'no',{choices:[['no','Off'],['yes','Use the schedule']]}),
+    time=field(advanced,'Work time',(p?.local_time||'07:00').slice(0,5),{type:'time',required:true}),
+    timezone=field(advanced,'Work timezone',p?.timezone||snapshot.companion.config.timezone,{required:true}),
+    days=field(advanced,'Work days (1=Monday, 7=Sunday)',(p?.days||[1,2,3,4,5]).join(','),{required:true}),
+    assignment=field(advanced,'Standing work assignment',p?.assignment||'Advance the highest-priority unblocked work. Ask focused questions when context is missing.',{multiline:true,required:true,max:4000}),
+    workScope=field(advanced,'Scheduled / desk work scope',p?.target_id||'',{choices:[['','Whole companion (default model)'],...snapshot.records.filter(r=>['matter','task'].includes(r.kind)).map(r=>[r.id,r.kind+': '+r.payload.title])]});
   workScope.disabled=!workData.availableProfiles;
-  form.append(el('p','For scoped work: task override wins, then its matter override, then the companion default above. A matter groups related tasks as a work bundle. Use each task or matter’s Run AI button for a one-off focused session. One session uses one model; mixed-model work runs as separate focused sessions.','cp-muted'));
-  const enabled=field(form,'Allow AI work',p?.enabled?'yes':'no',{choices:[['no','Disabled'],['yes','Enabled']]}),scheduled=field(form,'Scheduled sessions',p?.scheduled?'yes':'no',{choices:[['no','Run manually only'],['yes','Use the schedule']]}),time=field(form,'Work time',(p?.local_time||'07:00').slice(0,5),{type:'time',required:true}),timezone=field(form,'Work timezone',p?.timezone||snapshot.companion.config.timezone,{required:true});
-  const days=field(form,'Work days (1=Monday, 7=Sunday)',(p?.days||[1,2,3,4,5]).join(','),{required:true}),assignment=field(form,'Standing work assignment',p?.assignment||'Advance the highest-priority unblocked work. Ask focused questions when context is missing.',{multiline:true,required:true,max:4000});
-  const perRun=field(form,'Maximum reserved USD per session',((p?.per_run_cents||10)/100).toFixed(2),{type:'number',required:true}),daily=field(form,'Daily estimated USD cap, all companions',((account?.daily_cents||50)/100).toFixed(2),{type:'number',required:true}),monthly=field(form,'Monthly estimated USD cap, all companions',((account?.monthly_cents||500)/100).toFixed(2),{type:'number',required:true});
-  form.append(el('p','Caps use configured model rates, not a provider billing guarantee. Unknown charges retain their reservation. Daily/monthly limits reset at UTC boundaries. One model call per session. Existing in-flight requests cannot be recalled. No repeated paid attempt after an uncertain result.','cp-muted'));
-  if(p?.next_run){const preview=el('div');preview.append(el('p','Saved schedule preview · '+p.timezone));const list=el('ol');for(const date of workData.nextOccurrences||[p.next_run])list.append(el('li',new Date(date).toLocaleString()));preview.append(list);form.append(preview);}
-  attachSave(form,feedback,()=>CompanionClient.operation('work_settings',{companionId:selected,expectedRevision:p?.revision||0,settings:{...(workData.availableProfiles?{providerProfile:providerProfile.value,targetId:workScope.value||null}:{}),enabled:enabled.value==='yes',scheduled:scheduled.value==='yes',time:time.value,timezone:timezone.value.trim(),days:days.value.split(',').map(x=>Number(x.trim())),assignment:assignment.value.trim(),perRunCents:Math.round(Number(perRun.value)*100),dailyCents:Math.round(Number(daily.value)*100),monthlyCents:Math.round(Number(monthly.value)*100)}}),'Save work routine');
+  if(p?.scheduled&&p?.next_run){const preview=el('div');preview.append(el('p','Upcoming legacy sessions · '+p.timezone));const list=el('ol');for(const date of workData.nextOccurrences||[p.next_run])list.append(el('li',new Date(date).toLocaleString()));preview.append(list);advanced.append(preview);}
+  attachSave(form,feedback,()=>CompanionClient.operation('work_settings',{companionId:selected,expectedRevision:p?.revision||0,settings:{...(dayStart?{dayStart:dayStart.value}:{}),...(reviewEnabled?{dailyReviewTime:reviewEnabled.value==='yes'?reviewTime.value:null}:{}),...(workData.availableProfiles?{providerProfile:providerProfile.value,targetId:workScope.value||null}:{}),enabled:enabled.value==='yes',scheduled:scheduled.value==='yes',time:time.value,timezone:timezone.value.trim(),days:days.value.split(',').map(x=>Number(x.trim())),assignment:assignment.value.trim(),perRunCents:Math.round(Number(perRun.value)*100),dailyCents:Math.round(Number(daily.value)*100),monthlyCents:Math.round(Number(monthly.value)*100)}}),'Save work routine');
  }
  async function openBriefing(runId){
   setBusy(true);try{const result=await client.call({action:'notify_item',companionId:selected,runId});focusedRun=result.run;mode='briefing';render();message('Briefing opened. This records acknowledgement, not approval of any proposal.');}catch(e){fail(e);}finally{setBusy(false);}
@@ -227,7 +259,7 @@ function stage2OpenCompanions(link=null){
  function renderRuns(){
   if(!workData){content.append(el('p','Stage B backend setup is needed.'));return;}
   content.append(el('p','Most recent 30 sessions. Briefings use saved records only; they are not independently verified legal research.','cp-muted'));
-  for(const run of workData.runs||[]){const section=el('article',undefined,'cp-record');if(run.targetId)section.append(el('p','Scope: '+(snapshot.records.find(r=>r.id===run.targetId)?.payload.title||run.targetId),'cp-muted'));section.append(el('h4',run.state+' · '+new Date(run.created_at).toLocaleString()));
+  for(const run of workData.runs||[]){const section=el('article',undefined,'cp-record');if(run.targetId)section.append(el('p','Scope: '+(snapshot.records.find(r=>r.id===run.targetId)?.payload.title||run.targetId),'cp-muted'));section.append(el('h4',(run.weekStart?'Weekly review · ':run.dailyReview?'Daily review · ':run.automatic?'Automatic · ':'')+run.state+' · '+new Date(run.created_at).toLocaleString()));
    section.append(el('p','AI: '+(run.providerProfile?run.providerProfile+' · ':'')+(run.model||'not called')+' · '+(run.charged_cents===null?'Reserved/uncertain: $'+(run.reservation_cents/100).toFixed(2):'Estimated model cost: $'+(run.charged_cents/100).toFixed(2)),'cp-muted'));
    if(run.checkpoint?.summary)section.append(el('p',run.checkpoint.summary,'cp-prose'));if(run.error)section.append(el('p',run.error,'cp-prose'));
    if(run.checkpoint?.handover){const details=el('details');details.append(el('summary','Next-session handover'),el('p',run.checkpoint.handover,'cp-prose'));section.append(details);}

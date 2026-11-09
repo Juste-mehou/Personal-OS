@@ -1,0 +1,32 @@
+-- Personal OS: which companion migrations are installed in this Supabase project?
+-- Read-only. Paste the whole file into Supabase > SQL Editor and click Run.
+-- Each row says whether a change introduced by that migration is present.
+-- Migrations 001 to 011 and 013 have no reliable single marker and are not listed.
+with fn as (
+  select p.proname,
+         case when p.prokind = 'f' then pg_get_functiondef(p.oid) else '' end as def
+  from pg_proc p
+  join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname in ('public', 'pos_companion')
+),
+col as (
+  select table_name, column_name
+  from information_schema.columns
+  where table_schema = 'pos_companion'
+)
+select m.migration, m.installed
+from (values
+  ('012 companion planning',       exists(select 1 from fn where proname = 'pos_companion_plan_v1')),
+  ('014 life model',               exists(select 1 from col where table_name = 'planning_versions' and column_name = 'request_document')),
+  ('015 activity runs',            exists(select 1 from fn where proname = 'pos_companion_work_v1')),
+  ('016 tomorrow drafts',          exists(select 1 from col where table_name = 'runs' and column_name = 'draft_day')),
+  ('017 automatic activities',     exists(select 1 from fn where def like '%''automatic''%')),
+  ('018 daily review',             exists(select 1 from col where table_name = 'work_settings' and column_name = 'daily_review_time')),
+  ('019 day start',                exists(select 1 from col where table_name = 'work_settings' and column_name = 'day_start')),
+  ('020 weekly review',            exists(select 1 from col where table_name = 'runs' and column_name = 'week_start')),
+  ('021 work products',            exists(select 1 from fn where def like '%''products''%')),
+  ('022 version proposals',        exists(select 1 from fn where def like '%plan_product_proposals%')),
+  ('023 files',                    exists(select 1 from fn where proname = 'pos_companion_files_v1')),
+  ('024 file context',             exists(select 1 from fn where proname = 'validate_file_context'))
+) as m(migration, installed)
+order by m.migration;

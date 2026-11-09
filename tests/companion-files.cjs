@@ -1,0 +1,76 @@
+const assert=require('node:assert/strict');
+const {domainFixture,sql}=require('./companion-domain.cjs');
+const {owner,other}=require('./backend-harness.cjs');
+
+(async()=>{
+ const {db,base,call}=await domainFixture();
+ try{
+  for(const f of ['011_companion_domain_instructions.sql','012_companion_planning.sql','014_companion_life_model.sql','015_companion_activity_runs.sql','016_companion_tomorrow_drafts.sql','017_companion_automatic_activities.sql','018_companion_daily_review.sql','019_companion_day_start.sql','020_companion_weekly_review.sql','021_companion_work_products.sql','022_companion_version_proposals.sql'])await db.exec(sql(f));
+  await db.exec(`create schema storage;
+   create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint);
+   create table storage.objects(bucket_id text,name text,metadata jsonb,primary key(bucket_id,name));
+   alter table storage.objects enable row level security;
+   grant usage on schema storage to anon,authenticated;
+   grant select,insert,update,delete on storage.objects to anon,authenticated;
+   create policy unrelated on storage.objects for all to public using (true) with check (true);`);
+  await db.exec(sql('023_companion_files.sql'));
+  await db.exec(sql('024_companion_file_context.sql'));
+  await db.exec(sql('023_companion_files.sql'));
+  const cid=crypto.randomUUID(),elsewhere=crypto.randomUUID(),config={kind:'legal',name:'Fixture',purpose:'Test files',priority:'Evidence',timezone:'America/New_York',status:'draft'};
+  for(const id of [cid,elsewhere])await base({action:'create',companionId:id,requestId:crypto.randomUUID(),config});
+  const plan=(action,b={})=>call('pos_companion_plan_v1',{action,companionId:cid,...b});
+  const doc=(await plan('plan_get')).document;
+  doc.products=[{id:'p',title:'Ledger',currentVersionId:'v1'}];
+  doc.productVersions=[{id:'v1',productId:'p',stage:'draft',title:'Draft',content:'Ledger',changes:'',openIssues:''}];
+  const a={id:'entry',title:'Work',taxonomyNamed:true,categoryId:'work',date:'2026-11-08',start:'08:00',duration:30,status:'planned',productId:'p',productStage:'reference',baseVersionId:'v1'};
+  doc.activities=[a,{...a,id:'second',productId:''},{...a,id:'third'}];
+  await plan('plan_save',{document:doc,expectedRevision:0,requestId:crypto.randomUUID()});
+  const files=(action,b={},user=owner,role='authenticated')=>call('pos_companion_files_v1',{action,companionId:cid,activityId:'entry',...b},user,role);
+  const read=(b={})=>files('files_list',b).then(r=>r.files);
+  const storage=(who,query,args=[],role='authenticated')=>db.transaction(async tx=>{
+   await tx.exec('set local role '+role);await tx.query("select set_config('request.jwt.claim.sub',$1,true)",[who]);return tx.query(query,args);
+  });
+  const add=(who,path,size)=>storage(who,"insert into storage.objects values('pos-companion-files',$1,jsonb_build_object('size',$2::int))",[path,size]);
+  const input={filename:'Ledger.xlsx',bytes:32,sha256:'b'.repeat(64)};
+  const reg=await files('files_register',{...input,versionId:'v1'});
+  assert.equal(reg.available,false);
+  assert.deepEqual(await read({versionId:'v1'}),[]);
+  await assert.rejects(add(other,reg.path,32),/row-level security/);
+  await assert.rejects(add(owner,reg.path.replace(cid,elsewhere),32),/row-level security/);
+  await add(owner,reg.path,32);
+  assert.deepEqual(await files('files_register',{...input,versionId:'v1'}),{path:reg.path,available:true});
+  assert.equal((await read({versionId:'v1',activityId:'third'}))[0].filename,input.filename);
+  assert.deepEqual(await read(),[]);
+  await assert.rejects(read({versionId:'v1',activityId:'second'}),/not linked/);
+  await assert.rejects(files('files_list',{},other),/Saved activity not found/);
+  await assert.rejects(files('files_list',{},owner,'anon'),/permission denied/);
+  const select="select name from storage.objects where bucket_id='pos-companion-files'";
+  assert.equal((await storage(owner,select)).rows.length,1);
+  assert.equal((await storage(other,select)).rows.length,0);
+  assert.equal((await storage('',select,[],'anon')).rows.length,0);
+  assert.equal((await storage(owner,"update storage.objects set metadata='{}'")).affectedRows,0);
+  assert.equal((await storage(owner,'delete from storage.objects')).affectedRows,0);
+  await assert.rejects(files('files_register',{...input,filename:'x/y'}),/Invalid filename/);
+  await assert.rejects(files('files_register',{...input,bytes:6291457}),/6 MB/);
+  const githubUrl='https://github.com/owner/private-repo/blob/'+'a'.repeat(40)+'/test%20file.xlsx';
+  await files('files_register',{filename:'test file.xlsx',githubUrl});
+  assert.equal((await read())[0].githubUrl,githubUrl);
+  await assert.rejects(files('files_register',{filename:'test.xlsx',githubUrl:githubUrl.replace('a'.repeat(40),'main')}),/full commit/);
+  assert.equal((await plan('plan_get')).revision,1);
+  const source={id:reg.path.split('/').at(-1),filename:input.filename,sha256:input.sha256,versionId:'v1',text:'Selected evidence excerpt'};
+  const invalid=structuredClone(doc);invalid.activities[1].aiSources=[source];
+  await assert.rejects(plan('plan_save',{document:invalid,expectedRevision:1,requestId:crypto.randomUUID()}),/File excerpt must/);
+  const {selectedFileContext}=await import('../supabase/functions/companion-worker/worker.mjs');
+  const ctx=selectedFileContext({mode:'activity',activity:{entry:{aiSources:[source]},history:[{aiSources:[source]}]}});
+  assert.equal(ctx.activity.entry.aiSources[0].text,source.text);assert.equal(ctx.activity.history[0].aiSources,undefined);
+  assert.equal(selectedFileContext({mode:'tomorrowDraft',today:[{aiSources:[source]}]}).today[0].aiSources,undefined);
+
+  const removed={...doc,activities:doc.activities.filter(v=>v.id!=='entry')};
+  await assert.rejects(plan('plan_save',{document:removed,expectedRevision:1,requestId:crypto.randomUUID()}),/Keep the original activity/);
+  await db.query('delete from pos_private.owner_access where user_id=$1',[owner]);
+  assert.equal((await storage(owner,select)).rows.length,0);
+  await assert.rejects(read(),/Workspace access/);
+  assert.deepEqual((await db.query('select public,file_size_limit::int from storage.buckets')).rows,[{public:false,file_size_limit:6291456}]);
+  console.log('PASS private uploads, cross-owner and anonymous denial, version scoping, GitHub pinning, read revocation and immutable storage');
+ }finally{await db.close();}
+})().catch(e=>{console.error(e.message);process.exitCode=1});

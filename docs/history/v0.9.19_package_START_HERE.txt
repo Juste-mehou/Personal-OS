@@ -1,0 +1,23 @@
+Personal OS v0.9.19 + migrations 016–024
+
+CONTENTS
+- Personal_OS_v0.9.19_Install.zip: the original installation package, unchanged.
+  Extract it to get the HTML, complete companion-worker code and its guide.
+- migrations/: the nine SQL migration files numbered 016 through 024.
+
+INSTALLATION ORDER
+1. Keep your current HTML and a trusted backup.
+2. These migrations assume the earlier setup through migration 015 is already
+   installed in the same Supabase project.
+3. Apply missing migrations in numerical order: 016, 017, 018, 019, 020, 021,
+   022, 023, 024. Open each entire SQL file in a fresh SQL Editor query.
+   Run one file at a time. Stop if any file returns an error.
+   Do not reset the database or append automatically generated RLS statements.
+4. After the database updates, deploy all of companion_worker_TS.txt from
+   the inner installation ZIP to the existing companion-worker Edge Function.
+   Retain existing secrets, authentication settings and Cron.
+5. Open Personal_OS_v0.9.19.html and follow START_HERE.txt inside that ZIP.
+
+Migration 024 also appears as a TXT file in the inner installation package.
+It is the same migration; there is no need to apply both copies.
+This download does not install anything in Supabase or update Netlify.

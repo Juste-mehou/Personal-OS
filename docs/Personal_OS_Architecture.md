@@ -1,0 +1,724 @@
+# Personal OS Architecture
+
+**Owner:** Juste Mehou
+**Revision:** 6.5, November 9, 2026 (consolidated: the 6.0 rewrite plus all owner decisions and setup completed on November 9; v0.9.19 source reconstructed into the repository)
+**Starting point:** Personal OS v0.9.19, backend migrations through 024
+**Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
+
+Revision 5.0 described what had been built. This revision describes what the system should become and how to get there without ever stopping daily use. Where 6.0 and 5.0 disagree, 6.0 is the intended direction; 5.0 remains in version history as the record of the v0.9.19 implementation.
+
+**Status words used throughout.** *Exists* means supplied code with local checks. *Partial* means some of it exists. *Planned* means designed here, not built. Nothing here claims that something is installed or working in the live project unless the owner has confirmed it.
+
+---
+
+## 1. What the system is
+
+Personal OS is three products sharing one body:
+
+1. **A personal record of life**: time, activities, goals, notes, reflections, money and places, kept by the owner and owned by the owner.
+2. **A runtime for companions**: AI workers (Legal first, Content next) that live the same kind of structured life (goals, a taxonomy, dated activities, reflections, work products), do bounded work, and propose changes.
+3. **A daily tool**: the place the owner opens every morning, which must be calm, fast, consistent and trustworthy.
+
+Each needs a different discipline, and this architecture borrows from the people who did each best:
+
+| Concern | Lens | What we take |
+|---|---|---|
+| Owning data | Martin Kleppmann and Ink & Switch ("local-first software") | Every device holds the data, works offline, and sync is a background detail |
+| Data over time | Rich Hickey (Clojure, Datomic) | Records accumulate facts instead of being overwritten; one representation per concept |
+| Agent work | Maxim Fateev and Samar Abbas (Temporal) | Durable execution: work as recorded steps that can pause, resume and retry without doing anything twice |
+| Consistency | Karri Saarinen (Linear) | One design system, one way to do each thing, speed as a feature |
+| Calm | Werner Jainek (Things 3) | Nothing on screen that is not about your day; machinery stays out of sight |
+
+## 2. Principles
+
+The eight principles of revision 5.0 remain. Seven more make them enforceable.
+
+**Kept from 5.0**
+
+1. **One representation per concept.** Goals replace "matters." Taxonomy activities and their dated entries replace separate task systems. Different wording does not justify another entity.
+2. **Taxonomy supplies the activity name.** Every activity references an existing category. Assignment details belong in notes. A dated occurrence keeps its identity and history.
+3. **Continuity belongs to the OS.** Goals, notes, questions, reflections, results and outputs persist across model calls and providers.
+4. **Iteration produces useful work.** First pass, critique, revision, judgment against a completion criterion.
+5. **Owner changes matter.** Manual edits, rationale, protected constraints and previous versions are preserved. Stale AI results become candidates, never overwrites.
+6. **Evidence and completion must be honest.** A filename is not a read document, a planned hour is not an hour of work, a successful model call is not a completed goal.
+7. **Reusable foundations, independent companions.** Domains share contracts and differ in goals, taxonomy children and authorized sources.
+8. **Authority is explicit.** Nothing (a taxonomy link, a model instruction) authorizes access to unrelated records, outward messages, publication, submissions, payments or device control.
+
+**Added in 6.0**
+
+9. **Local first.** Every device holds a full copy of the owner's and all companions' records. The app opens, reads and edits offline. The server is for sync, execution and file bytes, not for being able to see your own life.
+10. **Facts, not overwrites.** Changes are recorded as events or new versions. Current state is derived. History is never reconstructed after the fact.
+11. **One path for change.** Anything that is not a direct owner edit (an AI result, a Spirit suggestion, a plan, a taxonomy change, a sync conflict) arrives as a **proposal**, governed by an explicit delegation policy.
+12. **Work is durable.** Every side effect (model call, file write, notification) is a recorded step with a retry identity. Nothing paid or outward happens twice; an uncertain outcome is a visible state, not a guess.
+13. **One interface language.** One set of design tokens and components, one vocabulary that names intentions rather than machinery, undo instead of interruption.
+14. **Everything lands in the taxonomy.** Every lasting piece of information hangs from the owner's existing structure: an activity and its dated entries, a goal, or a review period. Nothing important lives in a side channel (a chat, a log, a tool's own memory) that the owner does not normally look at. Side channels are scratchpads; what is worth keeping is saved into the structure, with a link back to where it came from.
+15. **Spirit is the owner's delegate.** Spirit may act on the owner's behalf (bring in calendar commitments, gather what a companion needs, propose handoffs, draft answers to companions' questions) but always labeled as Spirit, never disguised as the owner, never with more authority than the owner granted, and never outward. It turns facts only the owner knows into questions instead of guessing them.
+
+## 3. Where v0.9.19 stands
+
+| Area | State in v0.9.19 | Gap against the principles |
+|---|---|---|
+| Personal data | IndexedDB records, operation sync to Supabase with cursor, conflicts store, local drafts and backups (exists) | Good foundation; becomes the substrate for everything (section 5) |
+| Companion data | One JSON document per companion with a single revision, saved whole about every 900 ms; server-authoritative; localStorage draft (exists) | Violates 9 (needs network to open) and coarsens conflicts: any concurrent change turns the whole document into a candidate |
+| Spirit | Local module; settings, conversation, dismissals and ledger in localStorage; local-server or browser model (exists) | Memory not synced, not in backups; Send writes legacy task/memory records |
+| AI execution | Server worker, cron dispatch, leases, budget reservations, provider profiles, run history (exists) | No step-level record of side effects; uncertain charges are not a first-class state; no pause/resume |
+| Proposals | Tomorrow drafts, weekly review proposals, version proposals, text taxonomy suggestions (partial, each separate) | Violates 1 and 11: several mechanisms for one concept |
+| File reading | UTF-8 TXT/MD/CSV/JSON; 256 KB source, 12,000 characters per excerpt (exists) | **Owner test: the file loaded but was truncated.** A cap was hit and the rest of the document was unavailable to the model. Violates 6 when a truncated read is used as if complete |
+| Interface | 88 distinct hex colors, 18 font sizes (most common 11 px, some below 9 px), 30 border radii, 14 z-index levels, about 1,140 inline style objects, five CSS families, 26 blocking confirm dialogs, 12 polling timers | Violates 13; small type hurts phone use |
+| Code | Compiled Stage 1 bundle plus readable modules plus guarded patches; build.py emits one HTML file | Domain logic duplicated between browser and worker; patching a compiled bundle is fragile |
+| Source of truth | Until November 9, GitHub `main` held only v0.9.7 and migrations 012 to 016; the original Stage 1 reference file and most patch scripts had never been committed. The v0.9.19 source has now been reconstructed from the released file (branch `release/v0.9.19-source`): readable modules in `src/`, the patched Stage 1 bundle frozen in `legacy/`, migrations 017 to 024 added; `build.py --check` rebuilds the release byte-identically | Still missing from the repository: migrations 001 to 011, the companion-notify function source, and the backend test harness |
+| Hosting | Cloudflare Pages project `personal-os-8a1.pages.dev`, custom domain **os.jmsquared.work** (CNAME at Porkbun), publishing only the `public/` folder, which holds a "Coming soon" placeholder (merged in pull request #22). Netlify paused (credits); its last deployment may still serve an old build containing personal defaults | The real app is not yet deployed anywhere current; the old Netlify address must be checked and taken down (step 0.4) |
+
+## 4. The system in one view
+
+```
+ Devices (laptop, phone)                         Server (Supabase)                     Elsewhere
+ ┌──────────────────────────────┐               ┌──────────────────────────────┐     ┌─────────────────────┐
+ │ Web app (installable PWA)    │   sync ops    │ Postgres: records, ops log,  │     │ Static host         │
+ │  UI (design system)          │◀────────────▶│  proposals, runs, run steps  │     │ (Cloudflare Pages)  │
+ │  Kernel (shared logic)       │               │ Auth + row-level security    │     │ serves the app only │
+ │  Local replica (IndexedDB)   │   file bytes  │ Storage: private file bytes  │     └─────────────────────┘
+ │  Spirit (local model, rules) │◀────────────▶│ Workers (Edge Functions):    │     ┌─────────────────────┐
+ │  Notification service worker │               │  executor, extractor,        │────▶│ Model providers     │
+ └──────────────┬───────────────┘               │  notifier                    │     │ GitHub output repos │
+                │ optional                      └──────────────────────────────┘     │ Email / Web Push    │
+         ┌──────▼──────┐                                                              └─────────────────────┘
+         │ Ollama /    │  local model server on the owner's computer (or reached over Tailscale)
+         │ LM Studio   │
+         └─────────────┘
+```
+
+Three rules hold the picture together:
+
+- **The kernel is the same code everywhere.** Day start, logical days, the schedule planner, taxonomy, pattern counting, schemas and validation are one module, used by the web app, Spirit and every server worker.
+- **All writes are operations on records.** The owner's UI, Spirit, a sync from another device and a companion run all change data the same way, with a base revision.
+- **The static host only serves files.** It never holds data or secrets, so changing host changes nothing about the data (with one browser caveat, section 13.4).
+
+## 5. Data: one record substrate
+
+### 5.1 The record envelope
+
+Every piece of data is a record with the same envelope:
+
+| Field | Meaning |
+|---|---|
+| `id` | Stable identifier (UUID) |
+| `type` | One of the types in 5.2 |
+| `scope` | `account` (the owner's personal life), `companion:<id>`, or `device:<id>` |
+| `rev` | Revision of this record, incremented by the server on each accepted change |
+| `body` | Type-specific content, validated by the type's schema |
+| `origin` | Who caused the current revision: owner, spirit, companion run (with run id), sync merge, migration |
+| `created_at`, `updated_at` | Server-assigned times |
+| `deleted` | Soft-delete marker (tombstone); hard deletion is a separate retention process |
+
+The personal store in v0.9.19 already works this way for personal records (records, base records, operation queue, conflicts). Revision 6.0 extends the same envelope to companions and Spirit instead of building anything parallel.
+
+### 5.2 Record types
+
+Each concept has exactly one type.
+
+| Group | Types |
+|---|---|
+| Direction | `compass`, `goal` (annual, quarterly, monthly, weekly, daily; bucket, status, parent) |
+| Structure | `activity` (taxonomy node: name, parent, bucket, color, archived) |
+| Life | `entry` (dated occurrence of an activity: requested time, duration, lock, goal links, brief note), `entry_event` (section 5.3), `note` (long writing attached to an entry), `reflection`, `metric_def`, `metric_obs`, `expense` (nested in entry), `place`, `stay`, `visit`, `recurrence_rule`, `anchor_rule`, `focus_item`, `review` |
+| Inquiry | `question` (owner-only or investigable, proposed answer, validation state, blocking scope) |
+| Work | `work_product`, `version` (immutable text or file version with predecessor and critique links) |
+| Sources | `file` (metadata, checksum, storage path), `extraction` (text produced from a file by a named extractor), `chunk` (a span of an extraction with provenance), `excerpt_grant` (owner approval for a chunk set to enter a context) |
+| Change | `proposal`, `policy` (delegation rules), `grant` (what a companion may read) |
+| Execution | `run`, `run_step`, `reservation` |
+| Communication | `notification` |
+| Spirit | `spirit_pattern_state` (dismissals, mutes, ledger), `spirit_setting`, `spirit_message` (device scope by default) |
+| Calendars | `calendar_source` (name, private iCal address, default activity, lock default), `calendar_event` (normalized event with its calendar ID, recurrence ID, last seen) |
+| Settings | `setting` (account or device scope) |
+
+Legacy companion records (matters, tasks, memories) stay readable as `legacy_*` types until reviewed into the types above (section 16, step 2.6).
+
+**Visible origin.** Entries not created by the owner's own hand carry their origin twice: structurally (`origin` in the envelope, which the app relies on) and visibly, as a short prefix on the brief note so it is obvious in every view and export: `[Calendar · <calendar name>]` for calendar copies, `[Spirit · usual]` for pattern preloads, `[Spirit · for <companion>]` for the personal side of an approved handoff, `[From <companion>]` for results returned by a companion. The owner can edit or remove the prefix; the structural origin remains.
+
+### 5.3 Time as facts
+
+An entry has four kinds of time, and they are never mixed:
+
+| Kind | Where it lives |
+|---|---|
+| Planned window | `entry.body.requested_start`, `duration`, `locked` |
+| Lifecycle | `entry_event` records: `planned`, `started`, `paused`, `resumed`, `blocked`, `unblocked`, `completed`, `cancelled`, `skipped`, each with an actor and timestamp |
+| Execution | `run_step` records: when each model or tool call started and ended |
+| Waiting | Derived from `blocked` to `unblocked` events and question records |
+
+Displayed facts ("worked 40 minutes", "blocked since Tuesday", "completed") are computed from events by kernel functions. A personal entry with no events behaves as today (its logged duration is the fact). Events are append-only; a correction is a new event that supersedes an earlier one, keeping both.
+
+### 5.4 The companion's life
+
+A companion's life uses the same record types as the owner's, in its own scope.
+
+**Four required taxonomy roots**
+
+| Exact root | Meaning | Daily requirement |
+|---|---|---|
+| Work | Advance entrusted responsibilities and goals | At least one meaningful completed activity |
+| Relationships / Others | Understand relevant people, organizations, communities and their work | At least one meaningful completed activity |
+| Self | Learn, reflect and improve the companion's methods and understanding | At least one meaningful completed activity |
+| Overhead & transitions & Mess | Preparation, maintenance, waiting and interruptions | Record when needed |
+
+- The daily requirement is a target, never permission to invent work or mark unperformed activity complete. Failures, blockers, pauses, unavailable sources and budget limits explain gaps. Multiple runs do not create multiple activities; cross-links do not double-count time.
+- Children grow from actual work: reuse a fitting node, and when concrete work does not fit, propose the smallest useful distinction (a `taxonomy` proposal that names the triggering work, the closest category and why it was inadequate). New categories and reclassification of history always require the owner.
+- Researching an organization under Relationships is not proof of a relationship or authorization to contact it. Human categories such as sleep are not copied to simulate AI needs.
+
+**Goals and periods**
+
+- Each companion owns its goals, even when they start as copies of personal goals; a copy keeps its source id and revision (phase 9).
+- Compass and annual direction are owner-controlled; AI may only propose there.
+- A new period contains unfinished work still worth doing plus appropriate new work, minus completed, superseded or dropped work. The previous period's intention and reflection are preserved; its backlog is not mechanically duplicated.
+- Review windows run "since the previous reflection," so Saturday, Sunday, Monday and missed weeks all work; they are derived from reflection records, not assumed calendar boundaries.
+- A companion's configured day start defines its logical day (05:00 means earlier clock times belong to the previous day). Work hours are a scheduling window, not the definition of the day and not a requirement to fill every minute.
+
+### 5.5 Derived views
+
+Calendars, analytics, activity history, review statistics, "since the previous reflection" windows, Spirit patterns and bucket coverage are **derived** from records and events by kernel functions. They are recomputed, never stored as a second truth. When a view is cached for speed it is marked as a cache and can be rebuilt.
+
+## 6. Sync and conflicts
+
+### 6.1 How a change travels
+
+1. A change is applied to the local replica immediately and queued as an operation: `{record id, base rev, patch, origin, op id}`.
+2. The sync coordinator sends queued operations when online. The server applies an operation only if `base rev` matches the current revision, then assigns a new `rev` and a sequence number.
+3. Devices pull operations after their last sequence number (cursor) and apply them.
+4. Server workers write through the same operation API. A companion run is just another origin.
+
+The `op id` makes sending idempotent: a retried operation is recognized and not applied twice.
+
+### 6.2 When two changes collide
+
+- **Different fields of the same record** are merged automatically (field-level merge), and the merge is recorded with origin `sync merge`.
+- **The same field** changed by the owner on two devices: last writer wins only for simple settings; for content fields the losing value becomes a `proposal` of kind `conflict`, shown in Needs you.
+- **An AI result based on an old revision** never overwrites. It becomes a proposal against the current revision (principle 5).
+- **Long text** (notes, reflections) is saved as a whole value per revision. Simultaneous editing of the same note on two devices produces a conflict proposal with both texts. Character-level merging (a CRDT such as Automerge or Yjs) is deferred until real use shows it is needed.
+
+### 6.3 Every device holds everything
+
+All account and companion scopes replicate to every signed-in device. File bytes do not: they download on demand and are cached with a size limit. Device scope records stay on their device and are included in that device's backup.
+
+## 7. Proposals and delegation
+
+### 7.1 One proposal type
+
+| Field | Meaning |
+|---|---|
+| `kind` | `create`, `update`, `delete`, `plan` (a set of entries), `version`, `taxonomy`, `goal`, `conflict`, `calendar` (entries from calendar events), `handoff` (work given to a companion), `answer` (a drafted answer to a companion's question) |
+| `targets` | Records affected, each with the base revision it assumes |
+| `changes` | The exact patches or new records |
+| `rationale` | Why, in plain words, with evidence references |
+| `provenance` | Origin (Spirit, run id, sync), model and context manifest |
+| `state` | `open`, `accepted`, `edited and accepted`, `rejected`, `superseded`, `expired`, `applied automatically` |
+| `review` | Who decided, when, and any edits |
+
+Tomorrow drafts, weekly reviews, work product versions, taxonomy and goal suggestions, Spirit preloads and graduations, calendar copies, conflicts and handoffs to companions are all proposals. One review screen handles them all; per-kind renderers show the change in the clearest way (a day preview for plans, a diff for text).
+
+### 7.2 Delegation policy
+
+A `policy` record decides, per actor and proposal kind and scope, one of:
+
+- **Ask** (wait for the owner),
+- **Apply and tell** (apply now, show in Needs you with Undo),
+- **Apply silently** (apply, keep in history).
+
+Defaults:
+
+| Proposal | Default |
+|---|---|
+| Compass, annual goals, new taxonomy categories, reclassifying history | Ask (cannot be changed to automatic) |
+| Weekly and monthly goals | Ask |
+| Spirit preloads into free time | Apply and tell |
+| Calendar events copied into the schedule (up to one week ahead) | Apply and tell |
+| Handoffs from Spirit to a companion | Ask (decided by the owner) |
+| Spirit's drafted answers to companions' questions | Ask; the owner edits, approves and allows sharing (decided by the owner) |
+| Companion routine plans within an approved weekly plan | Apply and tell |
+| Work product versions | Ask; readiness is always the owner's decision |
+| Anything outward (messages, publication, submissions, payments) | Not available in this architecture |
+
+Applying a proposal is itself a recorded operation, so Undo means "apply the inverse and mark the proposal reverted."
+
+### 7.3 Needs you
+
+One inbox, ordered by urgency: blocking questions, open proposals, conflicts, failed or uncertain runs, notification-worthy events. Each item links to the exact record. Opening an item acknowledges it; only an explicit action approves it.
+
+## 8. Execution: durable runs
+
+### 8.1 Runs and steps
+
+A **run** is one piece of companion work (an entry run, a daily plan, a weekly review, an extraction). It is a sequence of numbered **steps**:
+
+| Step field | Meaning |
+|---|---|
+| `run_id`, `seq` | Position in the run |
+| `kind` | `assemble_context`, `model_call`, `tool_call`, `write_records`, `upload`, `notify`, `wait` |
+| `idempotency_key` | Derived from run id and seq; sent to providers that support it and used to detect replays |
+| `state` | `pending`, `running`, `succeeded`, `failed`, `unknown`, `skipped` |
+| `input_ref`, `output_ref` | Stored inputs and outputs (or their hashes for large ones) |
+| `cost` | Reserved and actual usage |
+| `started_at`, `ended_at` | Execution time (one of the four kinds of time) |
+
+Rules:
+
+- A step is recorded as `running` **before** its side effect and resolved **after**. If the worker dies in between, the step is `unknown`.
+- An `unknown` model call is never silently retried. Reconciliation checks the provider (where possible) or asks the owner in Needs you: retry, treat as failed, or accept the charge.
+- Completed steps are never replayed on resume. Resume starts at the first unresolved step.
+- Reservations are made per step and released only when the step outcome is known.
+
+### 8.2 Triggers
+
+Runs start from: a schedule (cron), an owner action, or an **event** (an answered question, an accepted proposal, a completed run, an owner edit to a linked record). Event triggers are what make planning respond to reality (section 8.4).
+
+### 8.3 Pause, resume and preemption
+
+A run checks for signals between steps. A competing **locked** commitment that needs the same execution capacity sends `pause`; the run finishes its current step (an in-flight provider request is not assumed to be cancellable), records a checkpoint, and yields. The locked work runs. The paused run resumes from its checkpoint after rechecking permissions, owner edits, dependencies and budget.
+
+### 8.4 Event-driven planning
+
+After a triggering event, the planner (a kernel function, deterministic, no model needed for the arithmetic) recomputes the affected day:
+
+- Useful work that overruns its estimate extends in bounded steps; later **unlocked** activities move with a recorded reason; locked commitments do not move.
+- Blocked entries yield their window to independent work.
+- Changes beyond the current policy become proposals.
+
+These companion rules are deliberately different from the personal schedule, where unlocked entries shorten to fit before the next locked entry. Both rules live in the kernel side by side so the difference is explicit.
+
+### 8.5 Questions while working
+
+Questions block only their linked entry or goal subtree. Independent work continues. Only after useful independent work for the day is exhausted may a clearly labeled provisional answer support reversible internal work. Owner-only facts are never guessed.
+
+## 9. Context, authority and memory
+
+### 9.1 The context builder
+
+Every model call (cloud or Spirit) gets its input from one function, the context builder, which:
+
+1. Reads the companion's **grants** (which scopes, record types, personal buckets or specific writings it may read).
+2. Selects records by relevance: the entry, linked goals, open questions, recent reflections, prior entries of the same activity, the current work product version and its critique, and approved excerpt grants.
+3. Fits them to the model's budget, preferring summaries of older material over silent omission.
+4. Produces a **manifest**: every record and chunk included, everything relevant that was left out and why ("over budget", "not granted").
+
+The manifest is saved with the run step. The interface shows it as "What it saw." Principle 6 then becomes checkable: no output can claim to have reviewed what its manifest omits.
+
+### 9.2 Memory is the record
+
+There is no separate memory store. Continuity comes from records plus retrieval. Fine-tuning is not part of this design. Connecting a provider does not import any outside conversation history.
+
+## 10. Sources: reading, retrieval and artifacts
+
+### 10.1 Reading without truncation
+
+The v0.9.19 failure (a file loaded but truncated) comes from treating a document as one excerpt with a fixed character cap. The replacement:
+
+1. **Upload**: bytes go to private storage with a checksum (exists; currently 6 MiB per file and 500 files per companion, to be raised once chunked reading exists). A GitHub commit permalink can stand in for an upload; its bytes stay in GitHub under GitHub's permissions.
+2. **Extract**: an extractor (in the browser for text formats; in a server worker for heavier formats) produces an `extraction`: the full text plus structure (pages, headings, table cells) and a list of anything it could not read.
+3. **Chunk**: the extraction is split into `chunk` records of bounded size, each with provenance (file checksum, page, character offsets, heading path).
+4. **Index**: chunks are searchable by full text (Postgres full-text search) first; semantic search (embeddings, pgvector) later, only if full text proves insufficient.
+5. **Use**: a model reads a document in one of two ways, both recorded in the manifest:
+   - **Retrieval**: the chunks relevant to the question.
+   - **Full pass**: every chunk in order, in as many calls as needed, with notes carried between calls, then a final synthesis. This is how a long document is read completely instead of being cut off.
+6. **Show**: the reader shows the whole extraction with page navigation, highlights which chunks a model used, and states plainly when anything was not read.
+
+Owner-edited excerpts remain possible but are labeled as edited selections, distinct from verbatim chunks.
+
+### 10.2 Formats, in order
+
+| Order | Formats | Where extracted |
+|---|---|---|
+| 1 | TXT, MD, CSV, JSON of any size (no more 12,000-character ceiling) | Browser |
+| 2 | PDF with a text layer | Browser (PDF.js) or worker |
+| 3 | Word, PowerPoint, Excel (as text and tables; spreadsheet formulas are not evaluated) | Worker |
+| 4 | Scanned PDFs and images (OCR) | Worker, or a vision-capable model with page images, labeled as interpretation |
+
+Each extractor declares its name and version in the extraction record, so a re-extraction with a better tool is a new extraction, not a silent replacement.
+
+### 10.3 Producing artifacts
+
+A model returning text is not a file. Generated deliverables (documents, workbooks, images) are produced by bounded **tools** inside a run:
+
+1. A tool step creates the bytes in a sandbox and validates them (opens, parses, checks size and type).
+2. An upload step stores them privately with a checksum.
+3. A write step commits a `version` record linking the file, the producing run, the model and tool identities, and the inputs.
+4. Optional publication to the companion's private GitHub output repository is a separate step with its own idempotency key (staged: upload, then commit, then record the commit).
+
+Generated files never execute inside the OS page. Repository credentials live only in server secrets, scoped to that companion's repository.
+
+## 11. Spirit
+
+Spirit is the owner's local intelligence: it runs on the device, uses the kernel for patterns, and talks to a local model (Ollama or LM Studio on the owner's computer, reachable from the phone over Tailscale) or a small in-browser model (WebLLM). It works without any model for patterns, preloading and the manual.
+
+Changes in 6.0:
+
+| Part | 6.0 design |
+|---|---|
+| Pattern engine | Moves into the kernel (pure functions with tests). Companions can use the same "what usually happens" analysis for their own planning |
+| Preloads and graduations | Become proposals with the "apply and tell" policy, so they appear in Needs you with Undo and share history with everything else |
+| Learned state (dismissals, mutes, ledger) | `spirit_pattern_state` records in account scope: synced across devices, included in backups. This also removes the cross-device double-preload problem |
+| Settings | `spirit_setting` records: model choices in device scope (each device has its own runtime), thresholds in account scope |
+| Conversation | **Decided:** stays on the device (device scope, in that device's backup), never synced by default. It is a scratchpad (principle 14). A per-conversation "sync this one" switch may be added later if needed |
+| Standing instructions | **Decided:** the notes on *Relationships › With Spirit* are Spirit's standing instructions (tone, what to always check, what never to share with which companion), so Spirit's long-term guidance also lives in the taxonomy |
+| Save to… | Any Spirit answer can be saved, with the question that produced it, as: a **note on an entry**, a **reflection** on a goal or period, a **question** on an entry or goal, or a **new entry** under a chosen activity. Spirit pre-selects the target from the records it read to answer; the owner confirms or changes it and can edit the text first. The saved record carries provenance ("from a Spirit conversation, date and time") and stands on its own if the conversation is later deleted |
+| Conversation time | **Decided:** time spent with Spirit is logged as an entry with at least its date and start time, under **Relationships › With Spirit**, a category the owner creates, with its own notes. A conversation starts an entry at the first message and closes it after a period of inactivity; it follows the normal entry rules (editable, deletable, counts in Analytics) |
+| Send to companion | Replaced by **handoffs** (section 11.2): Spirit prepares, the owner approves |
+| Reading files | Uses chunks and retrieval (section 10.1); the local model never sees the cloud manifest unless the owner sends it |
+| Presence | A command bar available from every screen (keyboard shortcut on the laptop, a button on the phone) for asking, navigating and acting, instead of a separate tab |
+
+### 11.1 Calendars, one week ahead
+
+The owner adds external calendars (school, work, family) and sometimes forgets to look at them. Spirit keeps the schedule ahead of them.
+
+1. **Source.** Each calendar is a `calendar_source` with its **private iCal address** (the embedded view used today cannot be read by the app; browsers forbid reading another site's framed page). The embed can remain for viewing.
+2. **Fetch.** A small server job (no AI) downloads each feed on a schedule and when Spirit asks, and stores normalized `calendar_event` records. It has to run on the server because calendar providers do not allow browsers to fetch these feeds directly. The private addresses are owner-only, never sent to any model, and revocable by resetting them at the calendar provider.
+3. **Copy.** When a device is open, Spirit turns events for **today through seven days ahead** into `calendar` proposals, applied with the "apply and tell" policy:
+   - Each entry uses an **existing** taxonomy activity: the calendar's default activity at first, then whatever Spirit has learned from the owner's corrections (title patterns, locations). Spirit never creates categories; if nothing fits, the entry uses the calendar's default and Needs you asks for a better place.
+   - Entries are **locked** by default (they are commitments; other entries flow around them). The owner can unlock any one, or set a calendar's default.
+   - The brief note starts with `[Calendar · <calendar name>]` followed by the event title and location.
+   - Unlike pattern preloads, calendar entries may overlap existing unlocked entries, because the commitment is real; the schedule's normal rules then shorten or flag the unlocked work, and Needs you lists any clash with another locked entry.
+4. **Follow changes.** Each copied entry keeps the event's calendar ID and recurrence ID. A moved event moves its entry, a cancelled event removes it (unless the owner has edited or logged it, in which case Needs you asks), and nothing is copied twice.
+
+### 11.2 Handoffs: Spirit as your delegate
+
+Companions work while the owner is away. Spirit lets the owner's own tasks reach them without the owner having to assemble everything.
+
+1. **Spot.** While a device is open, Spirit looks at the owner's upcoming week for tasks a companion could help with: matches between the task's activity and goals and a companion's domain and taxonomy, earlier handoffs the owner approved, open questions.
+2. **Gather.** For a candidate, Spirit assembles what the companion needs through the context builder: the task, its notes, linked goals, related past entries, relevant files (as chunks), and open questions. It only includes what that companion is allowed to receive (per-companion **share grants**, for example Legal receives immigration-related records and never relationship notes). Facts only the owner knows become questions, not guesses.
+3. **Propose.** A `handoff` proposal appears in Needs you: which companion, the task as the companion would receive it, and exactly what would be shared (the manifest).
+4. **Approve** (decided: always asked). On approval, the companion gets a properly classified entry in its own schedule, linked to the owner's original; the owner's entry gets the note prefix `[Spirit · for <companion>]`.
+5. **Return.** The companion's results come back as notes, versions or questions on the owner's original entry (`[From <companion>]`), so they land in the owner's taxonomy (principle 14).
+6. **Limits.** Handoffs stay inside the OS; companions still cannot send, submit, publish or pay. Spirit's handoff work runs **only while one of the owner's devices is open** (decided); nothing is gathered or handed off while all devices are closed, though companions continue their own approved work on the server.
+
+### 11.3 Drafting answers to companions' questions
+
+Companions ask questions when they need information or a decision (section 8.5). Many of the answers already exist somewhere in the owner's records. Spirit drafts them so the owner only has to check, correct and allow.
+
+1. **Notice.** While a device is open, Spirit reads open questions from all companions, blocking ones first.
+2. **Draft, only from evidence.** For each question, Spirit searches the owner's records (entries, notes, reflections, goals, files as chunks) through the context builder. If it finds support, it drafts an answer that cites each record it used. If it finds nothing reliable, it says so and leaves the answer to the owner. It never fills a gap with a plausible guess (principle 6).
+3. **Propose.** An `answer` proposal appears in Needs you, attached to the companion's question:
+   - the question and why the companion is blocked;
+   - Spirit's draft, editable;
+   - the sources it drew on, each openable;
+   - **what sharing would reveal**, compared with that companion's share grants. If the answer draws on records the companion is not normally allowed to see, this is stated plainly.
+4. **Owner decides.** The owner edits the draft, then chooses one of:
+   - **Share this answer**: the companion receives the answer text only.
+   - **Share answer and sources**: the companion also receives the cited records (as excerpts), as a one-time grant for this answer only; it does not widen the companion's standing grants.
+   - **Answer myself** (start from blank), or **Not now**.
+5. **Validate and resume.** An answer approved by the owner is recorded as *validated by the owner* (not by Spirit), keeps the draft and the edits in history, and unblocks the linked entry or goal. The companion's dependent work resumes through the normal event trigger (section 8.2).
+6. **Learn.** Corrections the owner makes become reflections Spirit can use next time (for example, "my I-140 filing date is in the Legal folder, not the calendar"), and repeated questions on the same fact are answered from the earlier validated answer, still with the owner's approval.
+
+"Local" is precise: Spirit's reasoning runs on the owner's device or the owner's own computer. Its learned state syncs through the owner's own Supabase project like all other personal data. Nothing goes to a third party through Spirit unless the owner sends it.
+
+## 12. Interface
+
+### 12.1 Design system
+
+One token file defines everything visual; a lint rule rejects raw values outside it.
+
+| Token group | Values |
+|---|---|
+| Type scale | 12, 13, 15, 18, 22, 28 px; minimum 12 px on laptop, 13 px on phone |
+| Spacing | 4, 8, 12, 16, 24, 32, 48 |
+| Radius | 6 (controls), 12 (cards), full (pills) |
+| Color | Neutrals (background, surface, border, text, muted text), **one accent**, semantic colors (success, warning, danger), bucket colors as data colors only, all with light and dark values |
+| Elevation and layers | Named layers (base, sticky, popover, dialog, toast) instead of numeric z-index |
+| Motion | Two durations, respects reduced motion |
+
+Components, used everywhere (personal, companion, Spirit, review): **Button** (primary, secondary, quiet), **Field**, **Select**, **Card**, **List row**, **Tabs**, **Dialog**, **Toast with Undo**, **Badge**, **Empty state**, **Day timeline**, **Proposal preview**. Companion screens reuse the personal components with companion data; there is no second visual dialect.
+
+### 12.2 Navigation
+
+- **One top bar**: current workspace (personal or a companion), a Needs you count, the command bar, and one menu holding sync, backup, sound and settings.
+- **Workspaces** keep their state when switched (exists).
+- **Phone**: the bar collapses to icons; content starts within the first fifth of the screen.
+- **Recovery** (drafts, version history, conflicts, backups) lives in one Recovery screen, reachable from the menu and from any error, not scattered through daily screens.
+
+### 12.3 Vocabulary
+
+Name what the owner intends, not what the system does. Examples of the rule:
+
+| Instead of | Say |
+|---|---|
+| Run AI on this entry | Work on this |
+| Include in this entry's cloud AI context | Let it read this |
+| Reload cloud plan | (automatic; shown only on error) |
+| Preserve draft as recovery version | (automatic; visible in Recovery) |
+| Approve weekly review and priorities | Accept this week's plan |
+
+A short vocabulary file in the repository lists the approved terms (Goal, Activity, Entry, Question, Reflection, Work product, Version, Proposal, Needs you, Recovery) and is checked when writing interface text.
+
+### 12.4 Interaction rules
+
+- **Undo instead of confirm.** Every reversible action applies immediately with a toast offering Undo. Confirmation dialogs remain only for irreversible actions: sending outside the OS, permanently deleting files, revoking access.
+- **No polling for state the app can be told about.** Auth changes, sync, tab coordination and links use events.
+- **Honest states.** Saving, saved, offline, failed, uncertain: one status component, consistent wording.
+
+## 13. Code, build and hosting
+
+### 13.1 Repository layout
+
+The repository moves from one HTML file built by patching into a small set of packages. Plain explanation of the tools: **TypeScript** is JavaScript with declared shapes, so mistakes like a missing field are caught before the app runs. **Vite** is the tool that turns source files into the files a browser loads, and runs a live local copy while building.
+
+```
+personal-os/
+  packages/
+    kernel/      shared logic: time, day start, planner, taxonomy, patterns, derivations (no browser or server code)
+    schema/      one schema per record type and per API message; generates validators for app, workers and database checks
+    client/      local replica, sync coordinator, operation queue, file cache
+    ui/          design tokens and components
+    app/         screens: Day, Calendar, Taxonomy, Goals & reflections, Review, Needs you, Recovery, Spirit command bar
+    spirit/      local runtime adapters (Ollama, LM Studio, WebLLM), Spirit features on top of kernel
+  workers/
+    executor/    durable runs (Edge Function), imports kernel and schema
+    extractor/   file extraction and chunking
+    notifier/    email and Web Push delivery
+    calendars/   fetches private iCal feeds into calendar_event records (no AI)
+  supabase/
+    migrations/  numbered, additive SQL migrations (continuing from 024)
+  legacy/        the compiled Stage 1 bundle with all earlier patches already applied (exists since v0.9.19),
+                 shrinking as screens move out (13.2); legacy/history keeps superseded build scripts
+  tests/         kernel property tests, sync tests, end-to-end tests
+```
+
+### 13.2 Leaving the compiled bundle (strangler pattern)
+
+The compiled Stage 1 bundle is replaced one screen at a time. Each step moves one screen to `app/` using `ui/` and `kernel/`, keeps the old screen available behind a setting until the new one is trusted, then deletes the old code. The order follows daily value and risk: design tokens first (no behavior change), then the kernel, then Day, Calendar, Taxonomy, Goals & reflections, Review, Analytics, Metrics, Expenses, Places.
+
+### 13.3 Tests
+
+- **Kernel property tests**: random days with locked entries, day starts such as 05:00, overnight entries and daylight-saving transitions, asserting invariants (locked entries never move, durations are conserved, nothing is counted twice, every minute belongs to exactly one logical day).
+- **Sync tests**: two simulated devices plus a worker making concurrent changes; the result must match the conflict rules of section 6.2.
+- **Run tests**: kill the executor at every step boundary; resume must never replay a succeeded step.
+- **End-to-end tests**: a real browser on desktop and phone sizes, opening the app offline, editing, syncing.
+- **Real tests** that automation cannot replace: a real model call, a real phone notification, a real restore.
+
+### 13.4 Hosting and working while building
+
+| Environment | What it is | Data |
+|---|---|---|
+| **Local** | `npm run dev` on the laptop: a live copy at `http://localhost` that updates as files change | Staging Supabase project |
+| **Preview** | Every pushed branch gets its own preview address from the host | Staging Supabase project |
+| **Production** | The main branch, deployed to the production address | Production Supabase project |
+| **Offline single file** | The build also emits one self-contained HTML file, for use if the host is down | Production |
+
+Host: **Cloudflare Pages, free plan** (builds from the private repository; 500 builds per month; static files only). Project `personal-os-8a1.pages.dev`; Porkbun DNS record `CNAME os → personal-os-8a1.pages.dev`; build output directory `public` until step 0.7. A Cloudflare Worker with the same purpose was created by mistake and is to be deleted; Pages was chosen so DNS stays at Porkbun. The app is a plain static build, so Netlify (when credits return), Cloudflare and others are interchangeable; switching is a settings change plus the two caveats below.
+
+Two browser facts shape any host change:
+
+1. **Browser storage belongs to an address.** Local data, Spirit memory and service worker registrations at `site-a` are invisible at `site-b`. Before moving the production address: sync everything, download a full backup, then sign in at the new address and let sync restore. Phase 0 moves Spirit memory into synced records (step 0.5) before the move (step 0.7) for this reason. The production address is a subdomain of the owner's domain, **os.jmsquared.work** (registered at Porkbun, DNS kept at Porkbun), so later host changes only change one DNS record and are invisible to browser storage.
+2. **Supabase must allow the new address** (authentication redirect URLs, and any allowed-origin settings), and Ollama's allowed origins must include it for Spirit.
+
+Database changes go through `supabase/migrations` in the repository, applied to staging first, then production, from the Supabase command line or a GitHub Action. Migrations are additive: new tables and columns first, code that uses them second, removal of old structures only after a release cycle.
+
+## 14. Security and privacy
+
+- **Row-level security** on every table: a record is visible only to its owner; companion workers act under a service identity restricted by grants checked in the same functions.
+- **Secrets** (provider keys, repository tokens, notification keys) live only in server secrets, never in the app or repository.
+- **Data leaving the owner's control** is enumerated: model providers (only what manifests show), email and push providers (notification text, kept minimal), GitHub (output repositories). Nothing else.
+- **Calendar addresses**: private iCal addresses are credentials. They are stored owner-only, used only by the calendar job, never sent to a model, and can be revoked at the calendar provider.
+- **Share grants**: each companion has an explicit list of what Spirit may hand it; handoff manifests show exactly what was shared.
+- **Local models**: Ollama is reachable only from allowed origins; remote access goes through Tailscale, not an open port.
+- **Generated content** is displayed as text or downloaded; never executed in the app.
+- **Revocation** stops future use. It cannot unsend data already transmitted, and the interface says so.
+
+## 15. Recovery and operations
+
+- **One backup** covers every store: all records (all scopes, including device scope from the device making it), a manifest of file bytes with checksums (bytes optional, for a complete offline copy), and settings. Restore is per scope and never replays runs, charges or notifications: restored runs and notifications come back in a terminal state.
+- **Before restoring**, open runs, unknown steps and pending notifications are reconciled.
+- **Retention**: deleting a file removes its bytes, extractions, chunks and excerpt grants, and records what was sent to providers before deletion.
+- **Orphan cleanup**: a scheduled job lists bytes without records and records without bytes for owner review.
+- **Releases** are tagged; each release notes its migrations, and the app shows its version and the database schema version it expects.
+
+## 16. The path from v0.9.19
+
+Each step names what it changes, the principle it serves, and the evidence that it is done. Phases are ordered so that each one makes the next cheaper. Daily use continues throughout: every phase ships behind settings or in additive migrations, with a backup before any data change.
+
+### Phase 0. Stabilize, host, protect (next)
+
+| # | Step | Principle | Done when | Status |
+|---|---|---|---|---|
+| 0.0 | **Make GitHub the source of truth.** Reconstruct the v0.9.19 source from the released file (modules extracted at their exact boundaries, patched Stage 1 bundle frozen in `legacy/`), add migrations 017 to 024, the 0.9.19 worker, tests, and the architecture documents; tag `v0.9.19`. Record which migrations the live Supabase project actually has (`docs/check_installed_migrations.sql`) | 3, 6 | `python3 build.py --check` on a fresh clone of `main` reproduces the v0.9.19 file byte for byte; the repository's migrations match the live database's list | **In review:** reconstruction done and verified byte-identical (fingerprint `144faae0a943f1f12434`); worker file identical to the deployed one. Remaining: owner merges the pull request, runs the check query, and supplies migrations 001 to 011 and the notify function if an earlier package has them |
+| 0.1 | Remove the excerpt truncation: read text files of any size by chunking in the browser (TXT, MD, CSV, JSON), with page-like navigation and a "fully read / partly read" label | 6 | The file from the owner's test opens completely; a question about its last section is answered from the last chunk, and the manifest shows all chunks | Open; needs the test file or its type and size |
+| 0.2 | Move the repository to the layout of 13.1 with a Vite build that still produces today's app unchanged (legacy bundle wrapped, not rewritten) | 13 | The built app behaves like v0.9.19 in an end-to-end smoke test | Open |
+| 0.3 | Create a staging Supabase project; apply migrations 001 to 024 to it; load a scrubbed copy of production | 9 | A local dev copy signs in to staging and syncs without touching production | Open |
+| 0.4 | Remove all built-in personal defaults from the code (compass, timeline, goal titles, anchor rules, metrics, any other owner content in the compiled bundle); a new user starts empty. Take down or blank any older deployment that still serves them | 8, 14 | A search of the built files finds none of the owner's personal text; the old Netlify address no longer serves it | Open. **Owner action now:** check whether the old Netlify address still loads |
+| 0.5 | Move Spirit memory into synced records before changing addresses | 9, 15 | A fresh browser shows the same Spirit dismissals and ledger after sign-in | Open |
+| 0.6 | Full backup procedure for the move (records, Spirit, file manifest) | 15 | Backup downloaded and checked | Open |
+| 0.7 | Deploy the real app at **os.jmsquared.work**: switch the Pages build output directory from `public` to the real build; update Supabase auth redirect URLs and Ollama origins | 9 | https://os.jmsquared.work loads the current release; a preview link shows a branch; data verified after sign-in | Address ready: Pages project, domain and placeholder done November 9 (to confirm Active). Cleanup: delete the stray Worker and the unused `cloudflare-worker-config` branch |
+
+### Phase 1. Foundations
+
+| # | Step | Principle | Done when |
+|---|---|---|---|
+| 1.1 | Kernel package: day start and logical day, schedule planner (personal shortening rule and companion overrun rule), taxonomy, pattern engine, derivations | 1, 10 | The app and the executor import the same kernel; the duplicated logic in the worker is deleted |
+| 1.2 | Kernel property tests (time, DST, locks, overnight, coverage) | 6 | Tests run on every push and pass |
+| 1.3 | Schema package for all record types and API messages; validators generated for app and workers | 1, 8 | An invalid record from any origin is rejected with a clear error in tests |
+| 1.4 | Design tokens and base components; convert Spirit and one companion screen | 13 | Lint passes with no raw colors or sizes in converted code; screenshots on laptop and phone reviewed by the owner |
+| 1.5 | Replace polling timers with events | 13 | No timer under 10 seconds remains except the visible clock |
+
+### Phase 2. One record substrate
+
+| # | Step | Principle | Done when |
+|---|---|---|---|
+| 2.1 | Server tables for the record envelope and operation log extended to companion scope (additive migration 025) | 1, 9 | Migration applied to staging and production with no change in app behavior |
+| 2.2 | Split each companion's plan document into records (goals, activities, entries, questions, work products, versions); dual-write period where the document is still produced from records | 9, 10 | For every companion, the records rebuild a document identical to the stored one |
+| 2.3 | Companion screens read from the local replica | 9 | A companion opens with the network off and shows today, goals and versions |
+| 2.4 | Field-level merge and conflict proposals | 5, 11 | Concurrent edits on two devices and a worker produce exactly the outcomes of section 6.2 in the sync tests |
+| 2.5 | Entry events (lifecycle facts) and derived durations | 6, 10 | Calendar and reviews show actual worked time from events; no stored duration contradicts events |
+| 2.6 | Legacy matters, tasks and memories reviewed into goals, entries, questions and notes, with source ids kept | 1 | Legacy views are read-only and nothing new is written to them |
+| 2.7 | Retire the plan document path | 1 | `plan_get` and `plan_save` are no longer called |
+
+### Phase 3. Proposals, delegation, Needs you
+
+| # | Step | Principle | Done when |
+|---|---|---|---|
+| 3.1 | Proposal and policy records; apply and inverse-apply in the kernel | 5, 11 | Any proposal can be applied and undone, leaving history intact |
+| 3.2 | Convert tomorrow drafts, weekly reviews, version proposals, taxonomy and goal suggestions | 1, 11 | All of them appear in one review screen with one set of controls |
+| 3.3 | Convert Spirit preloads and graduations to proposals; retire the legacy Send (replaced by handoffs, step 4.6) | 11 | Spirit writes nothing except through proposals; no code writes legacy task or memory records |
+| 3.3a | Spirit "Save to…" (note on entry, reflection, question, new entry) with pre-selected target and provenance | 14 | A saved Spirit answer appears on the chosen entry or goal on another device, and reads correctly without the conversation |
+| 3.3b | Spirit conversation time logged as an entry under the owner's chosen activity | 14 | A conversation produces one entry with date and start time; Analytics counts it |
+| 3.3c | Calendar sources with private iCal addresses; server calendar job; `calendar_event` records | 14, 15 | Events from each calendar appear as records and follow changes made at the provider |
+| 3.3d | Spirit copies today through seven days ahead into the schedule: existing activities only, locked, `[Calendar · name]` prefix, learning from corrections | 2, 14, 15 | Over two weeks, every calendar commitment appears in the schedule before its day, none twice, moved and cancelled events followed |
+| 3.4 | Needs you inbox | 13 | Every item that needs the owner is reachable from one count in the top bar |
+| 3.5 | Undo toasts replace confirm dialogs for reversible actions | 13 | Fewer than five confirm dialogs remain, all for irreversible actions |
+
+### Phase 4. Durable execution
+
+| # | Step | Principle | Done when |
+|---|---|---|---|
+| 4.1 | Run step records, step-level reservations, `unknown` state | 12 | Killing the executor mid-call leaves an `unknown` step and a Needs you item, not a retry |
+| 4.2 | Resume from checkpoint; no replay | 12 | Run tests pass at every kill point |
+| 4.3 | Reservation reconciliation | 12 | Monthly usage in the app matches provider dashboards within stated tolerance |
+| 4.4 | Context builder with grants and manifests; "What it saw" view | 6, 8 | Every model output links to its manifest; an excluded record is shown as excluded |
+| 4.5 | Share grants per companion (what Spirit may hand to each) | 8, 15 | A handoff to Legal cannot include a record outside Legal's grants, in tests and in the manifest |
+| 4.6 | Handoff proposals: Spirit spots, gathers and proposes; owner approves; companion entry created with links both ways | 11, 15 | A real task is handed to Legal from Needs you, Legal works on it, and its result appears on the owner's original entry |
+| 4.7 | Owner-only facts become questions during gathering | 6, 15 | A handoff missing an owner-only fact produces a question, not an invented answer |
+| 4.8 | Spirit drafts answers to companions' questions with cited sources; owner edits, approves and chooses what to share (answer only, or answer and sources as a one-time grant) | 5, 6, 8, 15 | A real Legal question is answered from Needs you in under a minute; the companion receives only what was allowed; its blocked work resumes; a question with no evidence gets no invented draft |
+
+### Phase 5. Reading every source
+
+| # | Step | Principle | Done when |
+|---|---|---|---|
+| 5.1 | Extraction and chunk records on the server; full-text index | 6 | Chunks are searchable by text across a companion's files |
+| 5.2 | Retrieval and full-pass reading for cloud runs and Spirit | 6 | A long document is summarized from all its chunks, and the manifest proves it |
+| 5.3 | PDF with text layer | 6 | Representative real PDFs extract with correct page numbers |
+| 5.4 | Word, PowerPoint, Excel | 6 | Representative files extract text and tables; formulas are flagged as not evaluated |
+| 5.5 | Scans and images (OCR or vision), labeled as interpretation | 6 | Unreadable regions are listed, not silently dropped |
+
+### Phase 6. Planning that responds
+
+| # | Step | Principle | Done when |
+|---|---|---|---|
+| 6.1 | Event triggers (answers, accepted proposals, completed runs, owner edits) | 3, 4 | Answering a blocking question schedules the dependent work without manual action |
+| 6.2 | Overrun extension and movement of unlocked work with reasons | 5, 10 | A run that overruns moves only unlocked later work, each move with a recorded reason |
+| 6.3 | Pause, preemption by locked commitments, resume | 12 | A locked commitment interrupts work at a step boundary and the work resumes without repeating steps |
+| 6.4 | Iteration loop as a standard run shape (draft, critique, revise, judge) | 4 | A real evidence ledger improves across sessions with versions linked to critiques |
+
+### Phase 7. Producing artifacts
+
+| # | Step | Principle | Done when |
+|---|---|---|---|
+| 7.1 | Sandboxed document and spreadsheet tools inside runs | 4, 6 | A generated document and workbook open correctly and are linked to their producing run |
+| 7.2 | Private output repository per companion, staged publication | 8, 12 | A retry after a failed commit does not create a duplicate commit |
+| 7.3 | Image generation or editing tool (if needed by Content) | 7 | A supported image is stored as an immutable version |
+
+### Phase 8. Delivery
+
+| # | Step | Principle | Done when |
+|---|---|---|---|
+| 8.1 | Email and Web Push configured on the production address, quiet hours | 13 | A real email and a real phone notification arrive with the app closed and open the right item |
+| 8.2 | Retry states and delivery honesty | 6 | Provider acceptance and confirmed delivery are shown as different states |
+
+### Phase 9. Scoped personal sources and routing
+
+| # | Step | Principle | Done when |
+|---|---|---|---|
+| 9.1 | Grants for selected personal writings, buckets and exclusions | 8 | A companion can read exactly the granted personal records and the manifest proves it |
+| 9.2 | Goal copies with source provenance | 3, 7 | A copied goal shows its source and revision; changes to the source appear as a proposal |
+| 9.3 | Unified model routing (profiles per companion, entry or goal) | 3 | Switching provider keeps context and restrictions; tests cover every routing surface |
+
+### Phase 10. Interface completion
+
+| # | Step | Principle | Done when |
+|---|---|---|---|
+| 10.1 | Remaining screens moved out of the compiled bundle | 13 | `legacy/` holds no compiled code |
+| 10.2 | Top bar, command bar Spirit, Recovery screen | 13 | On the phone, content starts in the top fifth of the screen |
+| 10.3 | Vocabulary pass | 13 | Every visible label is in the vocabulary file or reviewed |
+| 10.4 | Accessibility pass (contrast, keyboard, screen reader labels) | 13 | Automated checks pass and the main flows work by keyboard |
+
+### Phase 11. More companions
+
+| # | Step | Principle | Done when |
+|---|---|---|---|
+| 11.1 | Content companion on the same structure | 7 | It completes a useful independent cycle with no special-case storage or screens |
+
+### Ongoing acceptance requirements (every phase)
+
+- Personal schedule, expenses, review, sync and existing data keep working.
+- Owner isolation, stale revisions, interrupted uploads and context omissions are tested.
+- Day-start boundaries, overnight work and daylight-saving transitions are tested.
+- Daily bucket coverage is never fabricated.
+- Claims, assumptions, interpretations and verified material stay distinguishable.
+- Automated checks are combined with real model, device, notification and restore tests.
+- Legal remains the first practical workflow: organizing owner-reported accomplishments and corroboration, reconciling contradictions, identifying missing information and improving an evidence ledger. It must not infer verified immigration eligibility, and current legal research requires actual authorized retrieval.
+
+## 17. Decisions
+
+**Decided by the owner (November 9, 2026)**
+
+| Decision | Outcome | Reason |
+|---|---|---|
+| Sync Spirit conversations? | No; "Save to…" into the taxonomy instead | Conversations sit outside the structure the owner looks at (principle 14) |
+| Log time spent with Spirit? | Yes, as an entry with at least date and start time | Spirit time is part of the owner's day |
+| Built-in personal defaults | Removed from code before any new deployment (step 0.4) | A deployed app file is public even when the repository is private |
+| Production address | os.jmsquared.work: Cloudflare Pages project `personal-os-8a1.pages.dev`, DNS kept at Porkbun (CNAME `os`), chosen over a Cloudflare Worker to avoid moving DNS | One permanent address; host changes stay invisible to browser storage |
+| Where Spirit conversation time goes | **Relationships › With Spirit**, created by the owner, with its own notes | Time with Spirit is treated as a relationship in the owner's life |
+| Spirit's standing instructions | The notes on *Relationships › With Spirit* are Spirit's standing instructions | Spirit's long-term guidance lives in the taxonomy (principle 14) |
+| Calendar events in the schedule | Spirit copies them up to one week ahead, into existing activities (per-calendar default, learned from corrections), with a `[Calendar · name]` note prefix | The owner forgets to check the calendars; everything lands in the taxonomy |
+| Lock calendar events? | Locked by default, can be unlocked per entry or per calendar | They are commitments |
+| How handoffs start | Spirit proposes, the owner approves each | Spirit is the owner's delegate, not a replacement for the owner's judgment |
+| When Spirit's delegate work runs | Only while one of the owner's devices is open | Simplicity and privacy; companions still work on the server |
+| Answers to companions' questions | Spirit drafts from cited evidence; the owner edits, approves, and decides whether to share the answer only or the answer and its sources | Spirit prepares, the owner validates and controls disclosure |
+
+**Open, with working defaults** (each can be changed by the owner)
+
+| Decision | Default | Why it matters |
+|---|---|---|
+| Character-level merging for notes (CRDT)? | Deferred | Only needed if the same note is edited on two devices at once |
+| Semantic search (embeddings)? | Deferred until full-text search proves insufficient | Adds cost and a provider dependency |
+| Where OCR runs | A server worker using a vision-capable model, labeled as interpretation | Cost and accuracy versus a dedicated OCR engine |
+| Staging data | A scrubbed copy of production: structure kept (times, durations, activities, goals' shape, amounts, sizes), personal text replaced with placeholder text of the same length; refreshed about monthly | Realistic testing without exposing personal content to untested code or test model calls |
+| Phone access to the laptop's Ollama | Tailscale | Security of the local model server |
+
+## 18. Vocabulary
+
+| Term | Meaning here |
+|---|---|
+| Record | One piece of data with the standard envelope (section 5.1) |
+| Scope | Whose data a record is: the owner's, a companion's, or one device's |
+| Revision | A record's version number, assigned by the server |
+| Operation | A change to a record, with the revision it was based on |
+| Local replica | The full copy of records kept in a device's browser database |
+| Local first | The app works from the local replica; the server syncs |
+| Event | An append-only fact, such as "entry started at 09:12" |
+| Derived view | Something computed from records and events, never stored as a second truth |
+| Proposal | A suggested change waiting for, or governed by, a delegation policy |
+| Policy | The rule deciding whether a proposal asks, applies and tells, or applies silently |
+| Run, step | A piece of AI work, and one recorded side effect inside it |
+| Idempotency | Retrying something without it happening twice |
+| Unknown | A step whose outcome could not be confirmed; never retried silently |
+| Context builder, manifest | The one function that assembles model input, and its record of what was included and omitted |
+| Grant | Permission for a companion to read specific records |
+| Extraction, chunk | Text produced from a file, and a bounded piece of it with its location |
+| Retrieval, full pass | Reading only relevant chunks, or every chunk in order |
+| Kernel | Shared logic used identically by the app, Spirit and the server |
+| Design token | A named visual value (color, size, spacing) used instead of raw values |
+| Strangler pattern | Replacing an old system one part at a time while it keeps running |
+| Static host | A service that serves the app's files and nothing else |
+| Staging | A separate copy of the backend for testing changes before production |
+| Migration | A numbered change to the database structure |
+| RLS | Row-level security: database rules limiting who can see which rows |
+
+---
+
+**Revision basis:** architecture 5.0; v0.9.19 source (inspected for data flow, persistence, and interface metrics); the owner's report that the v0.9.19 file reading loaded a file but truncated it; Cloudflare Pages free plan terms as of November 2026. No live Supabase inventory or deployment was performed while writing this revision.
