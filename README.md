@@ -70,7 +70,27 @@ The migrations were applied to the live project by hand in the SQL Editor, so Su
 
 ## Hosting
 
-Cloudflare Pages project `personal-os-8a1.pages.dev`, custom domain `os.jmsquared.work` (CNAME at Porkbun), build output directory `public` (a placeholder). Personal defaults were removed in v0.9.21 (step 0.4); at step 0.7 the project switches to build command `npm ci && npm run build` and output directory `dist/site`.
+**https://os.jmsquared.work**: Cloudflare Pages project `personal-os-8a1.pages.dev`, DNS record `CNAME os → personal-os-8a1.pages.dev` at Porkbun.
+
+| Setting | Value |
+|---|---|
+| Build command | `npm run build` (Cloudflare installs dependencies first, using `.node-version`) |
+| Build output directory | `dist/site` |
+| Preview deployments | Off until the staging backend exists (step 0.3); previews are public addresses running unreviewed code |
+
+`dist/site` holds the app, its manifest, icons, notification worker, `release.json`, `robots.txt` (no indexing) and `_headers` (security and caching headers). `tests/site-browser.cjs` serves that exact folder and checks the app runs from it. The `public/` placeholder folder is no longer used once the build settings above are in place.
+
+### Moving to a new address
+
+A browser keeps each address's data separately, so a new address starts empty. To bring everything over:
+
+1. In the app you use today, wait for **Saved locally** and **0 local record changes pending** in Cloud sync, then **Data & migration → download a backup**.
+2. Open the new address. **Cloud sync** → enter the backend connection (Supabase project URL and anon key, from Supabase → Project Settings → API) → **Sign in**.
+3. Under *Available synced workspaces*, click **Open** next to your workspace. This downloads it into the new address.
+   **Do not click "Enable cloud sync for this copy"**: that would create a second, empty cloud workspace.
+4. Companions, files and Spirit's learned state arrive with your account. Re-enter device settings: Spirit's model server address (and add the new address to `OLLAMA_ORIGINS`), and notifications if wanted.
+
+Supabase needs no address settings: sign-in uses email and password, and its APIs accept any address.
 
 ## How v0.9.19 entered this repository
 

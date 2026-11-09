@@ -6,7 +6,7 @@
     "build": "node scripts/build.mjs",
     "check": "node scripts/build.mjs --check",
     "test:migrations": "node tests/migrations-apply.mjs",
-    "test:browser": "node scripts/build.mjs --test && node tests/document-reader-browser.cjs && node tests/companion-files-browser.cjs && node tests/data-manager-browser.cjs && node tests/fresh-workspace-browser.cjs && node tests/spirit-sync-browser.cjs && node tests/dev-server-smoke.cjs",
+    "test:browser": "node scripts/build.mjs && node tests/site-browser.cjs && node scripts/build.mjs --test && node tests/document-reader-browser.cjs && node tests/companion-files-browser.cjs && node tests/data-manager-browser.cjs && node tests/fresh-workspace-browser.cjs && node tests/spirit-sync-browser.cjs && node tests/dev-server-smoke.cjs",
     "test": "npm run check && npm run test:migrations && npm run test:browser"
   },
   "devDependencies": {
