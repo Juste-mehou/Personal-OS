@@ -53,6 +53,27 @@ const taxonomy=[node('health','Health','self',0,node('gym','Gym','self',1),node(
   assert.deepEqual(await page.evaluate(()=>PersonalOSSpirit.dayInfo('2026-11-10').notices.map(n=>n.kind)),['conflict']);
   console.log(`PASS ${phone?'phone':'desktop'} day strip: proposals, conflict and missed notices; accepting adds a planned entry without moving anything; rejecting records an optional reason; ignoring clears a notice`);
 
+  // A rule whose time is taken offers choices, not just "Edit rule".
+  await strip.getByText('Already at that time: Work (11 AM – 1 PM)',{exact:false}).waitFor();
+  for(const name of [/^Already there/,/^Replace Work with Reading/,/^Add Reading and move Work after it/,/^Add Reading at another time/,/^Not today: Reading/])await strip.getByRole('button',{name}).waitFor();
+  await strip.getByRole('button',{name:/^Add Reading and move Work after it/}).click();
+  const moved=await page.evaluate(()=>stage2Test.Kernel.plan(stage2Test.repository.read('log:2026-11-10'),'06:30').map(r=>stage2Test.Kernel.formatTime(r.startMin)+' '+r.entry.activityId).filter(x=>!/walk/.test(x)));
+  assert.deepEqual(moved,['12:00 read','12:20 work']);
+  // The pill stays when nothing is left (here after dismissing the day's comment).
+  await page.evaluate(()=>PersonalOSSpirit.dayInfo('2026-11-10').comments.length&&PersonalOSSpirit.memory);
+  const dismiss=strip.locator('.sp-day-comment').getByRole('button',{name:'Dismiss'});if(await dismiss.count())await dismiss.click();
+  await strip.getByText('Nothing needs you on this day.').waitFor();assert(await toggle.isVisible(),'the pill stays');
+  // The other choices, on the days ahead: the entry already there counts, replace it, another time.
+  const other=await page.evaluate(async ids=>{const app=stage2Test.app(),S=PersonalOSSpirit,work=d=>[{id:'w-'+d,activityId:'work',startTime:'11:00',durationMin:120,requestedDurationMin:120,locked:false,pending:false,note:null,cost:null,loggedAt:'2026-11-10T13:00:00.000Z'}];
+   for(const d of ['2026-11-12','2026-11-13','2026-11-16'])app.set('log:'+d,work(d));await stage2Test.repository.flush();
+   const kinds=d=>S.dayInfo(d).notices.filter(n=>n.ruleId===ids.lunch).map(n=>n.kind);const out={before:kinds('2026-11-12')};
+   S.linkRuleEntry('2026-11-12',ids.lunch,'w-2026-11-12');out.linked=[kinds('2026-11-12'),S.dayInfo('2026-11-12').proposals.filter(p=>p.ruleId===ids.lunch).length];
+   S.resolveRuleConflict('2026-11-13',ids.lunch,{mode:'replace'});out.replaced=stage2Test.repository.read('log:2026-11-13').map(e=>e.startTime+' '+e.activityId);
+   S.resolveRuleConflict('2026-11-16',ids.lunch,{mode:'at',at:'14:00'});out.at=stage2Test.repository.read('log:2026-11-16').map(e=>e.startTime+' '+e.activityId).sort();out.after=kinds('2026-11-16');return out;},ids);
+  assert.deepEqual(other.before,['conflict']);assert.deepEqual(other.linked,[[],0],'linked: no notice, no proposal');
+  assert.deepEqual(other.replaced,['12:00 read']);assert.deepEqual(other.at,['11:00 work','14:00 read']);assert.deepEqual(other.after,[]);
+  console.log(`PASS ${phone?'phone':'desktop'} a rule whose time is taken offers Already there, Replace it, Move it after, Other time and Not today; the pill stays when nothing is left`);
+
   // Days ahead: proposals up to 7 days out, none beyond, judgment rules never propose.
   const ahead=await page.evaluate(()=>[1,6,7].map(n=>{const d=stage2Test.Kernel.addDays('2026-11-10',n);return [d,PersonalOSSpirit.dayInfo(d).proposals.map(p=>p.label)];}));
   assert.deepEqual(ahead[0][1],['Gym','Reading','Walk','Reading']);assert(ahead[1][1].length>0);assert.deepEqual(ahead[2][1],[]);

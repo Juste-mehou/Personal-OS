@@ -112,3 +112,4 @@ details.sp-rule{display:block}details.sp-rule>summary{cursor:pointer;display:fle
 .sp-ex-msg pre{white-space:pre-wrap;word-break:break-word;font:11px/1.45 ui-monospace,monospace;background:var(--bg2);border-radius:6px;padding:6px 8px;margin:2px 0 0;max-height:260px;overflow:auto}.sp-ex-msg b{font-size:11px;color:var(--text2)}
 .sp-act .sp-exchange{grid-column:1/-1}
 details.sp-rule>summary{list-style:none}details.sp-rule>summary::-webkit-details-marker{display:none}details.sp-rule>summary::before{content:'▸';color:var(--text3);font-size:11px;width:10px}details.sp-rule[open]>summary::before{content:'▾'}
+.sp-day-empty{margin:4px 2px;color:var(--text3);font-size:12px}.sp-day-clear{color:var(--text3)}

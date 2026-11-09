@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.25, November 9, 2026 (rules added without asking, model exchanges viewable on the device, one Settings button, ↻ Recurring and Other calendars retired; v0.9.33)
+**Revision:** 6.26, November 9, 2026 (choices when a rule's time is taken; the pill always stays; v0.9.34)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -410,6 +410,15 @@ The owner adds external calendars (school, work, family) and sometimes forgets t
 - *What was sent to the model.* Each model call (messages, reply, time, error) is kept on the device for 30 days, at most the last 60 calls, each message cut at 6,000 characters, and attached by id to the journal line that summarises it. Activity is one list (no filters); the calls open under their line. Only the ids sync.
 - *↻ Recurring retired.* Its button is gone; once an event is copied into a rule (or the copy deleted), Spirit takes it out of `recur-rules`, keeping the removed events in the journal entry's data so they can be restored. Entries it already placed stay.
 - *Interface.* The ⚙️ panel, the ↻ Recurring button and the Other calendars bar are gone from the schedule toolbar; the top bar has one Settings button (day start, Cloud sync, Data & migration, sound test). Spirit's Rules tab folds: day rules, calendars and suggestions are sections, and each rule opens to show its details and buttons.
+
+**v0.9.34 additions.**
+- *A rule's time is taken.* The conflict notice lists what is there and offers the same choices as calendar events:
+  - **Already there:** the entry is tagged `spiritRule`, and a linked entry satisfies the rule wherever it sits in the day (kernel `evaluateDay`).
+  - **Replace it**, **Move it after**, **Other time…**, **Not today**.
+  - **Edit rule** stays as a quiet last option.
+
+  Calendar events and rules share one placement routine, `placeEntry`.
+- *The pill stays.* It shows "all clear" when nothing is left, instead of disappearing under the hand after the last item is handled.
 
 ### 11.2 Handoffs: Spirit as your delegate
 

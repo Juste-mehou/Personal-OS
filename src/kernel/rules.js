@@ -121,7 +121,7 @@ export function evaluateDay({ date, rules, entries, dayStart, rejected = new Set
     if (!ruleApplies(rule, date)) continue;
     let start = parseTime(rule.start); if (start < dayStartMin) start += 1440;
     const end = start + rule.minutes;
-    const present = planned.some(r => r.entry.activityId === rule.activityId && r.endMin > start - NEAR && r.startMin < end + NEAR);
+    const present = planned.some(r => r.entry.spiritRule === rule.id || r.entry.activityId === rule.activityId && r.endMin > start - NEAR && r.startMin < end + NEAR); // an entry linked to the rule counts wherever it is
     if (present) continue;
     if (rejected.has(rule.id)) continue; // the owner said "not today": no proposal, no reminder
     const over = past || (now != null && now >= end);
