@@ -1,4 +1,4 @@
-// Spirit can be dragged anywhere: the day pill and the orb land where they are dropped, stay there
+// Spirit's day pill can be dragged anywhere: it lands where it is dropped, stay there
 // after a reload (per device), a drag does not count as a click, a short click still opens them, the
 // pill's panel opens toward the middle of the window, and Settings puts them back.
 const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');
@@ -26,20 +26,17 @@ const node=(id,label,bucket,level,...children)=>({id,label,bucket,color:'#3a7d44
   const panel=await pill.locator('.sp-day-body').boundingBox(),pb=await pill.boundingBox();
   assert(panel.y+panel.height<=pb.y+1,'near the bottom, the panel opens upward');assert(panel.x>=0&&panel.x+panel.width<=(phone?390:1280),'panel stays on screen');
   await page.keyboard.press('Escape');
-  const orb=page.getByRole('button',{name:'Open the spirit'});const ob=await orb.boundingBox();await drag(orb,(phone?300:1100)-ob.x,120-ob.y);
-  const ob2=await orb.boundingBox();assert(Math.abs(ob2.x-(phone?300:1100))<3&&Math.abs(ob2.y-120)<3,JSON.stringify(ob2));
-  assert.equal(await page.locator('.sp-shell').count(),0,'dragging the orb does not open Spirit');
+  assert.equal(await page.locator('.sp-orb').count(),0,'the corner orb is gone');
   // Places survive a reload; then Settings puts them back.
   await load();await toggle.waitFor();
-  const again=await pill.boundingBox(),orbAgain=await orb.boundingBox();
-  assert(Math.abs(again.x-target.x)<3&&Math.abs(again.y-target.y)<3&&Math.abs(orbAgain.x-(phone?300:1100))<3,'places kept after reload');
-  await orb.click();await page.locator('.sp-shell').waitFor();
-  await page.locator('.sp-shell').getByRole('button',{name:'Settings'}).click();
-  await page.getByRole('button',{name:'Put Spirit back in its usual places'}).click();
+  const again=await pill.boundingBox();
+  assert(Math.abs(again.x-target.x)<3&&Math.abs(again.y-target.y)<3,'place kept after reload');
+  await page.evaluate(()=>PersonalOSSpirit.open('settings'));
+  await page.getByRole('button',{name:'Put the pill back in its usual place'}).click();
   await page.getByRole('tab',{name:'Daily schedule'}).click();
-  const home=await orb.boundingBox();assert(home.x<40&&home.y>(phone?760:820),JSON.stringify(home));
+  const home=await pill.boundingBox();assert(home.y<again.y-50||home.x>again.x+200,JSON.stringify(home));
   assert.equal(errors.length,0,errors.join('\n'));
-  console.log(`PASS ${phone?'phone':'desktop'} the Spirit pill and orb are dragged anywhere, stay there after a reload, open on a short click (panel toward the middle), and go back from Settings`);
+  console.log(`PASS ${phone?'phone':'desktop'} the Spirit pill is dragged anywhere, stays there after a reload, opens on a short click (panel toward the middle), and goes back from Settings; no corner orb`);
   await ctx.close();
  }}finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

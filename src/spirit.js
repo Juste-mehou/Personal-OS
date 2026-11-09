@@ -67,14 +67,15 @@ const PersonalOSSpirit=(()=>{
    return state;},
   load(){let s={};try{s=JSON.parse(localStorage.getItem(this.key())||'{}');}catch{}
    s.settings={...DEFAULTS,...(s.settings||{})};s.ledger??={};s.dismissed??={};s.unmuted??={};s.chat??=[];s.briefs??={};s.sent??=[];
-   s.rules??={};s.decisions??={};s.decisions.rejected??={};s.decisions.suggestions??={};s.decisions.judged??={};s.decisions.dismissed??={};s.peerDecisions={};
+   s.undos??={};s.rules??={};s.decisions??={};s.decisions.rejected??={};s.decisions.suggestions??={};s.decisions.judged??={};s.decisions.dismissed??={};s.peerDecisions={};
    this.lastSynced=canon(this.synced());return this.merge(s,this.synced());},
   prune(state){const cut=addDays(today(),-45);for(const d of Object.keys(state.ledger))if(d<cut)delete state.ledger[d];
    for(const [k,dates] of Object.entries(state.dismissed)){state.dismissed[k]=dates.filter(d=>d>=cut);if(!state.dismissed[k].length)delete state.dismissed[k];}
    for(const d of Object.keys(state.briefs))if(d<addDays(today(),-7))delete state.briefs[d];
    for(const k of ['rejected','judged','dismissed'])for(const d of Object.keys(state.decisions[k]))if(d<(k==='rejected'?cut:addDays(today(),-7)))delete state.decisions[k][d];
    for(const [id,r] of Object.entries(state.rules))if(r.deleted&&(r.updatedAt||'')<cut)delete state.rules[id];
-   state.chat=state.chat.slice(-40);state.sent=state.sent.slice(-30);return cut;},
+   for(const [id,u] of Object.entries(state.undos||{}))if(u.at<Date.now()-30*864e5)delete state.undos[id];
+   state.chat=state.chat.filter(m=>!m.at||m.at>=Date.now()-30*864e5).slice(-400);state.sent=state.sent.slice(-30);return cut;},
   save(state){try{const cut=this.prune(state);const {_sharedChanged,peerDecisions,...local}=state;localStorage.setItem(this.key(),JSON.stringify(local));this.commit(state,cut);}catch(e){console.warn('Spirit could not save its memory',e);}},
   commit(state,cut){
    const dev=this.device(),cur=this.synced(),next={};
@@ -211,15 +212,68 @@ const PersonalOSSpirit=(()=>{
   for(let i=0;i<14;i++){const d=addDays(date,i),rows=log(d),keep=rows.filter(e=>!(e.spiritKey&&e.pending&&e.activityId===g.activityId&&g.weekdays.includes(weekday(d))));if(keep.length!==rows.length)updates['log:'+d]=keep;}
   repo().commit(updates);return rule;}
 
+ /* ── Spirit's journal: everything it does, kept like the owner's own entries ─────
+    One synced record per day and device ('spirit-journal-v1' › '<date>:<device>'), never pruned.
+    Model calls are kept as summaries. Conversation text stays on the device that had it (30 days)
+    and is shown in Activity there; the journal only records that a conversation took place. */
+ const JOURNAL_KEY='spirit-journal-v1',JOURNAL_DAY_MAX=400;
+ function journal(kind,text,data=null){try{if(!mem||!ready())return null;const now=new Date(),date=PersonalOSKernel.deviceLogicalToday(dayStart(),now),key=date+':'+Memory.device();
+   const all=repo().read(JOURNAL_KEY),cur=all&&typeof all==='object'&&!Array.isArray(all)?all:{},rec=cur[key]?.items?cur[key]:{items:[]};
+   if(rec.items.length>=JOURNAL_DAY_MAX)return null;const item={at:now.toISOString(),kind,text:String(text).slice(0,500),...(data?{data}:{})};
+   repo().commit({[JOURNAL_KEY]:{...cur,[key]:{items:[...rec.items,item]}}});return item;}catch(e){console.warn('Spirit journal',e);return null;}}
+ function journalItems(){const all=repo().read(JOURNAL_KEY)||{},out=[];
+  for(const [k,v] of Object.entries(all))for(const it of v?.items||[])out.push({...it,day:k.slice(0,10),device:k.slice(11)});
+  return out.sort((a,b)=>(b.at||'').localeCompare(a.at||''));}
+ const seconds=ms=>ms<1000?ms+' ms':(ms/1000).toFixed(1)+' s';
+ const whenOf=(date,min)=>`${date===today()?'today':date} at ${xe(min)}`;
+
+ /* ── reconciling: confirming that planned entries happened ─────────────────
+    An entry is "planned" (pending) until the owner confirms it. Two hours after a planned entry's
+    end, Spirit asks about it in that day's pill; older ones are gathered for one review. Yes =
+    confirmed as planned; No = deleted. Every batch can be undone from Activity or the chat. */
+ const OVERDUE_MS=2*3600e3,SCAN_DAYS=60;
+ function overdueOn(date,tax=taxonomy()){if(date>today())return [];const now=Date.now();
+  return planOf(log(date)).filter(r=>r.entry.pending&&!r.entry.spiritSession&&PersonalOSSchedule.timestamp(date,r.endMin)+OVERDUE_MS<=now)
+   .map(r=>({date,id:r.entry.id,activityId:r.entry.activityId,label:label(tax,r.entry.activityId),path:fullPath(tax,r.entry.activityId),startMin:r.startMin,endMin:r.endMin,note:r.entry.note||''}));}
+ function overdueBetween(from,to){const tax=taxonomy(),index=repo().read('log-index'),days=(Array.isArray(index)?index:[]).filter(d=>d>=from&&d<=to).sort().reverse();
+  return days.flatMap(d=>overdueOn(d,tax));}
+ const scanFrom=()=>addDays(today(),-SCAN_DAYS);
+ function reconcile(items,source='review'){const byDate=new Map();for(const it of items)(byDate.get(it.date)||byDate.set(it.date,[]).get(it.date)).push(it);
+  const updates={},undo={id:crypto.randomUUID(),at:Date.now(),confirmed:[],deleted:[]};let confirmed=0,deleted=0;
+  for(const [date,list] of byDate){const rows=log(date);let next=rows.slice();
+   for(const it of list){const i=next.findIndex(e=>e.id===it.id);if(i<0||!next[i].pending)continue;
+    if(it.happened){next[i]={...next[i],pending:false};undo.confirmed.push({date,id:it.id});confirmed++;}
+    else{undo.deleted.push({date,index:i,entry:next[i]});next.splice(i,1);deleted++;}}
+   if(next!==rows)updates['log:'+date]=next;}
+  if(!confirmed&&!deleted)return {confirmed,deleted,undo:null};
+  repo().commit(updates);mem.undos[undo.id]=undo;remember();
+  const days=[...byDate.keys()].sort(),span=days.length===1?days[0]:days[0]+' to '+days.at(-1);
+  journal('action',`Reconciled ${span}${source==='chat'?' (asked in Chat)':''}: ${confirmed} confirmed as planned, ${deleted} deleted as not done`,{undo:undo.id,confirmed,deleted});
+  return {confirmed,deleted,undo:undo.id};}
+ function undoBatch(id){const u=mem.undos[id];if(!u||u.undone)return false;const updates={};const day=d=>updates['log:'+d]||log(d);
+  for(const c of u.confirmed){const rows=day(c.date),i=rows.findIndex(e=>e.id===c.id);if(i>=0){const n=rows.slice();n[i]={...n[i],pending:true};updates['log:'+c.date]=n;}}
+  for(const d of [...u.deleted].sort((a,b)=>a.index-b.index)){const rows=day(d.date);if(rows.some(e=>e.id===d.entry.id))continue;const n=rows.slice();n.splice(Math.min(d.index,n.length),0,d.entry);updates['log:'+d.date]=n;}
+  if(Object.keys(updates).length)repo().commit(updates);u.undone=true;remember();journal('action',`Undid a reconciliation: ${u.confirmed.length} back to planned, ${u.deleted.length} restored`);return true;}
+ /* "reconcile everything from last week" without a model: the common phrasings, acted on directly. */
+ function reconcileIntent(q){const s=String(q||'').toLowerCase();if(!/\b(reconcile|confirm)\b/.test(s))return null;const t=today();
+  if(/yesterday/.test(s))return {from:addDays(t,-1),to:addDays(t,-1),said:'yesterday'};
+  if(/last week|past week|last 7 days/.test(s))return {from:addDays(t,-7),to:addDays(t,-1),said:'the last 7 days'};
+  if(/this week/.test(s)){const back=(weekday(t)+6)%7;return {from:addDays(t,-back),to:t,said:'this week'};}
+  if(/today/.test(s))return {from:t,to:t,said:'today'};
+  if(/\b(all|everything|every)\b/.test(s))return {from:scanFrom(),to:t,said:'the last '+SCAN_DAYS+' days'};
+  return null;}
+
  /* ── day rules: the owner's sentences, applied by kernel/rules.js ──────────
     Rules are the only thing Spirit plans from. Proposals are computed, never stored: every
     device derives the same ones from the synced rules and the synced day. Only the owner's
     answers (accepted = a real entry in the day; rejected = a dated decision) are kept. */
  const HORIZON=7;
  const rulesList=()=>Object.values(mem.rules).filter(r=>r&&!r.deleted).sort((a,b)=>(a.kind==='judgment')-(b.kind==='judgment')||(a.start||'').localeCompare(b.start||'')||(a.createdAt||'').localeCompare(b.createdAt||''));
- function saveRule(rule){const now=new Date().toISOString(),id=rule.id||crypto.randomUUID(),old=mem.rules[id];
-  mem.rules[id]={active:true,kind:'schedule',origin:'owner',...old,...rule,id,createdAt:old?.createdAt||now,updatedAt:now};dataVersion++;remember();return mem.rules[id];}
- function deleteRule(id){if(!mem.rules[id])return;mem.rules[id]={id,deleted:true,updatedAt:new Date().toISOString()};dataVersion++;remember();}
+ function saveRule(rule,{quiet=false}={}){const now=new Date().toISOString(),id=rule.id||crypto.randomUUID(),old=mem.rules[id];
+  mem.rules[id]={active:true,kind:'schedule',origin:'owner',...old,...rule,id,createdAt:old?.createdAt||now,updatedAt:now};dataVersion++;remember();
+  if(!quiet){const r=mem.rules[id];journal('action',!old||old.deleted?`Rule added: "${r.text}"`:old.active!==false&&r.active===false?`Rule paused: "${r.text}"`:old.active===false&&r.active!==false?`Rule resumed: "${r.text}"`:`Rule changed: "${r.text}"`);}
+  return mem.rules[id];}
+ function deleteRule(id){const old=mem.rules[id];if(!old)return;mem.rules[id]={id,deleted:true,updatedAt:new Date().toISOString()};dataVersion++;remember();journal('action',`Rule deleted: "${old.text||''}"`);}
  function rejectedOn(date){const ids=new Set();for(const d of [mem.decisions,...Object.values(mem.peerDecisions||{})])for(const id of Object.keys(d?.rejected?.[date]||{}))ids.add(id);return ids;}
  /* A rule speaks only for days from the day it was written, so a new rule does not report old days as missed. */
  const rulesFor=date=>rulesList().filter(r=>!stillRecurring(r)&&(!r.createdAt||PersonalOSKernel.deviceLogicalToday(dayStart(),new Date(r.createdAt))<=date));
@@ -234,14 +288,18 @@ const PersonalOSSpirit=(()=>{
   const dismissed=new Set(all.flatMap(d=>Object.keys(d?.dismissed?.[date]||{})));
   for(const j of judged?.notes||[])if(!dismissed.has(j.id))notices.push({kind:'judgment',noteId:j.id,text:j.text,ruleText:j.rule||'',label:''});
   const b=mem.briefs[date],comments=b?.text?[{kind:'brief',text:b.text,by:b.by,seen:!!b.seen}]:[];
-  return {date,proposals,notices,comments,count:proposals.length+notices.length+comments.filter(c=>!c.seen).length};}
+  const confirms=overdueOn(date,tax);
+  if(date===t){const older=overdueBetween(scanFrom(),addDays(t,-1)).length;if(older)notices.unshift({kind:'unreconciled',count:older,text:`${older} planned ${older===1?'entry':'entries'} from earlier days ${older===1?'was':'were'} never confirmed.`});}
+  return {date,proposals,confirms,notices,comments,count:proposals.length+confirms.length+notices.length+comments.filter(c=>!c.seen).length};}
  function seeComments(date){const b=mem.briefs[date];if(b&&!b.seen){b.seen=true;remember();UI.signal();}}
  function acceptProposal(date,ruleId){const p=evaluate(date).proposals.find(x=>x.ruleId===ruleId);if(!p)return {ok:false,reason:'This proposal is no longer open.'};
   const entry={id:uuidFrom('rule|'+ruleId+'|'+date),activityId:p.activityId,durationMin:p.minutes,requestedDurationMin:p.minutes,startTime:p.startTime,locked:false,pending:true,note:null,cost:null,loggedAt:new Date().toISOString(),spiritRule:ruleId};
   const fit=PersonalOSKernel.fitEntry(log(date),dayStart(),entry,p.start);if(!fit.ok)return {ok:false,reason:'It no longer fits without moving something.'};
-  repo().commit({['log:'+date]:fit.entries});return {ok:true,entry};}
- function rejectProposal(date,ruleId,reason=null){(mem.decisions.rejected[date]??={})[ruleId]={reason,at:new Date().toISOString()};dataVersion++;remember();}
- function reasonFor(date,ruleId,reason){const d=mem.decisions.rejected[date]?.[ruleId];if(d){d.reason=reason;remember();}}
+  repo().commit({['log:'+date]:fit.entries});journal('action',`Added ${label(taxonomy(),p.activityId)} ${whenOf(date,p.start)} for ${fmtDur(p.minutes)}, from your rule "${p.rule.text}"`);return {ok:true,entry};}
+ const REASONS={'not-today':'not today','wrong-time':'wrong time','rule-wrong':'the rule is wrong',ignored:'ignored'};
+ function rejectProposal(date,ruleId,reason=null){(mem.decisions.rejected[date]??={})[ruleId]={reason,at:new Date().toISOString()};dataVersion++;remember();const r=mem.rules[ruleId];
+  journal('action',reason==='ignored'?`Notice ignored for ${date}: "${r?.text||''}"`:`Proposal turned down for ${date}: "${r?.text||''}"${reason?' ('+REASONS[reason]+')':''}`);}
+ function reasonFor(date,ruleId,reason){const d=mem.decisions.rejected[date]?.[ruleId];if(d){d.reason=reason;remember();journal('action',`Reason given for ${date}: ${REASONS[reason]||reason} ("${mem.rules[ruleId]?.text||''}")`);}}
 
  /* Habits Spirit has seen become suggested rules; the owner decides. */
  function suggestions(){return memo('s|'+today()+'|'+canon(mem.rules)+canon(mem.decisions.suggestions)+canon(mem.peerDecisions),()=>{const st=settings(),date=today(),seen=new Map();
@@ -252,8 +310,8 @@ const PersonalOSSpirit=(()=>{
   return [...seen.values()].map(g=>({...g,days:g.days.sort(),p:Math.min(...g.ps),key:'s:'+g.activityId+':'+toTime(g.start)}))
    .filter(g=>!rules.some(r=>r.activityId===g.activityId&&r.start&&Math.abs(PersonalOSKernel.minuteOfLogicalDay(r.start,dayStartMin())-g.start)<=60&&(r.days||[]).some(d=>g.days.includes(d)))&&!verdicts.some(v=>v?.[g.key]))
    .map(g=>({...g,text:`${g.label} at ${toTime(g.start)}, ${dayList(g.days)}, for ${fmtDur(g.minutes)}`})).sort((a,b)=>b.p-a.p).slice(0,8);});}
- function decideSuggestion(g,verdict){mem.decisions.suggestions[g.key]={verdict,at:new Date().toISOString()};dataVersion++;remember();}
- function acceptSuggestion(g,edits={}){const rule=saveRule({text:g.text,kind:'schedule',activityId:g.activityId,days:g.days,start:toTime(g.start),minutes:g.minutes,origin:'spirit',evidence:g.why,...edits});decideSuggestion(g,'accepted');return rule;}
+ function decideSuggestion(g,verdict){mem.decisions.suggestions[g.key]={verdict,at:new Date().toISOString()};dataVersion++;remember();if(verdict==='rejected')journal('action',`Suggestion turned down: "${g.text}"`);}
+ function acceptSuggestion(g,edits={}){const rule=saveRule({text:g.text,kind:'schedule',activityId:g.activityId,days:g.days,start:toTime(g.start),minutes:g.minutes,origin:'spirit',evidence:g.why,...edits},{quiet:true});decideSuggestion(g,'accepted');journal('action',`Suggestion made a rule: "${rule.text}"`);return rule;}
 
  /* "Keep in mind" rules: only a model can weigh them. On a device with a model server, Spirit checks
     today and tomorrow against them when the day or the rules change, and syncs its notes. */
@@ -265,12 +323,12 @@ const PersonalOSSpirit=(()=>{
   const sys=`You check one day of the person's schedule against their own guidance. Reply with a single JSON object and nothing else: {"notes":[{"text":"...","rule":"..."}]}.
 Add a note only when the day clearly goes against a piece of guidance, or is clearly at risk of it. Each note is one short, concrete sentence in plain words; "rule" repeats the guidance it concerns. At most 3 notes. If nothing stands out, reply {"notes":[]}.`;
   const user=`Guidance:\n${rules.map(r=>'- '+r.text).join('\n')}\n\nDay: ${WEEKDAYS[weekday(date)]} ${date}\n${day}\n\nDay before: ${y.totalLogged} logged; `+y.byCategory.slice(0,5).map(c=>c.activity+' '+c.time).join(', ');
-  let notes=[];try{const r=await Runtime.chatServer([{role:'system',content:sys},{role:'user',content:user}],{tools:false,json:true});
+  let notes=[];const t0=Date.now();try{const r=await Runtime.chatServer([{role:'system',content:sys},{role:'user',content:user}],{tools:false,json:true});
    const m=String(r.content||'').replace(/<think>[\s\S]*?<\/think>/g,'').match(/\{[\s\S]*\}/);const j=m?JSON.parse(m[0]):{};
    notes=(Array.isArray(j.notes)?j.notes:[]).filter(n=>n&&typeof n.text==='string'&&n.text.trim()).slice(0,3).map(n=>({id:uuidFrom('judge|'+date+'|'+n.text).slice(0,8),text:n.text.trim().slice(0,240),rule:typeof n.rule==='string'?n.rule.slice(0,240):''}));}
-  catch(e){console.info('Spirit could not weigh the day',e.message);return null;}
-  mem.decisions.judged[date]={key,at:new Date().toISOString(),notes};dataVersion++;remember();return mem.decisions.judged[date];}
- function dismissNote(date,id){(mem.decisions.dismissed[date]??={})[id]=true;dataVersion++;remember();}
+  catch(e){console.info('Spirit could not weigh the day',e.message);journal('model',`Tried to weigh ${date} against your keep-in-mind rules with ${modelName()}; it failed (${String(e.message).slice(0,80)})`);return null;}
+  mem.decisions.judged[date]={key,at:new Date().toISOString(),notes};dataVersion++;remember();journal('model',`Weighed ${date} against your keep-in-mind rules with ${modelName()} in ${seconds(Date.now()-t0)}: ${notes.length?notes.length+' '+(notes.length===1?'note':'notes'):'nothing stood out'}`);return mem.decisions.judged[date];}
+ function dismissNote(date,id){(mem.decisions.dismissed[date]??={})[id]=true;dataVersion++;remember();const n=(mem.decisions.judged[date]?.notes||[]).find(x=>x.id===id);journal('action',`Note dismissed for ${date}: "${n?.text||''}"`);}
 
  /* The model turns the owner's sentence into the structured form; the owner confirms it. */
  async function translateRule(text){
@@ -288,7 +346,8 @@ Fields:
 Activities (id = path):
 ${acts}`;
   const messages=[{role:'system',content:sys},{role:'user',content:text}];
-  const raw=status.kind==='server'?(await Runtime.chatServer(messages,{tools:false,json:true})).content:await Runtime.chatBrowser(messages);
+  const t0=Date.now();let raw;try{raw=status.kind==='server'?(await Runtime.chatServer(messages,{tools:false,json:true})).content:await Runtime.chatBrowser(messages);}
+  finally{journal('model',`Filled in a rule from your sentence with ${modelName()} in ${seconds(Date.now()-t0)}${raw==null?' (failed)':''}`);}
   const m=String(raw||'').replace(/<think>[\s\S]*?<\/think>/g,'').match(/\{[\s\S]*\}/);if(!m)throw Error('The model did not return a rule. Fill in the fields yourself.');
   let j;try{j=JSON.parse(m[0]);}catch{throw Error('The model\'s answer was not readable. Fill in the fields yourself.');}
   const days=Array.isArray(j.days)?[...new Set(j.days.map(Number).filter(d=>Number.isInteger(d)&&d>=0&&d<=6))].sort():[];
@@ -313,7 +372,8 @@ ${acts}`;
   const entry={id:crypto.randomUUID(),activityId,note:null,cost:null,loggedAt:new Date().toISOString(),spiritSession:true};
   const next=PersonalOSKernel.carveSession(log(date),ds,start,end,entry,()=>crypto.randomUUID());if(!next)return {ok:false,reason:'Shorter than 2 minutes'};
   const index=repo().read('log-index'),updates={['log:'+date]:next};if(Array.isArray(index)&&!index.includes(date))updates['log-index']=[...index,date].sort();
-  repo().commit(updates);return {ok:true,date,start,end};}
+  const before=new Set(log(date).map(e=>e.id)),split=next.filter(e=>e.continuedFrom&&!before.has(e.id)).map(e=>label(taxonomy(),e.activityId));
+  repo().commit(updates);journal('action',`Logged ${fmtDur(end-start)} With Spirit ${whenOf(date,start)}`+(split.length?`, splitting ${split.join(', ')} around it`:''),{minutes:end-start});return {ok:true,date,start,end};}
  function sessionHeartbeat(){if(!session&&!(stage2Workspaces?.isActive?.('spirit')))return;const now=Date.now();
   const watching=document.visibilityState==='visible'&&stage2Workspaces.isActive('spirit')&&now-lastInput<IDLE;
   if(watching){touchSession('heartbeat');remember();}else if(session&&now-session.last>IDLE)endSession();}
@@ -340,7 +400,7 @@ ${acts}`;
     mem.rules[id]={id,text:describeRecurring(rec,tax),kind:'schedule',activityId:rec.activityId,start:rec.startTimeStr||'',minutes:Number.isInteger(rec.durationMin)&&rec.durationMin>=5?rec.durationMin:null,
      days:rec.unit==='week'&&(rec.weekdays||[]).length?[...rec.weekdays].sort():[0,1,2,3,4,5,6],recurrence,origin:'recurring',recurId:rec.id,active:true,createdAt:now,updatedAt:now};n++;}
    mem.decisions.suggestions[key]={verdict:'imported',at:now};}
-  if(n||recurringRules().some(r=>!mem.decisions.suggestions['recur:'+r.id])){dataVersion++;remember();}return n;}
+  if(n||recurringRules().some(r=>!mem.decisions.suggestions['recur:'+r.id])){dataVersion++;remember();}if(n)journal('action',`Copied ${n} ↻ Recurring ${n===1?'event':'events'} into your rules`);return n;}
  /* A rule copied from an event that is still in ↻ Recurring stays quiet: Recurring already adds those entries. */
  const stillRecurring=r=>!!r.recurId&&recurringRules().some(x=>x.id===r.recurId);
 
@@ -354,7 +414,7 @@ ${acts}`;
   return out;}
 
  /* ── what the spirit can read: compact summaries for the model ─────────── */
- function dayView(date){const tax=taxonomy();return planOf(log(date)).map(r=>({time:toTime(r.startMin)+'–'+toTime(r.endMin),activity:label(tax,r.entry.activityId),path:fullPath(tax,r.entry.activityId),minutes:(r.endMin-r.startMin),status:r.entry.pending?'planned':'done',...(r.entry.locked?{locked:true}:{}),...(r.entry.note?{note:String(r.entry.note).slice(0,200)}:{}),...(typeof r.entry.cost==='number'&&r.entry.cost?{cost:r.entry.cost}:{}),...(r.entry.spiritKey?{by:'spirit'}:{})}));}
+ function dayView(date){const tax=taxonomy();return planOf(log(date)).map(r=>({id:r.entry.id,time:toTime(r.startMin)+'–'+toTime(r.endMin),activity:label(tax,r.entry.activityId),path:fullPath(tax,r.entry.activityId),minutes:(r.endMin-r.startMin),status:r.entry.pending?'planned':'done',...(r.entry.locked?{locked:true}:{}),...(r.entry.note?{note:String(r.entry.note).slice(0,200)}:{}),...(typeof r.entry.cost==='number'&&r.entry.cost?{cost:r.entry.cost}:{}),...(r.entry.spiritKey?{by:'spirit'}:{})}));}
  function summarize(start,end){const tax=taxonomy(),leaf=new Map(),top=new Map();let logged=0,minutes=0,cost=0,planned=0;
   for(let d=start;d<=end;d=addDays(d,1)){const rows=log(d);if(rows.some(e=>!e.pending))logged++;for(const e of rows){if(e.pending){planned++;continue;}const m=Number(e.durationMin)||0;minutes+=m;if(typeof e.cost==='number')cost+=e.cost;leaf.set(e.activityId,(leaf.get(e.activityId)||0)+m);const t=topOf(tax,e.activityId);top.set(t,(top.get(t)||0)+m);}}
   const list=m=>[...m].sort((a,b)=>b[1]-a[1]).slice(0,15).map(([id,m])=>({activity:fullPath(tax,id),time:fmtDur(m),minutes:m}));
@@ -410,6 +470,11 @@ ${acts}`;
   plan_entry:{description:'Add a planned entry to a day (only into free time; it never moves existing entries). Use only when the user asks you to plan something.',parameters:{date:{type:'string'},activity:{type:'string'},start:{type:'string',description:'HH:MM'},minutes:{type:'integer'}},required:['activity','start','minutes'],run:a=>{const tax=taxonomy(),id=resolveActivity(tax,a.activity);if(!id)return {error:'No activity matches '+a.activity+'. Use find_activity.'};
    const date=dateArg(a.date),start=PersonalOSSchedule.minute(String(a.start),dayStartMin()),dur=Math.max(5,Math.round(Number(a.minutes)||30));const r=insertPlanned(date,{activityId:id,start,dur,key:'chat|'+id+'|'+toTime(start)});
    if(r.ok){const l=mem.ledger[date]??={at:new Date().toISOString(),planned:[]};l.planned.push({device:Memory.device(),id:r.id,key:'chat|'+id+'|'+toTime(start),activityId:id,start,why:'Asked in chat'});remember();}return r.ok?{planned:fullPath(tax,id)+' '+toTime(start)+' for '+dur+'m on '+date}:{error:'Not planned: '+r.reason};}},
+  reconcile_entries:{description:'Confirm planned entries that have ended (they become done as planned) over a date range. Entries listed in didNotHappen are deleted instead. Acts immediately; the person can undo it. Use when asked to reconcile or confirm entries.',parameters:{start:{type:'string',description:'YYYY-MM-DD, today or yesterday'},end:{type:'string',description:'YYYY-MM-DD, today or yesterday'},didNotHappen:{type:'array',items:{type:'string'},description:'ids of entries (from get_day) that did not happen'}},required:['start','end'],
+   run:a=>{const from=dateArg(a.start),to=dateArg(a.end),skip=new Set(Array.isArray(a.didNotHappen)?a.didNotHappen.map(String):[]),items=overdueBetween(from,to);
+    if(!items.length)return {result:'Nothing to reconcile: no planned entries that ended more than two hours ago in that range.'};
+    const r=reconcile(items.map(i=>({date:i.date,id:i.id,happened:!skip.has(i.id)})),'chat');lastBatch=r.undo;
+    return {confirmed:r.confirmed,deleted:r.deleted,entries:items.map(i=>`${i.date} ${toTime(i.startMin)} ${i.label}${skip.has(i.id)?' (deleted)':''}`),undo:'The person can undo this from the chat or Spirit › Activity.'};}},
   draft_for_companion:{description:'Prepare something to send to one of the user\'s companions. It is NOT sent: the user reviews and confirms it in the Send panel.',parameters:{companion:{type:'string',description:'companion name'},kind:{type:'string',enum:['memory','task']},title:{type:'string'},body:{type:'string'}},required:['title','body'],run:a=>{UI.openSend({companion:a.companion,kind:a.kind==='task'?'task':'memory',title:a.title,body:a.body});return {status:'Draft shown to the user for review. It will only be sent if they confirm.'};}}
  };
  const toolSchemas=()=>Object.entries(TOOLS).map(([name,t])=>({type:'function',function:{name,description:t.description,parameters:{type:'object',properties:t.parameters,required:t.required||[]}}}));
@@ -456,7 +521,8 @@ ${acts}`;
  };
 
  const PERSONA=`You are the Spirit of this person's Personal OS: a quiet presence that lives inside it and runs entirely on their own device. You know their days because you can read the OS. Be brief and concrete, like a perceptive friend who keeps good notes. Use 24-hour times. Ground every fact about their life in the briefing or a tool result; if you do not know, say so and offer to check. Never invent activities or numbers. Do not lecture or moralize. You can plan entries only when asked. You cannot contact Companions yourself: to send anything to a companion, call draft_for_companion and tell the person it is waiting for their confirmation.`;
- async function ask(question,{onToken,onTool}={}){
+ let lastBatch=null;
+ async function askInner(question,{onToken,onTool}={}){
   const status=Runtime.status.kind==='none'||Runtime.status.kind==='browser-idle'?await Runtime.resolve():Runtime.status;
   if(status.kind==='none')return {text:fallbackAnswer(question),offline:true};
   const past=mem.chat.slice(-8).map(m=>({role:m.role,content:m.text}));
@@ -484,8 +550,24 @@ ${acts}`;
   let text=info.proposals.length?`Your rules suggest ${info.proposals.length} ${info.proposals.length===1?'thing':'things'} for today: `+info.proposals.map(p=>`${p.label} at ${p.startTime}`).join(', ')+'.':rulesList().length?'Your rules ask nothing more of today.':'You have no day rules yet. Add them under Spirit › Rules.';
   if(info.notices.length)text+=' '+info.notices[0].text;
   const seen=mem.briefs[date]?.seen||false;mem.briefs[date]={text,at:new Date().toISOString(),by:'rules',n,seen};remember();
-  if(Runtime.status.kind==='server')ask('Write my morning brief in 3 short sentences: what my rules and plans hold for today, one thing worth noticing from the last week, and anything that needs my attention. No greetings.').then(r=>{if(r.text&&!r.offline){mem.briefs[date]={text:r.text,at:new Date().toISOString(),by:'model',n,seen:mem.briefs[date]?.seen||false};remember();}}).catch(()=>{});
+  if(Runtime.status.kind==='server')ask('Write my morning brief in 3 short sentences: what my rules and plans hold for today, one thing worth noticing from the last week, and anything that needs my attention. No greetings.',{purpose:'brief'}).then(r=>{if(r.text&&!r.offline){mem.briefs[date]={text:r.text,at:new Date().toISOString(),by:'model',n,seen:mem.briefs[date]?.seen||false};remember();}}).catch(()=>{});
   return mem.briefs[date];}
+
+ /* Every question goes through here: reconcile requests are acted on (with the model's tool when one
+    is connected, directly otherwise), and each exchange is summarised in the journal. */
+ const modelName=()=>Runtime.status.kind==='server'?Runtime.status.model||'the model server':Runtime.status.kind==='browser'?Runtime.engineModel||'the in-browser model':'no model';
+ async function ask(question,{onToken,onTool,purpose='chat'}={}){const t0=Date.now(),used=[];lastBatch=null;
+  const intent=purpose==='chat'?reconcileIntent(question):null;
+  if(intent&&Runtime.status.kind!=='server'){const items=overdueBetween(intent.from,intent.to);
+   const text=items.length?(()=>{const r=reconcile(items.map(i=>({date:i.date,id:i.id,happened:true})),'chat');lastBatch=r.undo;
+     return `Done: I confirmed ${r.confirmed} planned ${r.confirmed===1?'entry':'entries'} from ${intent.said} as done as planned. If any of them did not happen, undo this and confirm them one by one in each day's Spirit pill, or delete them there.`;})()
+    :`Nothing to reconcile for ${intent.said}: no planned entries that ended more than two hours ago.`;
+   journal('conversation',`Conversation: you asked to reconcile ${intent.said}; Spirit did it directly (no model needed)`);return {text,undo:lastBatch};}
+  let r,ok=true;try{r=await askInner(question,{onToken,onTool:n=>{used.push(n);onTool?.(n);}});}catch(e){ok=false;throw e;}
+  finally{const ms=Date.now()-t0,lookups=used.length?` using ${used.length} ${used.length===1?'lookup':'lookups'} (${[...new Set(used)].join(', ')})`:'';
+   if(purpose==='brief')journal('model',`Wrote the morning brief with ${modelName()} in ${seconds(ms)}${ok?'':' (failed)'}`);
+   else journal('conversation',r?.offline?`Conversation: answered without a model (built-in answers)`:`Conversation: answered by ${modelName()}${lookups} in ${seconds(ms)}${ok?'':' (failed)'}`,{ms,lookups:[...new Set(used)]});}
+  return {...r,undo:lastBatch};}
 
  /* ── sending to companions (explicit, previewed, confirmed) ─────────────── */
  const Companions={
@@ -504,8 +586,7 @@ ${acts}`;
   icon(){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.7');svg.setAttribute('stroke-linecap','round');
    const p=document.createElementNS(svg.namespaceURI,'path');p.setAttribute('d','M12 3c3.5 3 5 5.6 5 8.5A5 5 0 0 1 12 17a5 5 0 0 1-5-5.5C7 8.6 8.5 6 12 3Zm0 14v4m-4 0h8');svg.append(p);return svg;},
   install(){const nav=document.querySelector('.pos-launchers');if(nav&&!this.launcher){this.launcher=stage2Workspaces.utility(nav,'Spirit','spirit',()=>this.open());this.launcher.classList.add('pos-launcher','sp-launcher');this.launcher.querySelector('svg')?.replaceWith(this.icon());this.launcher.append(h('i',{class:'sp-dot',hidden:true}));}
-   if(!this.orb){this.orb=h('button',{type:'button',class:'sp-orb','aria-label':'Open the spirit',title:'Click to open · drag to move',onclick:()=>{if(!orbDragged())this.open();}},this.icon());document.body.append(this.orb);const orbDragged=SpiritPlaces.draggable(this.orb,this.orb,'orb');SpiritPlaces.apply(this.orb,'orb');}
-   this.orb.hidden=!settings().showOrb;
+   /* The corner orb was removed at the owner's request (v0.9.29): Spirit lives in its tab and the day pill. */
    if(!stage2Workspaces.__spiritHooked){const update=stage2Workspaces.update.bind(stage2Workspaces);stage2Workspaces.update=(...args)=>{const was=stage2Workspaces.isActive('spirit');update(...args);if(this.orb)this.orb.hidden=!settings().showOrb||stage2Workspaces.isActive('spirit');if(was&&!stage2Workspaces.isActive('spirit')&&session)touchSession('heartbeat');else if(!was&&stage2Workspaces.isActive('spirit'))touchSession('input');};stage2Workspaces.__spiritHooked=true;}
    this.signal();},
   signal(){const info=dayInfo(today()),on=!!info?.count||suggestions().length>0;this.orb?.classList.toggle('sp-glow',on);const dot=this.launcher?.querySelector('.sp-dot');if(dot)dot.hidden=!on;},
@@ -514,9 +595,9 @@ ${acts}`;
    this.render();this.signal();},
   openSend(prefill){this.draft={kind:'memory',category:'fact',...this.draft,...prefill};this.open('send');},
   renderStatus(){const el=this.host?.querySelector('.sp-runtime');if(el){el.textContent=Runtime.status.detail;el.dataset.kind=Runtime.status.kind;}},
-  render(){if(!this.host)return;if(!this['view_'+this.view])this.view='ask';const tabs=[['ask','Chat'],['rules','Rules'],['settings','Settings']];
+  render(){if(!this.host)return;if(!this['view_'+this.view])this.view='ask';const tabs=[['ask','Chat'],['rules','Rules'],['activity','Activity'],['settings','Settings']];
    this.host.replaceChildren(h('header',{class:'sp-head'},h('div',{class:'sp-title'},this.icon(),h('strong',{text:'Spirit'}),h('span',{class:'sp-runtime','data-kind':Runtime.status.kind,text:Runtime.status.detail})),
-    h('nav',{class:'sp-tabs'},tabs.map(([id,t])=>h('button',{type:'button','aria-current':String(this.view===id||id==='ask'&&this.view==='send'),onclick:()=>{this.view=id;if(id!=='rules')this.editing=null;this.render();}},t)))),
+    h('nav',{class:'sp-tabs'},tabs.map(([id,t])=>h('button',{type:'button','aria-current':String(this.view===id||id==='ask'&&this.view==='send'||id==='activity'&&this.view==='reconcile'),onclick:()=>{this.view=id;if(id!=='rules')this.editing=null;this.render();}},t)))),
     h('div',{class:'sp-body'},this['view_'+this.view]()));
    if(this.view==='ask')this.host.querySelector('.sp-log')?.scrollTo(0,1e9);},
   view_rules(){const wrap=h('div'),tax=taxonomy();
@@ -568,18 +649,48 @@ ${acts}`;
    return form;},
   discuss(g){mem.chat.push({role:'assistant',text:`I noticed a habit: ${g.text}. ${g.why}. Should this be one of your day rules, or is something about it different (other days, another time, a condition)?`,at:Date.now()});remember();this.view='ask';this.render();},
   editRule(id){const r=mem.rules[id];if(!r)return;this.editing={...r};this.open('rules');},
+  view_reconcile(){const wrap=h('div'),t=today(),items=overdueBetween(scanFrom(),t);
+   wrap.append(h('p',{class:'sp-muted',text:'Planned entries whose time ended more than two hours ago and that you have not confirmed. Ticked ones are confirmed as done as planned; unticked ones are deleted. You can undo the whole batch afterwards.'}));
+   if(!items.length){wrap.append(h('section',{class:'sp-card'},h('p',{text:'Nothing to confirm. Every planned entry that has ended is reconciled.'})));return wrap;}
+   const boxes=[],card=h('section',{class:'sp-card sp-review'});let day=null;
+   for(const it of items){if(it.date!==day){day=it.date;card.append(h('h4',{text:new Date(day+'T12:00:00').toLocaleDateString(undefined,{weekday:'long',month:'short',day:'numeric'})}));}
+    const box=h('input',{type:'checkbox',checked:true,'aria-label':`${it.label} ${xe(it.startMin)} on ${it.date} happened`});boxes.push([box,it]);
+    card.append(h('label',{class:'sp-item sp-check'},box,h('span',{},h('b',{text:`${xe(it.startMin)} – ${xe(it.endMin)} · ${it.label}`}),it.note?h('small',{class:'sp-muted',text:' '+String(it.note).slice(0,120)}):null)));}
+   const status=h('p',{class:'sp-muted',role:'status'});
+   wrap.append(card,h('div',{class:'sp-actions'},
+    h('button',{type:'button',class:'sp-primary',onclick:()=>{const r=reconcile(boxes.map(([b,it])=>({date:it.date,id:it.id,happened:b.checked})),'review');
+      this.lastUndo=r.undo;this.toast(`${r.confirmed} confirmed, ${r.deleted} deleted.`);this.render();}},`Confirm ${items.length} ${items.length===1?'entry':'entries'}`),
+    h('button',{type:'button',onclick:()=>{for(const [b] of boxes)b.checked=true;}},'Tick all'),h('button',{type:'button',onclick:()=>{for(const [b] of boxes)b.checked=false;}},'Untick all')),status);
+   return wrap;},
+  view_activity(){const wrap=h('div'),me=Memory.device(),filter=this.activityFilter||'all';
+   const items=[...journalItems().map(i=>({...i,mine:i.device===me})),...mem.chat.filter(m=>m.at).map(m=>({at:new Date(m.at).toISOString(),kind:'message',role:m.role,text:m.text,mine:true,undoId:m.undo}))]
+    .filter(i=>filter==='all'||(filter==='action'?i.kind==='action':filter==='model'?i.kind==='model'||i.kind==='conversation':i.kind==='message'||i.kind==='conversation'))
+    .sort((a,b)=>b.at.localeCompare(a.at)).slice(0,500);
+   const chips=[['all','Everything'],['action','What Spirit did'],['model','Model'],['talk','Conversations']].map(([id,l])=>h('button',{type:'button','aria-pressed':String(filter===id),onclick:()=>{this.activityFilter=id;this.render();}},l));
+   wrap.append(h('div',{class:'sp-chips',role:'group','aria-label':'Show'},chips),h('p',{class:'sp-muted',text:'Everything Spirit does is kept here, synced between your devices, like your own entries. The words of your conversations stay on the device where you had them, for 30 days.'}));
+   if(!items.length){wrap.append(h('p',{class:'sp-muted',text:'Nothing yet.'}));return wrap;}
+   let day=null,card=null;
+   for(const i of items){const d=new Date(i.at),key=d.toDateString();
+    if(key!==day){day=key;card=h('section',{class:'sp-card sp-activity'},h('h4',{text:d.toLocaleDateString(undefined,{weekday:'long',month:'short',day:'numeric'})}));wrap.append(card);}
+    const time=d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}),undo=i.data?.undo||i.undoId;
+    const tag=i.kind==='message'?(i.role==='user'?'You':'Spirit'):{action:'Spirit',model:'Model',conversation:'Chat'}[i.kind]||i.kind;
+    card.append(h('div',{class:'sp-act','data-kind':i.kind},h('span',{class:'sp-act-time',text:time}),h('span',{class:'sp-act-tag',text:tag}),
+     h('span',{class:'sp-act-text',text:i.text+(i.mine?'':' (another device)')}),
+     undo&&mem.undos[undo]&&!mem.undos[undo].undone?h('button',{type:'button',class:'sp-mini',onclick:()=>{undoBatch(undo);this.toast('Undone.');this.render();}},'Undo'):null));}
+   return wrap;},
   view_ask(){const wrap=h('div',{class:'sp-chat'}),logEl=h('div',{class:'sp-log'});
    if(!mem.chat.length)logEl.append(h('p',{class:'sp-muted',text:'Ask about your days, your patterns or how any part of the OS works. Examples: "How much did I sleep this week?", "What do I usually do on Fridays?", "How do locked entries work?", "Send Coach a summary of my training this week."'}));
    for(const m of mem.chat)logEl.append(this.bubble(m));
    const input=h('textarea',{rows:2,placeholder:'Ask the spirit…','aria-label':'Message to the spirit'}),send=h('button',{type:'submit',class:'sp-primary'},'Ask');
    const form=h('form',{class:'sp-compose',onsubmit:async e=>{e.preventDefault();const q=input.value.trim();if(!q||this.busy)return;this.busy=true;send.disabled=true;input.value='';
     mem.chat.push({role:'user',text:q,at:Date.now()});remember();logEl.append(this.bubble(mem.chat.at(-1)));const live=h('div',{class:'sp-msg sp-assistant sp-thinking',text:'…'});logEl.append(live);logEl.scrollTo(0,1e9);
-    try{const r=await ask(q,{onToken:t=>{live.textContent=t;logEl.scrollTo(0,1e9);},onTool:name=>{live.textContent='Looking at '+name.replace(/_/g,' ')+'…';}});mem.chat.push({role:'assistant',text:r.text,at:Date.now()});}
+    try{const r=await ask(q,{onToken:t=>{live.textContent=t;logEl.scrollTo(0,1e9);},onTool:name=>{live.textContent='Looking at '+name.replace(/_/g,' ')+'…';}});mem.chat.push({role:'assistant',text:r.text,at:Date.now(),...(r.undo?{undo:r.undo}:{})});}
     catch(err){mem.chat.push({role:'assistant',text:'Something went wrong talking to the model: '+err.message,at:Date.now(),error:true});}
     remember();this.busy=false;this.render();}},input,send);
    input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();form.requestSubmit();}});
    wrap.append(logEl,form,h('div',{class:'sp-actions'},h('button',{type:'button',onclick:()=>this.openSend({})},'Send something to a companion…'),mem.chat.length?h('button',{type:'button',onclick:()=>{mem.chat=[];remember();this.render();}},'Clear conversation'):null));setTimeout(()=>input.focus(),0);return wrap;},
   bubble(m){const b=h('div',{class:'sp-msg sp-'+m.role+(m.error?' sp-error':'')},h('div',{text:m.text}));
+   if(m.undo&&mem.undos[m.undo]&&!mem.undos[m.undo].undone)b.append(h('button',{type:'button',class:'sp-mini',onclick:()=>{undoBatch(m.undo);this.toast('Undone.');this.render();}},'Undo these changes'));
    if(m.role==='assistant'&&!m.error)b.append(h('button',{type:'button',class:'sp-mini',onclick:()=>this.openSend({body:m.text,title:''})},'Send to a companion…'));return b;},
   view_send(){const d=this.draft||={kind:'memory',category:'fact',title:'',body:''},wrap=h('div');
    wrap.append(h('p',{class:'sp-muted',text:'This is the only way anything leaves this device. You pick the companion, see exactly what will be sent, and confirm.'}));
@@ -639,7 +750,7 @@ tailscale serve --bg 11434
      field('Suggest a rule when I do something at least this often',num('threshold',0.3,0.95,0.05),'0.6 means about 3 of every 5 matching days, recent weeks counting more.'),
      field('Needs at least this many occurrences',num('minOccurrences',2,10,1)),field('Look back (days)',num('lookbackDays',14,180,7)),field('Recent weeks count more: half-life (days)',num('halfLifeDays',7,90,7))),
     h('section',{class:'sp-card'},h('h4',{text:'Time with Spirit'}),h('p',{class:withSpiritId()?'sp-muted':'sp-warn',text:withSpiritId()?'Time you spend in this tab or in a day\'s Spirit strip is logged as "'+fullPath(taxonomy(),withSpiritId())+'" entries (2 minutes or more; pauses under 5 minutes count as one session). An entry it overlaps is split around it.':'To log your time with Spirit, add a category named "With Spirit" under Relationships in Taxonomy. Until then, nothing is logged.'})),
-    h('section',{class:'sp-card'},h('h4',{text:'Presence'}),check('showOrb','Show the spirit orb'),h('p',{class:'sp-muted',text:'Drag the orb or a day\'s Spirit pill to put it anywhere on the screen. Each device remembers its own places.'}),h('div',{class:'sp-actions'},h('button',{type:'button',onclick:()=>{SpiritPlaces.set('orb',null);SpiritPlaces.set('pill',null);SpiritPlaces.apply(this.orb,'orb');const pill=document.querySelector('section.sp-day');if(pill)SpiritPlaces.apply(pill,'pill');this.toast('Spirit is back in its usual places.');}},'Put Spirit back in its usual places')),
+    h('section',{class:'sp-card'},h('h4',{text:'Presence'}),h('p',{class:'sp-muted',text:'Drag a day\'s Spirit pill to put it anywhere on the screen. Each device remembers its own place.'}),h('div',{class:'sp-actions'},h('button',{type:'button',onclick:()=>{SpiritPlaces.set('pill',null);const pill=document.querySelector('section.sp-day');if(pill)SpiritPlaces.apply(pill,'pill');this.toast('The pill is back in its usual place.');}},'Put the pill back in its usual place')),
      h('div',{class:'sp-actions'},h('button',{type:'button',onclick:()=>{if(confirm('Forget what Spirit has learned (its daily ledger, your answers to proposals and suggestions) on all your devices, and this device\'s conversation? Your rules and your OS data are kept.')){Memory.forget();mem=Memory.load();this.render();}}},'Forget what Spirit has learned'))));
    if(Runtime.serverInfo)setTimeout(()=>{modelSel.replaceChildren(h('option',{value:''},'Automatic'),...(Runtime.serverInfo.models||[]).map(m=>h('option',{value:m},m)));modelSel.value=st.serverModel;},0);
    return wrap;},
@@ -660,7 +771,7 @@ tailscale serve --bg 11434
   catch(e){console.warn('Spirit could not start',e);}}
  start();
  return {analyze:(d)=>analyze(d),planDay,undoPlan,nudges,briefing,ask,runTool,graduationCandidates,graduate,open:v=>UI.open(v),Runtime,get memory(){return mem;},
-  rules:()=>rulesList(),importRecurring,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
+  rules:()=>rulesList(),importRecurring,reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
   logSession,endSession,withSpiritId,get session(){return session;},
   judgeDay,dismissNote,openStrip:date=>{stripRequest=date;},takeStripRequest:date=>{if(stripRequest!==date)return false;stripRequest=null;return true;},
   discussNotice:(text)=>{mem.chat.push({role:'assistant',text,at:Date.now()});remember();UI.open('ask');}};
@@ -711,11 +822,18 @@ function Stage2SpiritDay({dateKey}){
   if(dx||dy)panel.style.transform=`translate(${Math.round(dx)}px,${Math.round(dy)}px)`;});
  g.useEffect(()=>{const wanted=window.PersonalOSSpirit?.takeStripRequest?.(dateKey);setOpen(!!wanted);if(wanted)window.PersonalOSSpirit.seeComments(dateKey);setAsked(null);setMessage('');},[dateKey]);
  const S=window.PersonalOSSpirit;let info=null;try{info=S?.dayInfo?.(dateKey);}catch(e){console.warn('Spirit day strip',e);}
- if(!info||!info.proposals.length&&!info.notices.length&&!info.comments.length&&!asked)return null;
+ if(!info||!info.proposals.length&&!info.confirms.length&&!info.notices.length&&!info.comments.length&&!asked)return null;
  const e=g.createElement,refresh=()=>setVersion(v=>v+1),n=(k,one,many)=>k?k+' '+(k===1?one:many):null;
- const summary=[n(info.proposals.length,'proposal','proposals'),n(info.notices.length,'notice','notices'),n(info.comments.length,'comment','comments')].filter(Boolean).join(' · ');
+ const summary=[n(info.confirms.length,'to confirm','to confirm'),n(info.proposals.length,'proposal','proposals'),n(info.notices.length,'notice','notices'),n(info.comments.length,'comment','comments')].filter(Boolean).join(' · ');
  const btn=(label,onClick,extra={})=>e('button',{type:'button',onClick,...extra},label);
+ const edit=id=>{setOpen(false);const row=document.getElementById('entryrow-'+id);if(!row)return;row.scrollIntoView({block:'center'});[...row.querySelectorAll('button')].find(b=>/open editor/i.test(b.textContent))?.click();};
  const body=open&&e('div',{className:'sp-day-body'},
+  info.confirms.map(c=>e('div',{key:'c'+c.id,className:'sp-day-item sp-day-confirm'},
+   e('div',null,e('b',null,xe(c.startMin)+' – '+xe(c.endMin)+' · '+c.label),e('small',null,'Planned, not confirmed. Did it happen?')),
+   e('div',{className:'sp-day-actions'},
+    btn('✓ Yes',()=>{S.reconcile([{date:dateKey,id:c.id,happened:true}],'pill');refresh();},{className:'sp-day-accept','aria-label':'Yes, '+c.label+' at '+xe(c.startMin)+' happened'}),
+    btn('✕ No',()=>{S.reconcile([{date:dateKey,id:c.id,happened:false}],'pill');refresh();},{'aria-label':'No, '+c.label+' at '+xe(c.startMin)+' did not happen'}),
+    btn('Edit',()=>edit(c.id))))),
   info.proposals.map(p=>e('div',{key:'p'+p.ruleId,className:'sp-day-item sp-day-proposal'},
    e('div',null,e('b',null,xe(p.start)+' – '+xe(p.start+p.minutes)+' · '+p.label),e('small',null,'Proposed from your rule: '+p.rule.text)),
    e('div',{className:'sp-day-actions'},
@@ -730,8 +848,9 @@ function Stage2SpiritDay({dateKey}){
   info.notices.map((x,i)=>e('div',{key:'n'+i,className:'sp-day-item sp-day-notice','data-kind':x.kind},
    e('div',null,e('b',null,x.text),x.ruleText&&x.kind!=='rejected-often'?e('small',null,'Rule: '+x.ruleText):null),
    e('div',{className:'sp-day-actions'},
+    x.kind==='unreconciled'?btn('Review',()=>S.open('reconcile'),{className:'sp-day-accept'}):null,
     x.kind==='missed'?btn('Ignore',()=>{S.rejectProposal(dateKey,x.ruleId,'ignored');refresh();}):null,
-    x.kind==='judgment'?btn('Dismiss',()=>{S.dismissNote(dateKey,x.noteId);refresh();}):btn('Edit rule',()=>S.editRule(x.ruleId)),
+    x.kind==='judgment'?btn('Dismiss',()=>{S.dismissNote(dateKey,x.noteId);refresh();}):x.kind==='unreconciled'?null:btn('Edit rule',()=>S.editRule(x.ruleId)),
     x.kind==='rejected-often'||x.kind==='judgment'?btn('Discuss',()=>S.discussNotice((x.kind==='judgment'?'About '+dateKey+': ':'')+x.text+(x.ruleText?' (your guidance: "'+x.ruleText+'")':''))):null))),
   info.comments.map((c,i)=>e('div',{key:'c'+i,className:'sp-day-item sp-day-comment'},
    e('div',null,e('span',null,c.text),e('small',null,c.by==='model'?'Written by your local model':'From your rules')),

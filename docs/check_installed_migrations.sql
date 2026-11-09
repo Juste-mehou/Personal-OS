@@ -2,7 +2,7 @@
 -- Read-only. Paste the whole file into Supabase > SQL Editor and click Run.
 -- Each row says whether a change introduced by that migration is present.
 -- Migrations 001 to 011 and 013 have no reliable single marker and are not listed.
--- A row is false until that migration is applied (025 came with v0.9.22, 026 with v0.9.25).
+-- A row is false until that migration is applied (025 came with v0.9.22, 026 with v0.9.25, 027 with v0.9.29).
 with fn as (
   select p.proname,
          case when p.prokind = 'f' then pg_get_functiondef(p.oid) else '' end as def
@@ -30,6 +30,7 @@ from (values
   ('023 files',                    exists(select 1 from fn where proname = 'pos_companion_files_v1')),
   ('024 file context',             exists(select 1 from fn where proname = 'validate_file_context')),
   ('025 spirit state',             exists(select 1 from fn where def like '%spiritState%')),
-  ('026 spirit rules',             exists(select 1 from fn where def like '%decisions%rule:%'))
+  ('026 spirit rules',             exists(select 1 from fn where def like '%decisions%rule:%')),
+  ('027 spirit journal',           exists(select 1 from fn where def like '%spiritJournal%'))
 ) as m(migration, installed)
 order by m.migration;
