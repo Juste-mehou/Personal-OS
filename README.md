@@ -39,14 +39,14 @@ Every pull request runs these checks on GitHub (**Checks** tab) and attaches the
 
 ## Releases
 
-The version comes from the `VERSION` file. `npm run check` rebuilds the current version and compares it with `tests/fixtures/v<VERSION>.sha256`. Recorded: v0.9.19 (`144faae0a943f1f12434`, reconstructed from the released file), v0.9.20 (whole-document reading, `591cd07d45a63a377ddd`).
+The version comes from the `VERSION` file. `npm run check` rebuilds the current version and compares it with `tests/fixtures/v<VERSION>.sha256`. Recorded: v0.9.19 (`144faae0a943f1f12434`, reconstructed from the released file), v0.9.20 (whole-document reading, `591cd07d45a63a377ddd`), v0.9.21 (no personal content in the app).
 
 ## Layout
 
 | Path | What it is |
 |---|---|
 | `src/` | Readable modules and stylesheets, concatenated in the order listed in `scripts/assemble.mjs`. `document-reader.js` reads whole files in lossless parts |
-| `legacy/` | The compiled Stage 1 bundle with every earlier integration patch already applied (`app-shell.html`, `stage1-patched-before.js`, `stage1-patched-after.js`). Frozen: change behavior in `src/`; replace legacy screens one at a time (architecture, section 13.2) |
+| `legacy/` | The compiled Stage 1 bundle with every earlier integration patch already applied (`app-shell.html`, `stage1-patched-before.js`, `stage1-patched-after.js`). Frozen: change behavior in `src/`; replace legacy screens one at a time (architecture, section 13.2). Since v0.9.21 its workspace defaults are empty: **never put the owner's own content in code**; it lives in synced data |
 | `legacy/history/` | Superseded build and patch scripts, for reference only |
 | `config/` | Default companion roles |
 | `static/` | Files served next to the app: web manifest, icons, notification service worker |
@@ -70,7 +70,7 @@ The migrations were applied to the live project by hand in the SQL Editor, so Su
 
 ## Hosting
 
-Cloudflare Pages project `personal-os-8a1.pages.dev`, custom domain `os.jmsquared.work` (CNAME at Porkbun), build output directory `public` (a placeholder). At step 0.7, after personal defaults are removed from `legacy/` (step 0.4), the project switches to build command `npm ci && npm run build` and output directory `dist/site`.
+Cloudflare Pages project `personal-os-8a1.pages.dev`, custom domain `os.jmsquared.work` (CNAME at Porkbun), build output directory `public` (a placeholder). Personal defaults were removed in v0.9.21 (step 0.4); at step 0.7 the project switches to build command `npm ci && npm run build` and output directory `dist/site`.
 
 ## How v0.9.19 entered this repository
 
