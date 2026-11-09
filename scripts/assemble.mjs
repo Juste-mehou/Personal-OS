@@ -1,0 +1,70 @@
+// Assembles Personal OS from source. Shared by `npm run build` and the dev server.
+// Order and format match the earlier Python build exactly, so releases are byte-identical.
+import { readFileSync, existsSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+export const MODULES = ['storage.js', 'graph.js', 'sync-store.js', 'sync.js', 'sync-ui.js', 'audio.js', 'reorder.js',
+  'review-model.js', 'review-ui.js', 'review-import.js', 'activity-notes.js', 'relationship-notes.js',
+  'duplicate-entry.js', 'notifications.js', 'session.js', 'goals-workspace.js', 'update-backups.js',
+  'expenses.js', 'schedule.js', 'workspaces.js', 'companion-life.js', 'companion-goals.js', 'document-reader.js',
+  'companion-plan.js', 'companion.js', 'integration.js', 'spirit.js'];
+export const STYLES = ['review.css', 'companion.css', 'spirit.css', 'stage2-base.css', 'workspaces.css'];
+// Files the dev server watches; a change to any of them rebuilds the page.
+export const WATCH = ['src', 'legacy', 'config', 'VERSION'];
+
+// Read text the way Python's read_text did: UTF-8 with universal newlines.
+const read = (root, p) => readFileSync(path.join(root, p), 'utf8').replace(/\r\n?/g, '\n');
+
+// json.dumps(value, ensure_ascii=False) with Python's default separators.
+function pyJson(v) {
+  if (Array.isArray(v)) return '[' + v.map(pyJson).join(', ') + ']';
+  if (v && typeof v === 'object') return '{' + Object.entries(v).map(([k, x]) => JSON.stringify(k) + ': ' + pyJson(x)).join(', ') + '}';
+  return JSON.stringify(v);
+}
+
+const TEST_HOOK = 'globalThis.stage2Test={get repository(){return stage2Repository},get session(){return stage2Session},get updateBackups(){return stage2UpdateBackups},CompanionLife,CompanionPlan,DocumentReader,ExpenseItems,PersonalOSSchedule,unzip:It,decodeText:kt,hooks:stage2Hooks,Store:Stage2BStore,Codec:GraphCodec,Coordinator:SyncCoordinator,Transport:SupabaseTransport,Review:PeriodReview,ActivityNotes,RelationshipEntryNotes,reviewSafeHTML,CompanionClient,get sync(){return stage2Sync},app:()=>ne(),parse:Yt,export:Jt,plan:qt,canonical:Gt,validate:Xt,migration:()=>new Stage2Migration(stage2Repository)};';
+
+export function assemble({ root = ROOT, test = false } = {}) {
+  const version = read(root, 'VERSION').trim();
+  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('VERSION must look like 0.9.20');
+  const defaults = pyJson(JSON.parse(read(root, 'config/companion-templates.json')));
+  let module = read(root, 'legacy/stage1-patched-before.js')
+    + 'const companionDefaults=' + defaults + ';\n'
+    + MODULES.map(name => read(root, 'src/' + name)).join('\n')
+    + '\n' + read(root, 'legacy/stage1-patched-after.js');
+  if (test) {
+    const i = module.indexOf('var Br=(0,_.createRoot)');
+    if (i < 0) throw new Error('Test hook anchor not found.');
+    module = module.slice(0, i) + TEST_HOOK + module.slice(i);
+  }
+  const shell = read(root, 'legacy/app-shell.html');
+  const once = (text, token, value) => {
+    const at = text.indexOf(token);
+    if (at < 0 || text.indexOf(token, at + 1) >= 0) throw new Error(token + ' must appear exactly once.');
+    return text.slice(0, at) + value + text.slice(at + token.length);
+  };
+  let html = once(once(shell, '@@PERSONAL_OS_MODULE@@', module), '@@PERSONAL_OS_APP_CSS@@', STYLES.map(name => read(root, 'src/' + name)).join(''));
+  html = html.split('__PERSONAL_OS_VERSION__').join(version);
+  const declared = /name="personal-os-build" content="([0-9.]+)-stage2b"/.exec(html)?.[1];
+  if (declared !== version || !html.includes("const stage2AppVersion='" + version + "';")) throw new Error('Release version and backup version disagree.');
+  if (html.split('__PERSONAL_OS_BUILD__').length !== 2) throw new Error('__PERSONAL_OS_BUILD__ must appear exactly once.');
+  const build = createHash('sha256').update(html, 'utf8').digest('hex').slice(0, 20);
+  html = html.replace('__PERSONAL_OS_BUILD__', build);
+  return { html, version, build };
+}
+
+// The Supabase editor files are generated from the portable function cores.
+export function writeFunctionDashboards(root = ROOT) {
+  const worker = path.join(root, 'supabase/functions/companion-worker/worker.mjs');
+  if (existsSync(worker)) writeFileSync(path.join(path.dirname(worker), 'dashboard.ts'),
+    '// @ts-nocheck\n// Paste this complete file into the Supabase companion-worker editor.\n'
+    + readFileSync(worker, 'utf8').replace(/\r\n?/g, '\n') + '\nDeno.serve(createHandler(Deno.env.toObject()));\n');
+  const notify = path.join(root, 'supabase/functions/companion-notify/notify.mjs');
+  if (existsSync(notify)) writeFileSync(path.join(path.dirname(notify), 'dashboard.ts'),
+    '// @ts-nocheck\nimport * as packageModule from "npm:web-push@3.6.7";\n' + readFileSync(notify, 'utf8').replace(/\r\n?/g, '\n')
+    + '\nconst webpush=packageModule.default||packageModule;\nDeno.serve(createNotifyHandler(Deno.env.toObject(),fetch,webpush));\n');
+}

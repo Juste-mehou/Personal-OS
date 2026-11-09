@@ -4,7 +4,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const doc=fs.readFileSync(path.resolve(__dirname,'fixtures/architecture-5.0.md'));
 const text=doc.toString('utf8');
 (async()=>{
- const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||'/tmp/chromium',args:['--no-sandbox']});
+ const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined,args:['--no-sandbox']});
  try{
  for(const width of [1280,390]){
   const page=await browser.newPage({viewport:{width,height:850}});
@@ -40,6 +40,9 @@ const text=doc.toString('utf8');
   await sources.getByText('File attached.',{exact:true}).waitFor();
   await sources.getByRole('button',{name:'Read with AI'}).click();
   const reader=page.getByRole('dialog',{name:'Read attachment with AI'});
+  // The dialog opens only after the download and checksum check; wait for it before reading lists.
+  await reader.getByLabel('Part',{exact:true}).waitFor();
+  await reader.getByLabel('Document text').filter({hasText:'Personal OS Companion Architecture'}).waitFor();
 
   // 1. The whole file is present: 12 lossless parts, and "Whole document" shows every character.
   const options=await reader.getByLabel('Part',{exact:true}).locator('option').allTextContents();

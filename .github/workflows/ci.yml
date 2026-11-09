@@ -1,0 +1,37 @@
+# Runs on every pull request and every push to main:
+# rebuilds the app and checks it against the recorded release, applies all migrations
+# to an empty database, runs the browser tests, and attaches the built app for download.
+name: Checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build reproduces the recorded release
+        run: npm run check
+      - name: All migrations apply to an empty database
+        run: npm run test:migrations
+      - run: npx playwright install --with-deps chromium
+      - name: Browser tests
+        run: npm run test:browser
+      - name: Build the app for download
+        run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: personal-os-app
+          path: |
+            dist/Personal_OS_Stage2B.html
+            dist/site/
+          retention-days: 30
