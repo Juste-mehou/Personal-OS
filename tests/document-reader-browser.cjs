@@ -40,6 +40,9 @@ const text=doc.toString('utf8');
   await sources.getByText('File attached.',{exact:true}).waitFor();
   await sources.getByRole('button',{name:'Read with AI'}).click();
   const reader=page.getByRole('dialog',{name:'Read attachment with AI'});
+  // The dialog opens only after the download and checksum check; wait for it before reading lists.
+  await reader.getByLabel('Part',{exact:true}).waitFor();
+  await reader.getByLabel('Document text').filter({hasText:'Personal OS Companion Architecture'}).waitFor();
 
   // 1. The whole file is present: 12 lossless parts, and "Whole document" shows every character.
   const options=await reader.getByLabel('Part',{exact:true}).locator('option').allTextContents();
