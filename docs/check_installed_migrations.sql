@@ -2,12 +2,13 @@
 -- Read-only. Paste the whole file into Supabase > SQL Editor and click Run.
 -- Each row says whether a change introduced by that migration is present.
 -- Migrations 001 to 011 and 013 have no reliable single marker and are not listed.
+-- 025 is the first migration added after v0.9.21; it is false until you apply it.
 with fn as (
   select p.proname,
          case when p.prokind = 'f' then pg_get_functiondef(p.oid) else '' end as def
   from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace
-  where n.nspname in ('public', 'pos_companion')
+  where n.nspname in ('public', 'pos_companion', 'pos_private')
 ),
 col as (
   select table_name, column_name
@@ -27,6 +28,7 @@ from (values
   ('021 work products',            exists(select 1 from fn where def like '%''products''%')),
   ('022 version proposals',        exists(select 1 from fn where def like '%plan_product_proposals%')),
   ('023 files',                    exists(select 1 from fn where proname = 'pos_companion_files_v1')),
-  ('024 file context',             exists(select 1 from fn where proname = 'validate_file_context'))
+  ('024 file context',             exists(select 1 from fn where proname = 'validate_file_context')),
+  ('025 spirit state',             exists(select 1 from fn where def like '%spiritState%'))
 ) as m(migration, installed)
 order by m.migration;

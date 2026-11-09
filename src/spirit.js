@@ -28,15 +28,53 @@ const PersonalOSSpirit=(()=>{
   return hex.slice(0,8)+'-'+hex.slice(8,12)+'-8'+hex.slice(13,16)+'-'+(8|(parseInt(hex[16],16)&3)).toString(16)+hex.slice(17,20)+'-'+hex.slice(20,32);}
  function h(tag,attrs={},...kids){const n=document.createElement(tag);for(const [k,v] of Object.entries(attrs||{})){if(v==null||v===false)continue;if(k==='class')n.className=v;else if(k==='text')n.textContent=v;else if(k.startsWith('on'))n.addEventListener(k.slice(2),v);else n.setAttribute(k,v===true?'':v);}for(const kid of kids.flat())if(kid!=null&&kid!==false)n.append(kid);return n;}
 
- /* ── device-local memory (per workspace) ─────────────────────────────────── */
+ /* ── memory: learned state syncs with the workspace, device settings and chat stay here ──
+    The workspace key `spirit-v1` (account scope) holds what Spirit learns, so every device
+    sees the same dismissals, mutes and daily ledger. Each device writes only its own records
+    (`dismissed:<device>`, `unmuted:<device>`, `ledger:<date>:<device>`), so two devices never
+    edit the same record and no sync conflict can arise; reading combines all of them.
+    Thresholds live in one shared `settings` record. Model choices, auto-planning, the orb,
+    conversations and briefs stay in this device's localStorage, which also keeps a mirror of
+    the learned state so that an older app version on another device cannot erase it. */
+ const SYNC_KEY='spirit-v1',SHARED=['threshold','lookbackDays','halfLifeDays','minOccurrences','nudges'];
+ const canon=v=>JSON.stringify(v,(k,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.entries(x).sort(([a],[b])=>a<b?-1:a>b?1:0)):x);
  const Memory={
   key(){return STORE_PREFIX+repo().info().id;},
+  device(){return String(repo().deviceId||'device').replace(/[^A-Za-z0-9-]/g,'').slice(0,64)||'device';},
+  synced(){const v=repo().read(SYNC_KEY);return v&&typeof v==='object'&&!Array.isArray(v)?v:{};},
+  mergeLedger(state,date,v){if(!v||!Array.isArray(v.planned))return;const cur=state.ledger[date]??={at:v.at||null,planned:[]};
+   for(const p of v.planned){if(!p||!p.id)continue;const have=cur.planned.find(x=>x.id===p.id);if(!have)cur.planned.push({...p});else if(!have.outcome&&p.outcome)have.outcome=p.outcome;}
+   if(v.at&&(!cur.at||v.at>cur.at))cur.at=v.at;},
+  merge(state,synced){
+   for(const [k,v] of Object.entries(synced||{})){
+    if(k.startsWith('dismissed:')){for(const [key,dates] of Object.entries(v||{}))if(Array.isArray(dates))state.dismissed[key]=[...new Set([...(state.dismissed[key]||[]),...dates.filter(d=>typeof d==='string')])].sort();}
+    else if(k.startsWith('unmuted:')){for(const [key,on] of Object.entries(v||{}))if(on===true)state.unmuted[key]=true;}
+    else if(k.startsWith('ledger:')){const date=k.split(':')[1];if(/^\d{4}-\d{2}-\d{2}$/.test(date))this.mergeLedger(state,date,v);}
+    else if(k==='settings'&&v&&typeof v==='object'){for(const f of SHARED)if(v[f]!==undefined)state.settings[f]=v[f];}
+   }
+   return state;},
   load(){let s={};try{s=JSON.parse(localStorage.getItem(this.key())||'{}');}catch{}
-   s.settings={...DEFAULTS,...(s.settings||{})};s.ledger??={};s.dismissed??={};s.unmuted??={};s.chat??=[];s.briefs??={};s.sent??=[];return s;},
-  save(state){try{const ledgerCut=addDays(today(),-45);for(const d of Object.keys(state.ledger))if(d<ledgerCut)delete state.ledger[d];
-   for(const [k,dates] of Object.entries(state.dismissed)){state.dismissed[k]=dates.filter(d=>d>=ledgerCut);if(!state.dismissed[k].length)delete state.dismissed[k];}
+   s.settings={...DEFAULTS,...(s.settings||{})};s.ledger??={};s.dismissed??={};s.unmuted??={};s.chat??=[];s.briefs??={};s.sent??=[];
+   this.lastSynced=canon(this.synced());return this.merge(s,this.synced());},
+  prune(state){const cut=addDays(today(),-45);for(const d of Object.keys(state.ledger))if(d<cut)delete state.ledger[d];
+   for(const [k,dates] of Object.entries(state.dismissed)){state.dismissed[k]=dates.filter(d=>d>=cut);if(!state.dismissed[k].length)delete state.dismissed[k];}
    for(const d of Object.keys(state.briefs))if(d<addDays(today(),-7))delete state.briefs[d];
-   state.chat=state.chat.slice(-40);state.sent=state.sent.slice(-30);localStorage.setItem(this.key(),JSON.stringify(state));}catch(e){console.warn('Spirit could not save its memory',e);}}
+   state.chat=state.chat.slice(-40);state.sent=state.sent.slice(-30);return cut;},
+  save(state){try{const cut=this.prune(state);const {_sharedChanged,...local}=state;localStorage.setItem(this.key(),JSON.stringify(local));this.commit(state,cut);}catch(e){console.warn('Spirit could not save its memory',e);}},
+  commit(state,cut){
+   const dev=this.device(),cur=this.synced(),next={};
+   for(const [k,v] of Object.entries(cur)){const date=k.startsWith('ledger:')?k.split(':')[1]:null;
+    if(k.endsWith(':'+dev)||date&&date<cut)continue;next[k]=v;}
+   if(Object.keys(state.dismissed).length)next['dismissed:'+dev]=state.dismissed;
+   if(Object.keys(state.unmuted).length)next['unmuted:'+dev]=state.unmuted;
+   for(const [date,l] of Object.entries(state.ledger))if(l&&l.planned?.length)next['ledger:'+date+':'+dev]=l;
+   if(state._sharedChanged||(!cur.settings&&SHARED.some(f=>state.settings[f]!==DEFAULTS[f])))next.settings=Object.fromEntries(SHARED.map(f=>[f,state.settings[f]]));
+   delete state._sharedChanged;
+   const c=canon(next);if(c===canon(cur))return;
+   this.lastSynced=c;repo().commit({[SYNC_KEY]:next});},
+  /* Called when the workspace changes, including changes pulled from other devices. */
+  refresh(state){const synced=this.synced(),c=canon(synced);if(c===this.lastSynced)return false;this.lastSynced=c;this.merge(state,synced);return true;},
+  forget(){localStorage.removeItem(this.key());if(Object.keys(this.synced()).length){this.lastSynced=canon({});repo().commit({[SYNC_KEY]:{}});}}
  };
  let mem=null;const settings=()=>mem.settings;const remember=()=>Memory.save(mem);
 
@@ -113,6 +151,9 @@ const PersonalOSSpirit=(()=>{
  /* Learn from what happened to earlier plans: deleted = "not that day", reconciled = accepted. */
  function reconcileLedger(){let changed=false;for(const [date,l] of Object.entries(mem.ledger)){const rows=log(date);
   for(const p of l.planned){if(p.outcome)continue;const row=rows.find(e=>e.id===p.id);
+   /* Only the device that planned an entry saw it in the schedule; elsewhere its absence may just
+      mean the schedule has not synced yet, so it is not evidence of a dismissal. */
+   if(!row&&p.device&&p.device!==Memory.device())continue;
    if(!row){(mem.dismissed[p.key]??=[]).push(date);p.outcome='dismissed';changed=true;}
    else if(!row.pending){p.outcome=row.activityId===p.activityId?'accepted':'edited';changed=true;}}}
   if(changed)remember();}
@@ -122,12 +163,12 @@ const PersonalOSSpirit=(()=>{
   reconcileLedger();
   const existing=log(date).filter(e=>e.spiritKey);
   if(!force&&mem.ledger[date]){return {date,added:[],skipped:'Already planned this day.'};}
-  if(!force&&existing.length){mem.ledger[date]={at:new Date().toISOString(),planned:existing.map(e=>({id:e.id,key:e.spiritKey,activityId:e.activityId,start:toMin(e.startTime),why:'Planned on another device'}))};remember();return {date,added:[],skipped:'Another device already planned this day.'};}
+  if(!force&&existing.length){mem.ledger[date]={at:new Date().toISOString(),planned:existing.map(e=>({device:Memory.device(),id:e.id,key:e.spiritKey,activityId:e.activityId,start:toMin(e.startTime),why:'Planned on another device'}))};remember();return {date,added:[],skipped:'Another device already planned this day.'};}
   const floor=date===today()?nowMin()+5:-Infinity,added=[],skipped=[];
   const candidates=analyze(date).filter(p=>p.eligible&&p.start>=floor&&!(mem.dismissed[p.key]||[]).includes(date)).sort((a,b)=>b.p-a.p);
   for(const c of candidates){const r=insertPlanned(date,{activityId:c.activityId,start:c.start,dur:c.dur,key:c.key});if(r.ok)added.push({id:r.id,key:c.key,activityId:c.activityId,start:c.start,dur:c.dur,p:c.p,why:c.why,label:c.label});else skipped.push({...c,reason:r.reason});}
   if(!added.length&&!force&&!mem.ledger[date])return {date,added,skipped};
-  const l=mem.ledger[date]??={at:null,planned:[]};l.at=new Date().toISOString();l.planned.push(...added.map(a=>({id:a.id,key:a.key,activityId:a.activityId,start:a.start,why:a.why,p:a.p})));remember();
+  const l=mem.ledger[date]??={at:null,planned:[]};l.at=new Date().toISOString();l.planned.push(...added.map(a=>({device:Memory.device(),id:a.id,key:a.key,activityId:a.activityId,start:a.start,why:a.why,p:a.p})));remember();
   return {date,added,skipped};
  }
  function undoPlan(date=today()){const l=mem.ledger[date];if(!l)return 0;let n=0;for(const p of l.planned)if(!p.outcome&&removeSpiritEntry(date,p.id,{asDismissal:false})){p.outcome='undone';n++;}remember();return n;}
@@ -189,7 +230,7 @@ const PersonalOSSpirit=(()=>{
   'review':'Review produces period reviews (start → end) from your logged time: totals per activity and category, logged days, and notes for the period.',
   'companions':'Companions are AI assistants that run on your sync server, not on this device. Each has matters, tasks, questions and memories, a work routine run by a server worker, and optional notifications. They need Cloud sync sign-in. The spirit never talks to them on its own: you choose what to send, to which companion, and confirm it.',
   'sync and data':'Everything is saved locally first (IndexedDB) and works offline. Cloud sync pushes changes to your backend when signed in. Data & migration exports or imports a portable backup. Some preferences are per device.',
-  'spirit':'The spirit lives on this device. It learns what you usually do at each time by counting your logged days (recent weeks count more; empty days are ignored), preloads those as planned entries only into free gaps, learns from entries you delete (three dismissals in four weeks mutes a pattern), suggests turning stable habits into ↻ recurring rules, and answers questions using a local model: Ollama or LM Studio on your computer, or a small model running in this browser. Its settings and memory are stored per device.'
+  'spirit':'The spirit lives on this device. It learns what you usually do at each time by counting your logged days (recent weeks count more; empty days are ignored), preloads those as planned entries only into free gaps, learns from entries you delete (three dismissals in four weeks mutes a pattern), suggests turning stable habits into ↻ recurring rules, and answers questions using a local model: Ollama or LM Studio on your computer, or a small model running in this browser. What it learns (dismissals, mutes and its daily ledger) and its thresholds sync across your devices and are included in backups; model choices, auto-planning and conversations stay on each device.'
  };
  function manualFor(question){const q=String(question||'').toLowerCase(),words=q.split(/\W+/).filter(w=>w.length>3);let best=null,score=0;
   for(const [topic,text] of Object.entries(MANUAL)){const t=(topic+' '+text).toLowerCase();const s=words.reduce((n,w)=>n+(t.includes(w)?1:0),0)+(q.includes(topic)?3:0);if(s>score){score=s;best=topic;}}return score>=2?best:null;}
@@ -209,7 +250,7 @@ const PersonalOSSpirit=(()=>{
   os_manual:{description:'How a part of Personal OS works. Topics: '+Object.keys(MANUAL).join(', '),parameters:{topic:{type:'string'}},required:['topic'],run:a=>{const t=MANUAL[String(a.topic||'').toLowerCase()]?a.topic.toLowerCase():manualFor(a.topic);return t?{topic:t,text:MANUAL[t]}:{topics:Object.keys(MANUAL)};}},
   plan_entry:{description:'Add a planned entry to a day (only into free time; it never moves existing entries). Use only when the user asks you to plan something.',parameters:{date:{type:'string'},activity:{type:'string'},start:{type:'string',description:'HH:MM'},minutes:{type:'integer'}},required:['activity','start','minutes'],run:a=>{const tax=taxonomy(),id=resolveActivity(tax,a.activity);if(!id)return {error:'No activity matches '+a.activity+'. Use find_activity.'};
    const date=dateArg(a.date),start=PersonalOSSchedule.minute(String(a.start),dayStartMin()),dur=Math.max(5,Math.round(Number(a.minutes)||30));const r=insertPlanned(date,{activityId:id,start,dur,key:'chat|'+id+'|'+toTime(start)});
-   if(r.ok){const l=mem.ledger[date]??={at:new Date().toISOString(),planned:[]};l.planned.push({id:r.id,key:'chat|'+id+'|'+toTime(start),activityId:id,start,why:'Asked in chat'});remember();}return r.ok?{planned:fullPath(tax,id)+' '+toTime(start)+' for '+dur+'m on '+date}:{error:'Not planned: '+r.reason};}},
+   if(r.ok){const l=mem.ledger[date]??={at:new Date().toISOString(),planned:[]};l.planned.push({device:Memory.device(),id:r.id,key:'chat|'+id+'|'+toTime(start),activityId:id,start,why:'Asked in chat'});remember();}return r.ok?{planned:fullPath(tax,id)+' '+toTime(start)+' for '+dur+'m on '+date}:{error:'Not planned: '+r.reason};}},
   draft_for_companion:{description:'Prepare something to send to one of the user\'s companions. It is NOT sent: the user reviews and confirms it in the Send panel.',parameters:{companion:{type:'string',description:'companion name'},kind:{type:'string',enum:['memory','task']},title:{type:'string'},body:{type:'string'}},required:['title','body'],run:a=>{UI.openSend({companion:a.companion,kind:a.kind==='task'?'task':'memory',title:a.title,body:a.body});return {status:'Draft shown to the user for review. It will only be sent if they confirm.'};}}
  };
  const toolSchemas=()=>Object.entries(TOOLS).map(([name,t])=>({type:'function',function:{name,description:t.description,parameters:{type:'object',properties:t.parameters,required:t.required||[]}}}));
@@ -370,7 +411,7 @@ const PersonalOSSpirit=(()=>{
    if(mem.sent.length)wrap.append(h('section',{class:'sp-card'},h('h4',{text:'Recently sent'}),mem.sent.slice(-6).reverse().map(s=>h('div',{class:'sp-item'},h('small',{text:new Date(s.at).toLocaleString()+' · '+(s.name||'companion')+' · '+s.kind+' · '+s.title})))));
    return wrap;},
   view_settings(){const st=settings(),wrap=h('div'),origin=location.origin==='null'?'*':location.origin;
-   const save=(k,v)=>{st[k]=v;remember();};
+   const save=(k,v)=>{st[k]=v;if(SHARED.includes(k))mem._sharedChanged=true;remember();};
    const runtime=h('select',{onchange:async e=>{save('runtime',e.target.value);await Runtime.resolve();this.render();}},[['auto','Automatic: my computer first, this browser as fallback'],['server','Only the model server on my computer'],['browser','Only the in-browser model'],['off','No model (patterns and preloading only)']].map(([v,t])=>h('option',{value:v},t)));runtime.value=st.runtime;
    const url=h('input',{value:st.serverUrl,spellcheck:'false',onchange:e=>{save('serverUrl',e.target.value.trim()||DEFAULTS.serverUrl);Runtime.serverInfo=null;}});
    const modelSel=h('select',{onchange:e=>{save('serverModel',e.target.value);Runtime.resolve();}},h('option',{value:''},'Automatic'));
@@ -407,7 +448,7 @@ tailscale serve --bg 11434
      field('Preload when I do it at least this often',num('threshold',0.3,0.95,0.05),'0.6 means about 3 of every 5 matching days, recent weeks counting more.'),
      field('Needs at least this many occurrences',num('minOccurrences',2,10,1)),field('Look back (days)',num('lookbackDays',14,180,7)),field('Recent weeks count more: half-life (days)',num('halfLifeDays',7,90,7))),
     h('section',{class:'sp-card'},h('h4',{text:'Presence'}),check('showOrb','Show the spirit orb in the corner'),
-     h('div',{class:'sp-actions'},h('button',{type:'button',onclick:()=>{if(confirm('Forget the spirit\'s memory on this device (conversation, dismissals, ledger)? Your OS data is not touched.')){localStorage.removeItem(Memory.key());mem=Memory.load();remember();this.render();}}},'Forget spirit memory on this device'))));
+     h('div',{class:'sp-actions'},h('button',{type:'button',onclick:()=>{if(confirm('Forget what Spirit has learned (dismissals, mutes and its daily ledger) on all your devices, and this device\'s conversation? Your OS data is not touched.')){Memory.forget();mem=Memory.load();this.render();}}},'Forget what Spirit has learned'))));
    if(Runtime.serverInfo)setTimeout(()=>{modelSel.replaceChildren(h('option',{value:''},'Automatic'),...(Runtime.serverInfo.models||[]).map(m=>h('option',{value:m},m)));modelSel.value=st.serverModel;},0);
    return wrap;},
   toast(text){stage2Workspaces.message(text);setTimeout(()=>stage2Workspaces.message(''),4000);}
@@ -419,10 +460,10 @@ tailscale serve --bg 11434
    if(!mem.ledger[date]){const r=planDay(date);if(r.added?.length){changed=true;console.info('Spirit preloaded',r.added.length,'entries for',date);}}
    if(changed){await morningBrief();UI.signal();if(stage2Workspaces.isActive('spirit'))UI.render();}}catch(e){console.warn('Spirit tick failed',e);}}
  async function start(){for(let i=0;i<240&&!(ready()&&document.querySelector('.pos-launchers'));i++)await new Promise(r=>setTimeout(r,500));if(!ready())return;
-  try{mem=Memory.load();UI.install();Runtime.resolve().catch(()=>{});
+  try{mem=Memory.load();Memory.save(mem);/* copies memory kept only on this device by earlier versions into synced records */UI.install();Runtime.resolve().catch(()=>{});
    /* Give ↻ recurring entries a moment to materialize before preloading around them. */
    setTimeout(tick,6000);setInterval(tick,10*60*1000);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')tick();});
-   let workspace=repo().info().id;repo().subscribe(()=>{dataVersion++;try{const id=repo().info().id;if(id!==workspace){workspace=id;mem=Memory.load();lastDay=null;tick();}UI.signal();}catch{}});}
+   let workspace=repo().info().id;repo().subscribe(()=>{dataVersion++;try{const id=repo().info().id;if(id!==workspace){workspace=id;mem=Memory.load();Memory.save(mem);lastDay=null;tick();}else if(mem&&Memory.refresh(mem)&&stage2Workspaces.isActive('spirit'))UI.render();UI.signal();}catch{}});}
   catch(e){console.warn('Spirit could not start',e);}}
  start();
  return {analyze:(d)=>analyze(d),planDay,undoPlan,nudges,briefing,ask,runTool,graduationCandidates,graduate,open:v=>UI.open(v),Runtime,get memory(){return mem;}};
