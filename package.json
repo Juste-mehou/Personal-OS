@@ -1,0 +1,12 @@
+{
+  "name": "personal-os",
+  "private": true,
+  "scripts": {
+    "build": "python3 build.py",
+    "check": "python3 build.py --check",
+    "test:migrations": "node tests/migrations-apply.mjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.5.15"
+  }
+}
