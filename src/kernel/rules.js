@@ -19,13 +19,56 @@ export function weekdayOf(date) {
   return new Date(date + 'T12:00:00Z').getUTCDay();
 }
 
+/** Weekday of a Date (local time), and the nth such weekday of its month ('last' = no later one). */
+function isNthWeekday(d, rank, weekday) {
+  if (d.getDay() !== weekday) return false;
+  if (rank === 'last') { const n = new Date(d); n.setDate(n.getDate() + 7); return n.getMonth() !== d.getMonth(); }
+  let count = 0;
+  for (const x = new Date(d.getFullYear(), d.getMonth(), 1); x <= d; x.setDate(x.getDate() + 1)) if (x.getDay() === weekday) count++;
+  return count === rank;
+}
+function dayOfQuarter(d) {
+  const start = new Date(d.getFullYear(), Math.floor(d.getMonth() / 3) * 3, 1, 12, 0, 0, 0);
+  return Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12, 0, 0, 0) - start) / 864e5) + 1;
+}
+
+/**
+ * Whether a repeat pattern in the app's "↻ Recurring" format falls on a date: every N days, weeks
+ * (on weekdays), months (on dates, or on e.g. the 2nd Tuesday / last Friday) or quarters (on days
+ * of the quarter), from a start date, until an optional end date, minus exceptions.
+ * The same rule as the app's own recurring events, so a rule brought over behaves identically.
+ */
+export function recurrenceCovers(rec, date) {
+  if (!rec || !rec.startDate || date < rec.startDate || (rec.endDate && date > rec.endDate) || rec.exceptions?.[date]) return false;
+  const n = new Date(date + 'T12:00:00'), r = new Date(rec.startDate + 'T12:00:00'), every = Math.max(1, rec.interval || 1);
+  if (rec.unit === 'day') { const k = Math.round((n - r) / 864e5); return k >= 0 && k % every === 0; }
+  if (rec.unit === 'week') {
+    if (!(rec.weekdays || []).includes(n.getDay())) return false;
+    const a = new Date(r); a.setDate(a.getDate() - a.getDay()); a.setHours(12, 0, 0, 0);
+    const b = new Date(n); b.setDate(b.getDate() - b.getDay()); b.setHours(12, 0, 0, 0);
+    const k = Math.round((b - a) / 6048e5); return k >= 0 && k % every === 0;
+  }
+  if (rec.unit === 'month') {
+    const k = (n.getFullYear() - r.getFullYear()) * 12 + (n.getMonth() - r.getMonth());
+    if (k < 0 || k % every !== 0) return false;
+    return rec.monthOccurrences?.length ? rec.monthOccurrences.some(o => isNthWeekday(n, o.rank, o.weekday)) : (rec.monthDays || []).includes(n.getDate());
+  }
+  if (rec.unit === 'quarter') {
+    if (!(rec.quarterDays || []).includes(dayOfQuarter(n))) return false;
+    const k = (n.getFullYear() - r.getFullYear()) * 4 + (Math.floor(n.getMonth() / 3) - Math.floor(r.getMonth() / 3));
+    return k >= 0 && k % every === 0;
+  }
+  return false;
+}
+
 /** A structured rule as stored; returns the problems that keep it from being applied. */
 export function ruleProblems(rule) {
   const problems = [];
   if (!rule || typeof rule !== 'object') return ['Not a rule.'];
   if (rule.kind === 'judgment') return problems;
   if (!rule.activityId) problems.push('Choose an activity.');
-  if (!Array.isArray(rule.days) || !rule.days.length || rule.days.some(d => !Number.isInteger(d) || d < 0 || d > 6)) problems.push('Choose at least one weekday.');
+  if (rule.recurrence) { if (!rule.recurrence.startDate || !['day', 'week', 'month', 'quarter'].includes(rule.recurrence.unit)) problems.push('The repeat pattern is incomplete.'); }
+  else if (!Array.isArray(rule.days) || !rule.days.length || rule.days.some(d => !Number.isInteger(d) || d < 0 || d > 6)) problems.push('Choose at least one weekday.');
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(rule.start || '')) problems.push('Give a start time as HH:MM.');
   if (!Number.isInteger(rule.minutes) || rule.minutes < 5 || rule.minutes > 720) problems.push('Give a duration between 5 and 720 minutes.');
   if (rule.from && rule.until && rule.until < rule.from) problems.push('The end date is before the start date.');
@@ -37,6 +80,7 @@ export function ruleApplies(rule, date) {
   if (!rule || rule.deleted || rule.active === false || rule.kind === 'judgment' || ruleProblems(rule).length) return false;
   if (rule.from && date < rule.from) return false;
   if (rule.until && date > rule.until) return false;
+  if (rule.recurrence) return recurrenceCovers(rule.recurrence, date);
   return rule.days.includes(weekdayOf(date));
 }
 

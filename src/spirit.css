@@ -72,3 +72,4 @@ button.sp-mark:focus-visible{outline:2px solid #7b4fbd;outline-offset:2px}
 .sp-mark-corner{position:absolute;top:3px;left:4px;font-size:11px;font-weight:700}
 [data-spirit=session]{position:relative;border-left:3px dashed #7b4fbd !important;background:color-mix(in srgb,#7b4fbd 7%,var(--bg)) !important}
 [data-spirit=session]::after{content:'✦ with Spirit';position:absolute;right:8px;bottom:4px;font:600 9.5px/1 var(--font);color:#7b4fbd;pointer-events:none}
+.sp-recur-note{color:#7b4fbd;font-size:11.5px}
