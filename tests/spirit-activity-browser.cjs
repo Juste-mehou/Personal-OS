@@ -72,15 +72,20 @@ const days={'2026-11-04':[e('r-old','read','20:00',30)],'2026-11-09':[e('g-y','g
    await sh.getByRole('button',{name:'Undo these changes'}).waitFor();
    await sh.getByRole('button',{name:'Activity'}).click();
    await sh.getByText(/Conversation: answered by qwen3.5:4b using 1 lookup \(reconcile_entries\)/).waitFor();
-   await sh.getByText('Reconcile last week, except Monday work did not happen').waitFor();
-   await sh.getByRole('button',{name:'Model'}).click();assert.equal(await sh.locator('.sp-act[data-kind=message]').count(),0,'Model filter hides message text');
+   await sh.locator('.sp-act-text').getByText('Reconcile last week, except Monday work did not happen').waitFor();
+   // One list (no filters); the calls behind the conversation can be opened on this device.
+   assert.equal(await sh.locator('.sp-chips').count(),0,'no filter tabs');
+   const ex=sh.locator('.sp-act[data-kind=conversation] .sp-exchange').first();await ex.locator('summary').click();
+   assert.equal(await ex.locator('.sp-ex').count(),2,'both calls of the conversation are shown');
+   await ex.locator('pre').filter({hasText:'reconcile_entries'}).first().waitFor();await ex.getByText('Confirmed Gym and the Sunday reading; deleted Monday work.').waitFor();
+   assert(await ex.locator('.sp-ex-msg[data-role=system] pre').first().evaluate(e=>e.textContent.includes('Briefing')),'the instructions sent are shown');
    const wire=await p2.evaluate(()=>[...stage2Test.repository.accountRows().values()].filter(r=>r.entityType==='spiritJournal'));
    assert.equal(wire.length,1);assert.match(wire[0].id,/^legacy:spirit-journal-v1:2026-11-10:/);assert(!JSON.stringify(wire).includes('except Monday'),'conversation words are not synced');
    const {emptyDatabase,migrate}=await import('./support/supabase-db.mjs');
    const check=async upTo=>{const db=await emptyDatabase();await migrate(db,{upTo});try{await db.query('select pos_private.validate_row($1::jsonb,null,false)',[JSON.stringify(wire[0])]);return 'ok';}catch(x){return x.message;}finally{await db.close();}};
    assert.equal(await check(null),'ok');assert.match(await check('026'),/Unsupported record type: spiritJournal/);
    await ctx2.close();
-   console.log('PASS with a local model, Chat reconciles through reconcile_entries (leaving out what did not happen); the journal keeps a summary, not the words, and the server accepts it after 027 only');
+   console.log('PASS with a local model, Chat reconciles through reconcile_entries (leaving out what did not happen); the journal keeps a summary, not the words; what was sent to the model and its replies can be opened on this device; the server accepts it after 027 only');
   }
   // Activity shows actions, conversations and (on this device) the words.
   await page.evaluate(()=>PersonalOSSpirit.open('activity'));

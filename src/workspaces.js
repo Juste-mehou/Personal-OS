@@ -6,8 +6,8 @@ class PersonalOSWorkspaces {
   const node=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text)n.textContent=text;return n;};this.node=node;
   const top=node('div','pos-chrome-top'),brand=node('div','pos-brand');brand.append(node('strong',null,'Personal OS'),node('span','pos-version',stage2AppVersion));
   const tools=node('div','pos-utilities');this.utilities=tools;
-  this.utility(tools,'Cloud sync','cloud',()=>stage2OpenSync());this.utility(tools,'Test sound','sound',()=>stage2OpenSound());
-  this.utility(tools,'Data & migration','data',()=>{this.select('daily');document.querySelector('#root .stage-toolbar button')?.click();});top.append(brand,tools);
+  /* One Settings button: the day start, Cloud sync, Data & migration and the sound test. */
+  this.utility(tools,'Settings','gear',()=>stage2OpenSettings(this));top.append(brand,tools);
   const row=node('div','pos-workspace-nav'),launch=node('nav','pos-launchers');launch.setAttribute('aria-label','Open a workspace');
   this.launchers=new Map();for(const [id,label,icon,open] of [['review','Review','writing',()=>stage2OpenReview()],['companions','Companions','companion',()=>stage2CompanionMenu()],['goals','Goals & reflections','writing',()=>stage2OpenGoals()]]){const b=this.utility(launch,label,icon,open);b.classList.add('pos-launcher');b.setAttribute('aria-controls','pos-panel-'+id);this.launchers.set(id,b);}
   const companionButton=this.launchers.get('companions');companionButton.onmouseenter=()=>stage2CompanionMenu(true);
@@ -19,7 +19,7 @@ class PersonalOSWorkspaces {
   this.tabs.addEventListener('keydown',e=>{if(e.target.getAttribute('role')!=='tab')return;const ids=[...this.entries.keys()],at=ids.indexOf(e.target.dataset.workspace);let next;if(e.key==='ArrowRight')next=(at+1)%ids.length;else if(e.key==='ArrowLeft')next=(at-1+ids.length)%ids.length;else if(e.key==='Home')next=0;else if(e.key==='End')next=ids.length-1;else return;e.preventDefault();this.select(ids[next],{focus:false});this.entries.get(ids[next]).tab.focus({preventScroll:true});});
   this.update();
  }
- icon(name){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.7');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');const p=document.createElementNS(svg.namespaceURI,'path');p.setAttribute('d',({cloud:'M7 18a4 4 0 0 1-1-7.9A6 6 0 0 1 17.5 8 5 5 0 0 1 18 18M12 10v10m-3-3 3 3 3-3',sound:'M4 9v6h4l5 4V5L8 9H4m12-1a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14',data:'M4 6h6l2 2h8v12H4V6m3 6h10m-10 4h7',writing:'M5 3h10l4 4v14H5V3m9 0v5h5M8 12h8m-8 4h6',companion:'M12 3v4m0 10v4M3 12h4m10 0h4M6 6l3 3m6 6 3 3M6 18l3-3m6-6 3-3M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8'})[name]||'M4 12h16');svg.append(p);return svg;}
+ icon(name){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.7');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');const p=document.createElementNS(svg.namespaceURI,'path');p.setAttribute('d',({gear:'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6m7.4 0a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1',cloud:'M7 18a4 4 0 0 1-1-7.9A6 6 0 0 1 17.5 8 5 5 0 0 1 18 18M12 10v10m-3-3 3 3 3-3',sound:'M4 9v6h4l5 4V5L8 9H4m12-1a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14',data:'M4 6h6l2 2h8v12H4V6m3 6h10m-10 4h7',writing:'M5 3h10l4 4v14H5V3m9 0v5h5M8 12h8m-8 4h6',companion:'M12 3v4m0 10v4M3 12h4m10 0h4M6 6l3 3m6 6 3 3M6 18l3-3m6-6 3-3M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8'})[name]||'M4 12h16');svg.append(p);return svg;}
  utility(parent,label,icon,action){const b=this.node('button','pos-tool');b.type='button';b.setAttribute('aria-label',label);b.append(this.icon(icon),this.node('span',null,label));b.onclick=()=>{if(!stage2Repository||!stage2Sync){this.message('Personal OS is still opening. Try again in a moment.');return;}this.message('');action();};parent.append(b);return b;}
  ready(){this.restoreHeader?.();this.chrome.hidden=false;this.update();}
  message(text){this.notice.textContent=text;this.notice.hidden=!text;}
@@ -51,3 +51,26 @@ class PersonalOSWorkspaces {
   for(const [id,b] of this.launchers||[])b.dataset.open=String(this.has(id));}
 }
 function stage2InitializeWorkspaces(){return stage2Workspaces??=new PersonalOSWorkspaces();}
+
+/* Settings: one small dialog. The day start is written the way the schedule writes it, so the
+   schedule updates at once; Cloud sync and Data & migration open their own dialogs from here. */
+function stage2OpenSettings(ws){
+ const existing=document.querySelector('[aria-label="Settings"][role="dialog"]');if(existing){existing.focus();return;}
+ const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n;};
+ const backdrop=el('div',null,'migration-backdrop'),panel=el('section',null,'migration-dialog pos-settings');panel.setAttribute('role','dialog');panel.setAttribute('aria-modal','true');panel.setAttribute('aria-label','Settings');panel.tabIndex=-1;
+ const close=()=>{backdrop.remove();removeEventListener('keydown',esc);},esc=e=>{if(e.key==='Escape')close();};addEventListener('keydown',esc);
+ backdrop.addEventListener('click',e=>{if(e.target===backdrop)close();});
+ const head=el('div',null,'pos-settings-head');const x=el('button','Close');x.type='button';x.onclick=close;head.append(el('h2','Settings'),x);
+ const row=(title,hint,...controls)=>{const r=el('div',null,'pos-settings-row'),t=el('div');t.append(el('strong',title));if(hint)t.append(el('small',hint));r.append(t,...controls);return r;};
+ const action=(label,fn)=>{const b=el('button',label);b.type='button';b.onclick=fn;return b;};
+ const time=el('input');time.type='time';time.setAttribute('aria-label','Day starts at');time.value=stage2Repository.read('settings')?.dayStart||'06:30';
+ const saved=el('small',null,'pos-settings-saved');saved.setAttribute('role','status');
+ time.onchange=()=>{if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(time.value))return;try{ne().set('@dayStart',time.value);saved.textContent='Saved.';}catch(e){saved.textContent=e.message;}};
+ const t=stage2Sync?.transport,sync=!t?.config?'Not connected to your backend.':!t.session?'Connected, signed out.':'Signed in as '+(t.session.user?.email||'you')+'. '+(stage2Sync.status||'');
+ panel.append(head,
+  row('Day starts at','Entries logged before this time belong to the previous day.',time,saved),
+  row('Cloud sync',sync,action('Cloud sync',()=>{close();stage2OpenSync();})),
+  row('Data & migration','Download a backup, restore one, or move your data to another copy.',action('Data & migration',()=>{close();ws.select('daily');document.querySelector('#root .stage-toolbar button')?.click();})),
+  row('Sound','Check that reminders and the timer can be heard.',action('Test sound',()=>{close();stage2OpenSound();})));
+ backdrop.append(panel);document.body.append(backdrop);panel.focus();
+}

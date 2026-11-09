@@ -30,7 +30,8 @@ const SECRET='https://calendar.google.com/calendar/ical/me%40example.com/private
 
   // Set it up from Spirit › Rules: the calendar from "Other calendars" is offered.
   await page.evaluate(()=>PersonalOSSpirit.open('rules'));const shell=page.locator('.sp-shell');
-  await shell.getByText('In Other calendars, not read by Spirit yet.').first().waitFor();
+  await shell.locator('[data-fold=calendars]>summary').click();
+  await shell.getByText('Saved in the old Other calendars list, not read by Spirit yet.').first().waitFor();
   await shell.locator('.sp-item',{hasText:'Outlook'}).getByRole('button',{name:'Read its events'}).click();
   assert.equal(await shell.getByLabel('Private iCal address').inputValue(),'https://outlook.office365.com/owa/calendar/abc@example.com/def123/calendar.ics','Outlook web link turned into its ICS address');
   await shell.getByRole('button',{name:'Cancel'}).click();
