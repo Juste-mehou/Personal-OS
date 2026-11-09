@@ -20,7 +20,7 @@ const app='file://'+path.resolve(__dirname,'../dist/test.html');
 
   // 1. A complete sentence: read instantly, no model call.
   await shell.getByRole('button',{name:'Add a rule'}).click();await shell.getByLabel('The rule in your words').fill('Weekdays, gym at 7am for an hour');
-  await shell.getByRole('button',{name:'Fill in from my sentence'}).click();await shell.getByText('Read from your sentence. Check the fields, then save.').waitFor();
+  await shell.getByRole('button',{name:'Fill in from my sentence'}).click();await shell.getByText('Read from your sentence. Not saved yet: check the fields, then press Save rule.').waitFor();
   assert.equal(await shell.getByLabel('Activity').inputValue(),'gym');assert.equal(await shell.getByLabel('Start time').inputValue(),'07:00');assert.equal(await shell.getByLabel('Minutes').inputValue(),'60');
   assert.deepEqual(await shell.locator('.sp-wd input:checked').evaluateAll(i=>i.map(x=>x.value)),['1','2','3','4','5']);assert.equal(chats.length,0,'no model call');
   console.log('PASS a complete rule sentence is read instantly, without the model');
