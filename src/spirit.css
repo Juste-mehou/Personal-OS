@@ -90,3 +90,4 @@ section.sp-day.sp-placed[data-side~=up] .sp-day-body{top:auto;bottom:calc(100% +
 .sp-review label.sp-item{justify-content:flex-start;cursor:pointer}
 .sp-day-confirm{border-left:3px solid var(--red-tc)}
 @media (max-width:600px){.sp-activity .sp-act{grid-template-columns:4.2em 1fr;}.sp-act-tag{grid-column:2}.sp-act-text{grid-column:1 / -1}}
+.sp-day-calendar{border-color:#378add}

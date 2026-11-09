@@ -66,6 +66,11 @@ export function ruleProblems(rule) {
   const problems = [];
   if (!rule || typeof rule !== 'object') return ['Not a rule.'];
   if (rule.kind === 'judgment') return problems;
+  if (rule.kind === 'calendar') {   // a calendar feed: its events become proposals (see Spirit)
+    if (!/^https:\/\//.test(rule.ics || '') && !/^webcal:\/\//.test(rule.ics || '')) problems.push('Give the calendar\'s private iCal address (https or webcal).');
+    if (!rule.activityId) problems.push('Choose the activity its events go under.');
+    return problems;
+  }
   if (!rule.activityId) problems.push('Choose an activity.');
   if (rule.recurrence) { if (!rule.recurrence.startDate || !['day', 'week', 'month', 'quarter'].includes(rule.recurrence.unit)) problems.push('The repeat pattern is incomplete.'); }
   else if (!Array.isArray(rule.days) || !rule.days.length || rule.days.some(d => !Number.isInteger(d) || d < 0 || d > 6)) problems.push('Choose at least one weekday.');
@@ -77,7 +82,7 @@ export function ruleProblems(rule) {
 
 /** Whether a structured rule asks for something on this date. */
 export function ruleApplies(rule, date) {
-  if (!rule || rule.deleted || rule.active === false || rule.kind === 'judgment' || ruleProblems(rule).length) return false;
+  if (!rule || rule.deleted || rule.active === false || rule.kind === 'judgment' || rule.kind === 'calendar' || ruleProblems(rule).length) return false;
   if (rule.from && date < rule.from) return false;
   if (rule.until && date > rule.until) return false;
   if (rule.recurrence) return recurrenceCovers(rule.recurrence, date);
