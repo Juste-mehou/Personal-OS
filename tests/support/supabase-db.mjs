@@ -1,0 +1,29 @@
+// An empty in-memory Postgres (PGlite) with stand-ins for the Supabase-only pieces the
+// migrations use: auth, storage, Vault, cron and net. Used by migration and sync tests.
+import {PGlite} from '@electric-sql/pglite';
+import fs from 'node:fs'; import path from 'node:path'; import {fileURLToPath} from 'node:url';
+export const MIGRATIONS=fileURLToPath(new URL('../../supabase/migrations',import.meta.url));
+export const migrationFiles=(dir=MIGRATIONS)=>fs.readdirSync(dir).filter(f=>/^\d{3}_.*\.sql$/.test(f)).sort();
+export async function emptyDatabase(){
+ const db=new PGlite();
+ await db.exec(`create role anon; create role authenticated; create role service_role; create schema auth; create table auth.users(id uuid primary key, email text);
+create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
+create function auth.role() returns text language sql stable as $$ select coalesce(current_setting('request.jwt.claim.role',true),'anon') $$;
+create schema storage; create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
+create table storage.objects(bucket_id text,name text,owner uuid,metadata jsonb,primary key(bucket_id,name)); alter table storage.objects enable row level security;
+grant usage on schema storage to anon,authenticated; grant select,insert,update,delete on storage.objects to anon,authenticated;
+create schema vault; create table vault.decrypted_secrets(name text,decrypted_secret text);
+insert into vault.decrypted_secrets values ('pos_companion_worker_url','https://fixture.supabase.co/functions/v1/companion-worker'),('pos_companion_worker_token',repeat('x',40)),
+ ('pos_companion_notify_url','https://fixture.supabase.co/functions/v1/companion-notify'),('pos_companion_notify_token',repeat('y',40));
+create schema cron; create table cron.job(jobid bigserial primary key, jobname text, schedule text, command text);
+create function cron.schedule(n text,s text,c text) returns bigint language sql as $$ insert into cron.job(jobname,schedule,command) values(n,s,c) returning jobid $$;
+create function cron.unschedule(n text) returns boolean language sql as $$ delete from cron.job where jobname=n returning true $$;
+create schema net; create function net.http_post(url text,headers jsonb default '{}',body jsonb default '{}',params jsonb default '{}',timeout_milliseconds int default 1000) returns bigint language sql as $$ select 1::bigint $$;`);
+ return db;
+}
+// Applies migrations in order; returns how many applied and the first failure, if any.
+export async function migrate(db,{dir=MIGRATIONS,upTo=null,log=()=>{}}={}){
+ let ok=0;for(const f of migrationFiles(dir)){if(upTo&&f.slice(0,3)>upTo)break;
+  try{await db.exec(fs.readFileSync(path.join(dir,f),'utf8'));ok++;log('OK  ',f);}catch(e){log('FAIL',f,'->',e.message.split('\n')[0]);return {ok,failed:f,error:e};}}
+ return {ok};
+}
