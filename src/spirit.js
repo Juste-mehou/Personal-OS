@@ -320,15 +320,16 @@ const PersonalOSSpirit=(()=>{
   if(!response.ok)throw Error(data.error||('The calendar could not be read ('+response.status+').'));
   return data.ics;}
  /* One read at a time: a forced read waits for any read in progress, so an older answer never lands last. */
- let calendarRead=Promise.resolve();
+ let calendarRead=Promise.resolve(),calendarReading=null;
  function refreshCalendars(opts={}){calendarRead=calendarRead.catch(()=>{}).then(()=>readCalendars(opts));return calendarRead;}
  async function readCalendars({force=false}={}){const rules=calendarRules();if(!rules.length)return;const now=Date.now();let changed=false;
   for(const rule of rules){const have=mem.calendars[rule.id];if(!force&&have&&now-have.at<CAL_EVERY&&have.ics===rule.ics)continue;
-   const t0=Date.now();
+   const t0=Date.now();calendarReading={label:`Reading calendar "${rule.name||'calendar'}"`,since:t0};ModelQueue.changed();
    try{const ics=await fetchCalendar(rule),from=new Date(addDays(today(),-1)+'T00:00:00').getTime(),to=new Date(addDays(today(),HORIZON+1)+'T00:00:00').getTime();
     const events=PersonalOSKernel.occurrences(ics,from,to).map(o=>({key:o.key,title:o.title.slice(0,200),location:(o.location||'').slice(0,200),start:o.start,end:o.end,allDay:o.allDay,date:o.date||null}));
     mem.calendars[rule.id]={at:Date.now(),ok:true,ics:rule.ics,events,error:null};journal('action',`Read calendar "${rule.name||rule.text}": ${events.filter(e=>!e.allDay).length} timed ${events.filter(e=>!e.allDay).length===1?'event':'events'} in the next ${HORIZON} days (${seconds(Date.now()-t0)})`);}
    catch(e){mem.calendars[rule.id]={...(have||{events:[]}),at:Date.now(),ok:false,ics:rule.ics,error:String(e.message||e).slice(0,200)};journal('action',`Could not read calendar "${rule.name||rule.text}": ${String(e.message||e).slice(0,120)}`);}
+   finally{calendarReading=null;ModelQueue.changed();}
    changed=true;}
   if(changed){dataVersion++;remember();}}
  /* The timed events of one logical day, from every calendar whose feed was read. */
@@ -393,37 +394,40 @@ const PersonalOSSpirit=(()=>{
   const sys=`You check one day of the person's schedule against their own guidance. Reply with a single JSON object and nothing else: {"notes":[{"text":"...","rule":"..."}]}.
 Add a note only when the day clearly goes against a piece of guidance, or is clearly at risk of it. Each note is one short, concrete sentence in plain words; "rule" repeats the guidance it concerns. At most 3 notes. If nothing stands out, reply {"notes":[]}.`;
   const user=`Guidance:\n${rules.map(r=>'- '+r.text).join('\n')}\n\nDay: ${WEEKDAYS[weekday(date)]} ${date}\n${day}\n\nDay before: ${y.totalLogged} logged; `+y.byCategory.slice(0,5).map(c=>c.activity+' '+c.time).join(', ');
-  let notes=[];const t0=Date.now();try{const r=await Runtime.chatServer([{role:'system',content:sys},{role:'user',content:user}],{tools:false,json:true});
+  let notes=[];const t0=Date.now();try{const r=await Runtime.chatServer([{role:'system',content:sys},{role:'user',content:user}],{tools:false,json:true,background:true,ms:120000,maxTokens:400,label:`Weighing ${date} against your keep-in-mind rules`});
    const m=String(r.content||'').replace(/<think>[\s\S]*?<\/think>/g,'').match(/\{[\s\S]*\}/);const j=m?JSON.parse(m[0]):{};
    notes=(Array.isArray(j.notes)?j.notes:[]).filter(n=>n&&typeof n.text==='string'&&n.text.trim()).slice(0,3).map(n=>({id:uuidFrom('judge|'+date+'|'+n.text).slice(0,8),text:n.text.trim().slice(0,240),rule:typeof n.rule==='string'?n.rule.slice(0,240):''}));}
-  catch(e){console.info('Spirit could not weigh the day',e.message);journal('model',`Tried to weigh ${date} against your keep-in-mind rules with ${modelName()}; it failed (${String(e.message).slice(0,80)})`);return null;}
+  catch(e){if(e?.name==='AbortError')return null;console.info('Spirit could not weigh the day',e.message);journal('model',`Tried to weigh ${date} against your keep-in-mind rules with ${modelName()}; it failed (${String(e.message).slice(0,80)})`);return null;}
   mem.decisions.judged[date]={key,at:new Date().toISOString(),notes};dataVersion++;remember();journal('model',`Weighed ${date} against your keep-in-mind rules with ${modelName()} in ${seconds(Date.now()-t0)}: ${notes.length?notes.length+' '+(notes.length===1?'note':'notes'):'nothing stood out'}`);return mem.decisions.judged[date];}
  function dismissNote(date,id){(mem.decisions.dismissed[date]??={})[id]=true;dataVersion++;remember();const n=(mem.decisions.judged[date]?.notes||[]).find(x=>x.id===id);journal('action',`Note dismissed for ${date}: "${n?.text||''}"`);}
 
  /* The model turns the owner's sentence into the structured form; the owner confirms it. */
- async function translateRule(text){
+ async function translateRule(text,{signal=null,onStage=null}={}){
+  const tax=taxonomy(),acts=[...tax.values()].filter(r=>!r.archived).map(r=>({id:r.id,label:r.label,path:r.path}));
+  const local=PersonalOSKernel.readRuleSentence(text,acts),done=(x,how)=>({kind:x.kind,activityId:x.activityId||'',days:x.days||[],start:x.start||'',minutes:x.minutes||null,from:x.from||null,until:x.until||null,leftOut:x.leftOut||null,notes:x.notes||[],how});
+  if(local.complete||local.kind==='judgment'){journal('action',`Filled in a rule from your sentence (read directly, no model needed)`);return done(local,'read');}
   const status=Runtime.status.kind==='none'||Runtime.status.kind==='browser-idle'?await Runtime.resolve():Runtime.status;
-  if(status.kind==='none')throw Error('No model is connected here. Fill in the fields yourself.');
-  const tax=taxonomy(),acts=[...tax.values()].filter(r=>!r.archived).map(r=>`${r.id} = ${r.path.join(' › ')}`).slice(0,200).join('\n');
-  const sys=`Convert one sentence about the person's routine into JSON. Reply with a single JSON object and nothing else.
-Fields:
-"kind": "schedule" when the sentence names an activity, the days and a time; otherwise "judgment".
-"activityId": the id of the best matching activity below, or null.
-"days": weekdays as numbers, 0 = Sunday ... 6 = Saturday ("weekdays" = [1,2,3,4,5], "weekends" = [0,6], "every day" = all seven).
-"start": 24-hour "HH:MM", or null. "minutes": whole minutes, or null.
-"from", "until": "YYYY-MM-DD" or null.
-"leftOut": any condition or exception in the sentence that these fields cannot express, in a few words, or null.
+  if(status.kind==='none')return done(local,'partial-no-model');
+  /* A short prompt: only the activities whose names share a word with the sentence (or all, if few). */
+  const words=new Set(String(text).toLowerCase().split(/[^a-z0-9]+/).filter(w=>w.length>2));
+  const near=acts.filter(a=>a.path.join(' ').toLowerCase().split(/[^a-z0-9]+/).some(w=>words.has(w)||words.has(w+'s')||words.has(w.replace(/s$/,''))));
+  const list=(near.length?near:acts).slice(0,25).map(a=>`${a.id} = ${a.path.join(' › ')}`).join('\n');
+  const sys=`Convert one sentence about the person's routine into JSON. Reply with one JSON object only.
+Fields: "activityId" (id from the list below, or null), "days" (0 = Sunday ... 6 = Saturday), "start" ("HH:MM", 24-hour), "minutes" (whole number), "leftOut" (any condition the fields cannot hold, or null).
 Activities (id = path):
-${acts}`;
-  const messages=[{role:'system',content:sys},{role:'user',content:text}];
-  const t0=Date.now();let raw;try{raw=status.kind==='server'?(await Runtime.chatServer(messages,{tools:false,json:true})).content:await Runtime.chatBrowser(messages);}
-  finally{journal('model',`Filled in a rule from your sentence with ${modelName()} in ${seconds(Date.now()-t0)}${raw==null?' (failed)':''}`);}
-  const m=String(raw||'').replace(/<think>[\s\S]*?<\/think>/g,'').match(/\{[\s\S]*\}/);if(!m)throw Error('The model did not return a rule. Fill in the fields yourself.');
-  let j;try{j=JSON.parse(m[0]);}catch{throw Error('The model\'s answer was not readable. Fill in the fields yourself.');}
+${list}`;
+  onStage?.('model');const t0=Date.now();let raw=null;
+  try{raw=status.kind==='server'?(await Runtime.chatServer([{role:'system',content:sys},{role:'user',content:text}],{tools:false,json:true,ms:60000,maxTokens:250,signal,label:'Filling in a rule from your sentence'})).content:await Runtime.chatBrowser([{role:'system',content:sys},{role:'user',content:text}],null,{signal,label:'Filling in a rule from your sentence'});}
+  catch(e){journal('model',`Tried to fill in a rule with ${modelName()}: ${e?.name==='AbortError'?'stopped':e?.name==='TimeoutError'?'no answer within 60 s':'failed'} after ${seconds(Date.now()-t0)}; kept what was read directly`);
+   return {...done(local,e?.name==='AbortError'?'partial-stopped':'partial-timeout'),error:e?.message||String(e)};}
+  journal('model',`Filled in a rule from your sentence with ${modelName()} in ${seconds(Date.now()-t0)}`);
+  let j={};try{j=JSON.parse(String(raw||'').replace(/<think>[\s\S]*?<\/think>/g,'').match(/\{[\s\S]*\}/)?.[0]||'{}');}catch{}
   const days=Array.isArray(j.days)?[...new Set(j.days.map(Number).filter(d=>Number.isInteger(d)&&d>=0&&d<=6))].sort():[];
   const start=typeof j.start==='string'&&/^\d{1,2}:\d{2}$/.test(j.start)?toTime(toMin(j.start)):'';
-  return {kind:j.kind==='judgment'?'judgment':'schedule',activityId:tax.has(j.activityId)?j.activityId:resolveActivity(tax,j.activityId)||'',days,start,minutes:Number.isInteger(j.minutes)?j.minutes:Math.round(Number(j.minutes))||null,
-   from:/^\d{4}-\d{2}-\d{2}$/.test(j.from||'')?j.from:null,until:/^\d{4}-\d{2}-\d{2}$/.test(j.until||'')?j.until:null,leftOut:typeof j.leftOut==='string'&&j.leftOut.trim()?j.leftOut.trim():null};}
+  const modelAct=tax.has(j.activityId)?j.activityId:resolveActivity(tax,j.activityId)||'';
+  /* What the sentence states plainly wins; the model fills the gaps. */
+  return done({kind:'schedule',activityId:local.activityId||modelAct,days:local.days.length?local.days:days,start:local.start||start,minutes:local.minutes||(Number.isInteger(j.minutes)?j.minutes:Math.round(Number(j.minutes))||null),
+   leftOut:local.leftOut||(typeof j.leftOut==='string'&&j.leftOut.trim()?j.leftOut.trim():null),notes:local.notes},'model');}
 
  /* ── time with Spirit is logged as "With Spirit" entries ───────────────────
     Counted on this device: the Spirit tab while it is open and used, and the day strip when
@@ -551,10 +555,32 @@ ${acts}`;
  function runTool(name,args){const t=TOOLS[name];if(!t)return {error:'Unknown tool '+name};try{if(typeof args==='string')args=JSON.parse(args||'{}');return t.run(args||{});}catch(e){return {error:e.message};}}
 
  /* ── runtimes: a model server on your machine, or a model in this browser ── */
+ /* One model request at a time (a local model works through them one by one anyway), the owner's first.
+    Background work (morning brief, "keep in mind" notes) waits while the owner is busy with Spirit, is
+    dropped from the line when the owner asks something, and a background request already running is
+    stopped so the owner's starts at once. */
+ const ModelQueue={running:null,line:[],ownerAt:0,
+  changed(){try{dispatchEvent(new Event('pos-spirit-work'));}catch{}},
+  list(){const show=j=>({id:j.id,label:j.label,kind:j.kind,since:j.since});return {running:this.running?show(this.running):null,waiting:this.line.map(show)};},
+  stop(id){if(this.running?.id===id){this.running.controller.abort(new DOMException('Stopped by you.','AbortError'));return true;}
+   const i=this.line.findIndex(j=>j.id===id);if(i<0)return false;const [j]=this.line.splice(i,1);j.reject(Object.assign(new Error('Stopped by you.'),{name:'AbortError'}));this.changed();return true;},
+  ownerBusy(){return Date.now()-this.ownerAt<60e3||this.line.some(j=>j.kind==='owner')||this.running?.kind==='owner';},
+  run(kind,fn,signal,label='Using the model'){return new Promise((resolve,reject)=>{
+   if(kind==='owner'){this.ownerAt=Date.now();for(const j of this.line.filter(j=>j.kind==='background'))j.reject(Object.assign(new Error('Postponed for your request.'),{name:'AbortError'}));
+    this.line=this.line.filter(j=>j.kind!=='background');if(this.running?.kind==='background')this.running.controller.abort(new DOMException('Postponed for your request.','AbortError'));}
+   else if(this.ownerBusy())return reject(Object.assign(new Error('Postponed: you are using Spirit.'),{name:'AbortError'}));
+   const job={id:crypto.randomUUID(),kind,label,since:Date.now(),fn,resolve,reject,signal,controller:new AbortController()};
+   if(signal)signal.addEventListener('abort',()=>{job.controller.abort(signal.reason);const i=this.line.indexOf(job);if(i>=0){this.line.splice(i,1);reject(Object.assign(new Error('Stopped.'),{name:'AbortError'}));}},{once:true});
+   if(kind==='owner'){const i=this.line.findIndex(j=>j.kind!=='owner');this.line.splice(i<0?this.line.length:i,0,job);}else this.line.push(job);
+   this.changed();this.next();});},
+  async next(){if(this.running)return;const job=this.line.shift();if(!job)return;this.running=job;job.since=Date.now();this.changed();
+   try{job.resolve(await job.fn(job.controller.signal));}catch(e){job.reject(e);}finally{if(job.kind==='owner')this.ownerAt=Date.now();this.running=null;this.changed();this.next();}}};
  const Runtime={
   status:{kind:'none',detail:'Not checked yet'},serverCheckedAt:0,serverInfo:null,engine:null,engineModel:null,loading:null,
   base(){return settings().serverUrl.replace(/\/+$/,'').replace(/\/v1$/,'');},
-  async fetchJSON(url,init={},ms=4000){const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);try{const r=await fetch(url,{...init,signal:c.signal});const text=await r.text();let data;try{data=JSON.parse(text);}catch{data={raw:text};}if(!r.ok){const e=new Error((data.error?.message||data.error||text||'HTTP '+r.status).toString().slice(0,300));e.status=r.status;throw e;}return data;}finally{clearTimeout(t);}},
+  async fetchJSON(url,init={},ms=4000){const c=new AbortController(),t=setTimeout(()=>c.abort(new DOMException('timeout','TimeoutError')),ms),outer=init.signal;
+   if(outer){if(outer.aborted)c.abort(outer.reason);else outer.addEventListener('abort',()=>c.abort(outer.reason),{once:true});}
+   try{const r=await fetch(url,{...init,signal:c.signal}).catch(e=>{if(c.signal.aborted){const why=c.signal.reason;throw Object.assign(new Error(why?.name==='TimeoutError'?'The model did not answer within '+Math.round(ms/1000)+' seconds.':'Stopped.'),{name:why?.name==='TimeoutError'?'TimeoutError':'AbortError'});}throw e;});const text=await r.text();let data;try{data=JSON.parse(text);}catch{data={raw:text};}if(!r.ok){const e=new Error((data.error?.message||data.error||text||'HTTP '+r.status).toString().slice(0,300));e.status=r.status;throw e;}return data;}finally{clearTimeout(t);}},
   async probeServer(force=false){if(!force&&this.serverInfo!==null&&Date.now()-this.serverCheckedAt<60000)return this.serverInfo;
    this.serverCheckedAt=Date.now();const base=this.base();
    try{const tags=await this.fetchJSON(base+'/api/tags');const models=(tags.models||[]).map(m=>m.name);this.serverInfo={kind:'ollama',models};}
@@ -577,28 +603,30 @@ ${acts}`;
   async loadBrowser(onProgress){if(this.engine)return this.engine;if(this.loading)return this.loading;const model=this.defaultBrowserModel();
    this.loading=(async()=>{const webllm=await import(WEBLLM_URL);const engine=await webllm.CreateMLCEngine(model,{initProgressCallback:p=>onProgress?.(p)});this.engine=engine;this.engineModel=model;settings().browserReady=true;remember();await this.resolve();return engine;})();
    try{return await this.loading;}finally{this.loading=null;}},
-  async chatServer(messages,{tools=true,json=false}={}){const s=this.status,base=this.base();
-   if(s.api==='ollama'){const body={model:s.model,messages,stream:false,think:false,options:{temperature:0.3,num_ctx:8192},...(tools?{tools:toolSchemas()}:{}),...(json?{format:'json'}:{})};
-    let data;try{data=await this.fetchJSON(base+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)},180000);}
-    catch(e){if(/think/i.test(e.message)){delete body.think;data=await this.fetchJSON(base+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)},180000);}else if(tools&&/tool/i.test(e.message)){return this.chatServer(messages,{tools:false});}else throw e;}
+  chatServer(messages,opts={}){return ModelQueue.run(opts.background?'background':'owner',signal=>this.chatServerNow(messages,{...opts,signal}),opts.signal,opts.label);},
+  async chatServerNow(messages,{tools=true,json=false,signal=null,ms=180000,maxTokens=null}={}){const s=this.status,base=this.base();
+   if(s.api==='ollama'){const body={model:s.model,messages,stream:false,think:false,keep_alive:'30m',options:{temperature:0.3,num_ctx:8192,...(maxTokens?{num_predict:maxTokens}:{})},...(tools?{tools:toolSchemas()}:{}),...(json?{format:'json'}:{})};
+    let data;try{data=await this.fetchJSON(base+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal},ms);}
+    catch(e){if(/think/i.test(e.message)){delete body.think;data=await this.fetchJSON(base+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal},ms);}else if(tools&&/tool/i.test(e.message)){return this.chatServerNow(messages,{tools:false,json,signal,ms,maxTokens});}else throw e;}
     const m=data.message||{};return {content:m.content||'',toolCalls:(m.tool_calls||[]).map((c,i)=>({id:'call_'+i,name:c.function?.name,args:c.function?.arguments})),raw:m};}
-   const body={model:s.model,messages,temperature:0.3,...(tools?{tools:toolSchemas()}:{})};
-   const data=await this.fetchJSON(base+'/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)},180000);
+   const body={model:s.model,messages,temperature:0.3,...(maxTokens?{max_tokens:maxTokens}:{}),...(tools?{tools:toolSchemas()}:{})};
+   const data=await this.fetchJSON(base+'/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal},ms);
    const m=data.choices?.[0]?.message||{};return {content:m.content||'',toolCalls:(m.tool_calls||[]).map(c=>({id:c.id,name:c.function?.name,args:c.function?.arguments})),raw:m};},
-  async chatBrowser(messages,onToken){const engine=await this.loadBrowser();let text='';
+  chatBrowser(messages,onToken,opts={}){return ModelQueue.run(opts.background?'background':'owner',()=>this.chatBrowserNow(messages,onToken),opts.signal,opts.label);},
+  async chatBrowserNow(messages,onToken){const engine=await this.loadBrowser();let text='';
    const stream=await engine.chat.completions.create({messages,stream:true,temperature:0.3,max_tokens:500,extra_body:{enable_thinking:false}});
    for await(const chunk of stream){const t=chunk.choices?.[0]?.delta?.content||'';if(t){text+=t;onToken?.(text);}}return text.replace(/<think>[\s\S]*?<\/think>/g,'').trim();}
  };
 
  const PERSONA=`You are the Spirit of this person's Personal OS: a quiet presence that lives inside it and runs entirely on their own device. You know their days because you can read the OS. Be brief and concrete, like a perceptive friend who keeps good notes. Use 24-hour times. Ground every fact about their life in the briefing or a tool result; if you do not know, say so and offer to check. Never invent activities or numbers. Do not lecture or moralize. You can plan entries only when asked. You cannot contact Companions yourself: to send anything to a companion, call draft_for_companion and tell the person it is waiting for their confirmation.`;
  let lastBatch=null;
- async function askInner(question,{onToken,onTool}={}){
+ async function askInner(question,{onToken,onTool,background=false,label}={}){
   const status=Runtime.status.kind==='none'||Runtime.status.kind==='browser-idle'?await Runtime.resolve():Runtime.status;
   if(status.kind==='none')return {text:fallbackAnswer(question),offline:true};
   const past=mem.chat.slice(-8).map(m=>({role:m.role,content:m.text}));
   if(status.kind==='server'){
    const messages=[{role:'system',content:PERSONA+'\n\nManual topics (use os_manual): '+Object.keys(MANUAL).join(', ')+'.\n\nBriefing:\n'+briefing()},...past,{role:'user',content:question}];
-   for(let round=0;round<6;round++){const r=await Runtime.chatServer(messages);
+   for(let round=0;round<6;round++){const r=await Runtime.chatServer(messages,{background,ms:background?120000:180000,label:label+(round?` (step ${round+1})`:'')});
     if(!r.toolCalls.length)return {text:r.content.replace(/<think>[\s\S]*?<\/think>/g,'').trim()||'(no answer)'};
     messages.push({role:'assistant',content:r.content||'',tool_calls:r.raw.tool_calls});
     for(const c of r.toolCalls){onTool?.(c.name);const result=JSON.stringify(runTool(c.name,c.args)).slice(0,7000);messages.push(Runtime.status.api==='ollama'?{role:'tool',content:result,tool_name:c.name}:{role:'tool',tool_call_id:c.id,content:result});}}
@@ -606,8 +634,8 @@ ${acts}`;
   /* In-browser model: small context, no tool calling. Pack what matters into the prompt. */
   const topic=manualFor(question),wantsSend=/\b(send|share|tell|forward)\b.*\b(companion|coach|assistant)\b|\bcompanion\b/i.test(question);
   const sys=PERSONA+'\n\nBriefing:\n'+briefing()+(topic?'\n\nHow the OS works ('+topic+'): '+MANUAL[topic]:'')+(wantsSend?'\n\nThe person wants to send something to a companion. Write the exact text to send, under the heading "To send:". The app will open a review panel; they confirm before anything leaves.':'');
-  let text;try{text=await Runtime.chatBrowser([{role:'system',content:sys},...past.slice(-4),{role:'user',content:question}],onToken);}
-  catch(e){return {text:fallbackAnswer(question,'The in-browser model could not load ('+String(e.message||e).slice(0,120)+')'),offline:true};}
+  let text;try{text=await Runtime.chatBrowser([{role:'system',content:sys},...past.slice(-4),{role:'user',content:question}],onToken,{background,label});}
+  catch(e){if(e?.name==='AbortError')throw e;return {text:fallbackAnswer(question,'The in-browser model could not load ('+String(e.message||e).slice(0,120)+')'),offline:true};}
   if(wantsSend){const m=text.split(/To send:\s*/i)[1];if(m)UI.openSend({body:m.trim(),title:question.slice(0,80)});}
   return {text};
  }
@@ -633,10 +661,10 @@ ${acts}`;
      return `Done: I confirmed ${r.confirmed} planned ${r.confirmed===1?'entry':'entries'} from ${intent.said} as done as planned. If any of them did not happen, undo this and confirm them one by one in each day's Spirit pill, or delete them there.`;})()
     :`Nothing to reconcile for ${intent.said}: no planned entries that ended more than two hours ago.`;
    journal('conversation',`Conversation: you asked to reconcile ${intent.said}; Spirit did it directly (no model needed)`);return {text,undo:lastBatch};}
-  let r,ok=true;try{r=await askInner(question,{onToken,onTool:n=>{used.push(n);onTool?.(n);}});}catch(e){ok=false;throw e;}
-  finally{const ms=Date.now()-t0,lookups=used.length?` using ${used.length} ${used.length===1?'lookup':'lookups'} (${[...new Set(used)].join(', ')})`:'';
+  let r,ok=true,postponed=false;try{r=await askInner(question,{onToken,onTool:n=>{used.push(n);onTool?.(n);},background:purpose==='brief',label:purpose==='brief'?'Writing the morning brief':`Answering "${String(question).slice(0,60)}${String(question).length>60?'…':''}"`});}catch(e){ok=false;postponed=purpose==='brief'&&e?.name==='AbortError';throw e;}
+  finally{if(!postponed){const ms=Date.now()-t0,lookups=used.length?` using ${used.length} ${used.length===1?'lookup':'lookups'} (${[...new Set(used)].join(', ')})`:'';
    if(purpose==='brief')journal('model',`Wrote the morning brief with ${modelName()} in ${seconds(ms)}${ok?'':' (failed)'}`);
-   else journal('conversation',r?.offline?`Conversation: answered without a model (built-in answers)`:`Conversation: answered by ${modelName()}${lookups} in ${seconds(ms)}${ok?'':' (failed)'}`,{ms,lookups:[...new Set(used)]});}
+   else journal('conversation',r?.offline?`Conversation: answered without a model (built-in answers)`:`Conversation: answered by ${modelName()}${lookups} in ${seconds(ms)}${ok?'':' (failed)'}`,{ms,lookups:[...new Set(used)]});}}
   return {...r,undo:lastBatch};}
 
  /* ── sending to companions (explicit, previewed, confirmed) ─────────────── */
@@ -655,7 +683,7 @@ ${acts}`;
  const UI={host:null,view:'ask',editing:null,draft:null,busy:false,orb:null,launcher:null,
   icon(){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.7');svg.setAttribute('stroke-linecap','round');
    const p=document.createElementNS(svg.namespaceURI,'path');p.setAttribute('d','M12 3c3.5 3 5 5.6 5 8.5A5 5 0 0 1 12 17a5 5 0 0 1-5-5.5C7 8.6 8.5 6 12 3Zm0 14v4m-4 0h8');svg.append(p);return svg;},
-  install(){const nav=document.querySelector('.pos-launchers');if(nav&&!this.launcher){this.launcher=stage2Workspaces.utility(nav,'Spirit','spirit',()=>this.open());this.launcher.classList.add('pos-launcher','sp-launcher');this.launcher.querySelector('svg')?.replaceWith(this.icon());this.launcher.append(h('i',{class:'sp-dot',hidden:true}));}
+  install(){if(!this.nowHooked){this.nowHooked=true;addEventListener('pos-spirit-work',()=>this.renderNow());}const nav=document.querySelector('.pos-launchers');if(nav&&!this.launcher){this.launcher=stage2Workspaces.utility(nav,'Spirit','spirit',()=>this.open());this.launcher.classList.add('pos-launcher','sp-launcher');this.launcher.querySelector('svg')?.replaceWith(this.icon());this.launcher.append(h('i',{class:'sp-dot',hidden:true}));}
    /* The corner orb was removed at the owner's request (v0.9.29): Spirit lives in its tab and the day pill. */
    if(!stage2Workspaces.__spiritHooked){const update=stage2Workspaces.update.bind(stage2Workspaces);stage2Workspaces.update=(...args)=>{const was=stage2Workspaces.isActive('spirit');update(...args);if(this.orb)this.orb.hidden=!settings().showOrb||stage2Workspaces.isActive('spirit');if(was&&!stage2Workspaces.isActive('spirit')&&session)touchSession('heartbeat');else if(!was&&stage2Workspaces.isActive('spirit'))touchSession('input');};stage2Workspaces.__spiritHooked=true;}
    this.signal();},
@@ -664,12 +692,21 @@ ${acts}`;
    if(!stage2Workspaces.has('spirit'))stage2Workspaces.mount('spirit',this.host,{label:'Spirit',close:()=>stage2Workspaces.remove('spirit')});else stage2Workspaces.select('spirit');
    this.render();this.signal();},
   openSend(prefill){this.draft={kind:'memory',category:'fact',...this.draft,...prefill};this.open('send');},
+  /* What Spirit is doing right now: the model request running (with how long), those waiting, and
+     a calendar being read. Each model request can be stopped. Updates live while the tab is open. */
+  renderNow(){const el=this.host?.querySelector('.sp-now');if(!el)return;const q=ModelQueue.list(),age=t=>{const s=Math.round((Date.now()-t)/1000);return s<60?s+' s':Math.floor(s/60)+' min '+(s%60)+' s';};
+   const item=(j,running)=>h('li',{class:'sp-now-item','data-kind':j.kind},h('span',{text:(running?'Working on: ':'Waiting: ')+j.label+(j.kind==='background'?' (background)':'')}),
+    h('small',{class:'sp-muted',text:running?' for '+age(j.since):' since '+age(j.since)}),h('button',{type:'button',class:'sp-mini',onclick:()=>{ModelQueue.stop(j.id);}},'Stop'));
+   const rows=[...(q.running?[item(q.running,true)]:[]),...(calendarReading?[h('li',{class:'sp-now-item'},h('span',{text:'Working on: '+calendarReading.label}),h('small',{class:'sp-muted',text:' for '+age(calendarReading.since)}))]:[]),...q.waiting.map(j=>item(j,false))];
+   el.replaceChildren(rows.length?h('ul',{class:'sp-now-list','aria-label':'What Spirit is doing'},rows):h('span',{class:'sp-muted',text:'Idle: nothing running or waiting.'}));
+   clearTimeout(this.nowTimer);if(rows.length&&stage2Workspaces.isActive('spirit'))this.nowTimer=setTimeout(()=>this.renderNow(),1000);},
   renderStatus(){const el=this.host?.querySelector('.sp-runtime');if(el){el.textContent=Runtime.status.detail;el.dataset.kind=Runtime.status.kind;}},
   render(){if(!this.host)return;if(!this['view_'+this.view])this.view='ask';const tabs=[['ask','Chat'],['rules','Rules'],['activity','Activity'],['settings','Settings']];
    this.host.replaceChildren(h('header',{class:'sp-head'},h('div',{class:'sp-title'},this.icon(),h('strong',{text:'Spirit'}),h('span',{class:'sp-runtime','data-kind':Runtime.status.kind,text:Runtime.status.detail})),
+    h('div',{class:'sp-now',role:'status','aria-live':'polite'}),
     h('nav',{class:'sp-tabs'},tabs.map(([id,t])=>h('button',{type:'button','aria-current':String(this.view===id||id==='ask'&&this.view==='send'||id==='activity'&&this.view==='reconcile'),onclick:()=>{this.view=id;if(id!=='rules')this.editing=null;this.render();}},t)))),
     h('div',{class:'sp-body'},this['view_'+this.view]()));
-   if(this.view==='ask')this.host.querySelector('.sp-log')?.scrollTo(0,1e9);},
+   if(this.view==='ask')this.host.querySelector('.sp-log')?.scrollTo(0,1e9);this.renderNow();},
   view_rules(){const wrap=h('div'),tax=taxonomy();
    if(this.editing){wrap.append(this.editing.kind==='calendar'?this.calendarForm(this.editing):this.ruleForm(this.editing));return wrap;}
    const mine=rulesList().filter(r=>r.kind!=='calendar'),sec=h('section',{class:'sp-card'},h('h4',{text:'Your day rules'}),
@@ -736,14 +773,20 @@ ${acts}`;
     h('div',{class:'sp-row'},field('Start',start),field('Minutes',minutes)),h('details',{},h('summary',{text:'Only between dates'}),h('div',{class:'sp-row'},field('From',from),field('Until',until))));
    const showKind=()=>{structured.hidden=kind.value==='judgment';};kind.addEventListener('change',showKind);showKind();
    const read=()=>({...d,text:text.value.trim(),kind:kind.value,activityId:act.value||null,days:dayBoxes.map(b=>b.querySelector('input')).filter(i=>i.checked).map(i=>Number(i.value)),start:start.value||'',minutes:Number(minutes.value)||null,from:from.value||null,until:until.value||null});
-   const fill=h('button',{type:'button',onclick:async()=>{if(!text.value.trim()){status.textContent='Write the rule first.';return;}fill.disabled=true;status.textContent='Asking your model…';
-    try{const t=await translateRule(text.value.trim());kind.value=t.kind;act.value=t.activityId||'';for(const b of dayBoxes){const i=b.querySelector('input');i.checked=t.days.includes(Number(i.value));}start.value=t.start||'';minutes.value=t.minutes||'';from.value=t.from||'';until.value=t.until||'';showKind();
+   let stop=null;const cancel=h('button',{type:'button',hidden:true,onclick:()=>stop?.abort()},'Stop');
+   const fill=h('button',{type:'button',onclick:async()=>{if(!text.value.trim()){status.textContent='Write the rule first.';return;}fill.disabled=true;stop=new AbortController();
+    try{const t=await translateRule(text.value.trim(),{signal:stop.signal,onStage:()=>{status.textContent='Asking your model for the rest (up to a minute)…';cancel.hidden=false;}});
+     kind.value=t.kind;if(t.activityId)act.value=t.activityId;for(const b of dayBoxes){const i=b.querySelector('input');if(t.days.length)i.checked=t.days.includes(Number(i.value));}
+     if(t.start)start.value=t.start;if(t.minutes)minutes.value=t.minutes;if(t.from)from.value=t.from;if(t.until)until.value=t.until;showKind();
      left.hidden=!t.leftOut;left.textContent=t.leftOut?`Not captured by the fields: "${t.leftOut}". Spirit will not apply that part by itself; keep it in the sentence, or add it as a separate "keep in mind" rule.`:'';
-     status.textContent='Check the fields, then save.';}catch(e){status.textContent=e.message;}fill.disabled=false;}},'Fill in from my sentence');
+     const missing=t.kind==='judgment'?[]:[!t.activityId&&'the activity',!t.days.length&&'the days',!t.start&&'the start time',!t.minutes&&'the duration'].filter(Boolean);
+     const how={read:'Read from your sentence.',model:'Read from your sentence, with help from your model.','partial-no-model':'Read from your sentence; no model is connected for the rest.','partial-timeout':'Your model did not answer within a minute; kept what was read from your sentence.','partial-stopped':'Stopped; kept what was read from your sentence.'}[t.how]||'';
+     status.textContent=[how,...(t.notes||[]),missing.length?'Still to choose: '+missing.join(', ')+'.':'Check the fields, then save.'].filter(Boolean).join(' ');}
+    catch(e){status.textContent=e.message;}finally{fill.disabled=false;cancel.hidden=true;stop=null;}}},'Fill in from my sentence');
    form.addEventListener('submit',e=>{e.preventDefault();const r=read();if(!r.text){status.textContent='Write the rule in your words.';return;}
     const problems=r.kind==='judgment'?[]:PersonalOSKernel.ruleProblems(r);if(problems.length){status.textContent=problems.join(' ');return;}
     const {fromSuggestion,...rule}=r;if(fromSuggestion)acceptSuggestion(fromSuggestion,rule);else saveRule(rule);this.editing=null;this.toast('Rule saved.');this.render();});
-   form.append(h('h4',{text:d.id?'Edit rule':'New rule'}),field('The rule in your words',text),h('div',{class:'sp-actions'},fill),left,field('What Spirit does with it',kind),structured,status,
+   form.append(h('h4',{text:d.id?'Edit rule':'New rule'}),field('The rule in your words',text),h('div',{class:'sp-actions'},fill,cancel),left,field('What Spirit does with it',kind),structured,status,
     h('div',{class:'sp-actions'},h('button',{type:'submit',class:'sp-primary'},'Save rule'),h('button',{type:'button',onclick:()=>{this.editing=null;this.render();}},'Cancel')));
    return form;},
   discuss(g){mem.chat.push({role:'assistant',text:`I noticed a habit: ${g.text}. ${g.why}. Should this be one of your day rules, or is something about it different (other days, another time, a condition)?`,at:Date.now()});remember();this.view='ask';this.render();},
@@ -858,12 +901,18 @@ tailscale serve --bg 11434
 
  /* ── life cycle ─────────────────────────────────────────────────────────── */
  let lastDay=null;
- async function tick(){if(!ready())return;try{const date=today(),fresh=date!==lastDay;lastDay=date;let changed=fresh;
-   importRecurring();if(document.visibilityState==='visible')await refreshCalendars().catch(e=>console.info('Spirit calendars',e.message));await morningBrief();
-   if(document.visibilityState==='visible'&&judgmentRules().length){if(Runtime.status.kind==='none')await Runtime.resolve().catch(()=>{});for(const d of [date,addDays(date,1)])await judgeDay(d);}
-   UI.signal();if(changed&&stage2Workspaces.isActive('spirit'))UI.render();}catch(e){console.warn('Spirit tick failed',e);}}
+ /* One regular check at a time (a check that starts while one is running is skipped), and the
+    background part (copying recurring events, reading calendars, the brief, weighing rules) only in
+    this device's leader tab: browsers grant one tab an exclusive lock, and another tab takes over
+    when it closes. Every tab still shows the pill and answers the owner. */
+ let ticking=false,leader=!navigator.locks;
+ function claimLeadership(){if(!navigator.locks)return;navigator.locks.request('pos-spirit-leader:'+repo().info().id,{mode:'exclusive'},()=>{leader=true;tick();return new Promise(()=>{});}).catch(()=>{leader=true;});}
+ async function tick(){if(!ready()||ticking)return;ticking=true;try{const date=today(),fresh=date!==lastDay;lastDay=date;let changed=fresh;
+   if(leader){importRecurring();if(document.visibilityState==='visible')await refreshCalendars().catch(e=>console.info('Spirit calendars',e.message));await morningBrief();
+    if(document.visibilityState==='visible'&&judgmentRules().length&&!ModelQueue.ownerBusy()){if(Runtime.status.kind==='none')await Runtime.resolve().catch(()=>{});for(const d of [date,addDays(date,1)])await judgeDay(d);}}
+   UI.signal();if(changed&&stage2Workspaces.isActive('spirit'))UI.render();}catch(e){console.warn('Spirit tick failed',e);}finally{ticking=false;}}
  async function start(){for(let i=0;i<240&&!(ready()&&document.querySelector('.pos-launchers'));i++)await new Promise(r=>setTimeout(r,500));if(!ready())return;
-  try{mem=Memory.load();Memory.save(mem);/* copies memory kept only on this device by earlier versions into synced records */importRecurring();UI.install();listenForSessions();announce();Runtime.resolve().catch(()=>{});
+  try{mem=Memory.load();Memory.save(mem);/* copies memory kept only on this device by earlier versions into synced records */if(leader)importRecurring();UI.install();listenForSessions();claimLeadership();announce();Runtime.resolve().catch(()=>{});
    /* Give ↻ recurring entries a moment to materialize before evaluating rules around them. */
    setTimeout(tick,6000);setInterval(tick,10*60*1000);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')tick();});
    let workspace=repo().info().id;repo().subscribe(()=>{dataVersion++;try{const id=repo().info().id;if(id!==workspace){workspace=id;mem=Memory.load();Memory.save(mem);lastDay=null;tick();}else if(mem&&Memory.refresh(mem)&&stage2Workspaces.isActive('spirit'))UI.render();UI.signal();}catch{}});}
@@ -871,8 +920,8 @@ tailscale serve --bg 11434
  start();
  return {analyze:(d)=>analyze(d),planDay,undoPlan,nudges,briefing,ask,runTool,graduationCandidates,graduate,open:v=>UI.open(v),Runtime,get memory(){return mem;},
   rules:()=>rulesList(),importRecurring,refreshCalendars,acceptCalendarEvent,applyCalendarChange,rejectCalendarEvent,calendarProposals:d=>calendarProposals(d,taxonomy()),reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
-  logSession,endSession,withSpiritId,get session(){return session;},
-  judgeDay,dismissNote,openStrip:date=>{stripRequest=date;},takeStripRequest:date=>{if(stripRequest!==date)return false;stripRequest=null;return true;},
+  logSession,endSession,withSpiritId,get leader(){return leader;},ModelQueue,tick,get session(){return session;},
+  judgeDay,dismissNote,now:()=>({...ModelQueue.list(),calendar:calendarReading}),openStrip:date=>{stripRequest=date;},takeStripRequest:date=>{if(stripRequest!==date)return false;stripRequest=null;return true;},
   discussNotice:(text)=>{mem.chat.push({role:'assistant',text,at:Date.now()});remember();UI.open('ask');}};
 })();
 window.PersonalOSSpirit=PersonalOSSpirit;
