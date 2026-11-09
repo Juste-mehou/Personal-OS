@@ -1,0 +1,203 @@
+-- Stage B. Apply after 005 as postgres. Does not enable AI work or cron.
+begin;
+create table if not exists pos_companion.work_accounts(owner_id uuid primary key,daily_cents integer not null check(daily_cents between 1 and 10000),monthly_cents integer not null check(monthly_cents between 1 and 100000));
+create table if not exists pos_companion.work_settings(
+ owner_id uuid not null,companion_id uuid not null,revision integer not null default 1,
+ enabled boolean not null default false,scheduled boolean not null default false,
+ local_time time not null default '07:00',timezone text not null default 'America/New_York',days integer[] not null default array[1,2,3,4,5],
+ assignment text not null default 'Advance the highest-priority unblocked work. Ask focused questions when context is missing.',
+ per_run_cents integer not null check(per_run_cents between 1 and 1000),next_run timestamptz,
+ primary key(owner_id,companion_id),foreign key(owner_id,companion_id) references pos_companion.companions(owner_id,id)
+);
+create table if not exists pos_companion.runs(
+ id uuid primary key default gen_random_uuid(),owner_id uuid not null,companion_id uuid not null,
+ trigger_key text not null,state text not null default 'queued' check(state in ('queued','generating','checkpointed','completed','waiting_for_owner','partial','failed','cancelled')),
+ created_at timestamptz not null default now(),updated_at timestamptz not null default now(),
+ lease uuid,lease_until timestamptz,input jsonb,input_revision bigint,
+ reservation_cents integer not null default 0,bill_at timestamptz,charged_cents integer,
+ checkpoint jsonb,usage jsonb,error text,model text,
+ unique(owner_id,companion_id,trigger_key),foreign key(owner_id,companion_id) references pos_companion.companions(owner_id,id)
+);
+create unique index if not exists companion_one_active on pos_companion.runs(owner_id,companion_id) where state in ('queued','generating','checkpointed');
+create index if not exists companion_run_history on pos_companion.runs(owner_id,companion_id,created_at desc,id);
+create table if not exists pos_companion.worker_health(id integer primary key check(id=1),last_seen timestamptz not null,ready boolean not null,model text,error text);
+alter table pos_companion.work_accounts enable row level security;
+alter table pos_companion.work_settings enable row level security;
+alter table pos_companion.runs enable row level security;
+alter table pos_companion.worker_health enable row level security;
+revoke all on all tables in schema pos_companion from public,anon,authenticated;
+alter table pos_companion.audit drop constraint if exists audit_actor_check;
+alter table pos_companion.audit add constraint audit_actor_check check(actor in ('owner','worker'));
+
+create or replace function pos_companion.next_slot(t time,z text,days integer[],after_time timestamptz) returns timestamptz
+language sql stable set search_path='' as $$
+ select min(slot) from (select ((after_time at time zone z)::date+i+t) at time zone z as slot,extract(isodow from (after_time at time zone z)::date+i)::int as weekday from generate_series(0,8) i) s where slot>after_time and weekday=any(days)
+$$;
+revoke all on function pos_companion.next_slot(time,text,integer[],timestamptz) from public,anon,authenticated;
+
+create or replace function public.pos_companion_work_v1(p_request jsonb) returns jsonb
+language plpgsql security definer set search_path='' set statement_timeout='10s' as $$
+declare u uuid:=auth.uid();cid uuid:=(p_request->>'companionId')::uuid;a text:=p_request->>'action';c pos_companion.companions;s pos_companion.work_settings;
+ p jsonb;acc pos_companion.work_accounts;h pos_companion.worker_health;r pos_companion.runs;req uuid;receipt pos_companion.receipts;result jsonb;expected integer;d integer[];x text;
+begin
+ if u is null or not exists(select 1 from pos_private.owner_access where user_id=u) then raise exception 'Workspace access is not enabled';end if;
+ if p_request->>'protocolVersion' is distinct from '1' or octet_length(p_request::text)>10000 then raise exception 'Unsupported work request';end if;
+ for x in select jsonb_object_keys(p_request) loop
+  if x not in ('protocolVersion','action','companionId','requestId','settings','expectedRevision','runId') then raise exception 'Unknown work field';end if;
+ end loop;
+ select * into c from pos_companion.companions where owner_id=u and id=cid;
+ if not found then raise exception 'Companion not found or unavailable';end if;
+ perform pg_advisory_xact_lock(hashtextextended(u::text,1705));
+ select * into s from pos_companion.work_settings where owner_id=u and companion_id=cid;
+ select * into acc from pos_companion.work_accounts where owner_id=u;
+ if a='work_status' then
+  select * into h from pos_companion.worker_health where id=1;
+  return jsonb_build_object('settings',to_jsonb(s),'account',to_jsonb(acc),'worker',to_jsonb(h),
+   'nextOccurrences',coalesce((with recursive slots(t,i) as (select s.next_run,1 union all select pos_companion.next_slot(s.local_time,s.timezone,s.days,t),i+1 from slots where i<5 and t is not null) select jsonb_agg(t order by i) from slots where t is not null),'[]'::jsonb),
+   'runs',coalesce((select jsonb_agg(jsonb_build_object('id',v.id,'state',v.state,'created_at',v.created_at,'updated_at',v.updated_at,'checkpoint',v.checkpoint,'error',v.error,'reservation_cents',v.reservation_cents,'charged_cents',v.charged_cents,'model',v.model) order by v.created_at desc,v.id) from (select * from pos_companion.runs where owner_id=u and companion_id=cid order by created_at desc,id limit 30) v),'[]'::jsonb),
+   'todayCents',coalesce((select sum(coalesce(charged_cents,reservation_cents)) from pos_companion.runs where owner_id=u and (bill_at at time zone 'UTC')::date=(now() at time zone 'UTC')::date),0));
+ end if;
+ if a not in ('work_settings','work_run','work_cancel') or a is null then raise exception 'Unsupported work action';end if;
+ req:=(p_request->>'requestId')::uuid;if req is null then raise exception 'Request identity is required';end if;
+ select * into receipt from pos_companion.receipts where owner_id=u and request_id=req;
+ if found then if receipt.request_body<>p_request then raise exception 'Request identity reused';end if;return receipt.result;end if;
+ if a='work_settings' then
+  expected:=(p_request->>'expectedRevision')::int;
+  if expected is distinct from coalesce(s.revision,0) then return jsonb_build_object('conflict',true,'current',to_jsonb(s));end if;
+  p:=p_request->'settings';if jsonb_typeof(p) is distinct from 'object' then raise exception 'Settings are required';end if;
+  for x in select jsonb_object_keys(p) loop if x not in ('enabled','scheduled','time','timezone','days','assignment','perRunCents','dailyCents','monthlyCents') then raise exception 'Unknown setting';end if;end loop;
+  if jsonb_typeof(p->'enabled') is distinct from 'boolean' or jsonb_typeof(p->'scheduled') is distinct from 'boolean' or jsonb_typeof(p->'days') is distinct from 'array' then raise exception 'Invalid switches or days';end if;
+  if coalesce(p->>'time','')!~'^([01][0-9]|2[0-3]):[0-5][0-9]$' or not exists(select 1 from pg_catalog.pg_timezone_names where name=p->>'timezone') then raise exception 'Valid time and timezone are required';end if;
+  select array_agg(distinct v::int) into d from jsonb_array_elements_text(p->'days') v;
+  if coalesce(array_length(d,1),0)=0 or not d<@array[1,2,3,4,5,6,7] then raise exception 'Choose valid weekdays';end if;
+  if coalesce(length(btrim(p->>'assignment')),0) not between 1 and 4000 then raise exception 'Assignment is required (up to 4000 characters)';end if;
+  if (p->>'enabled')::boolean and c.config->>'status'='paused' then raise exception 'Change companion state from Paused to Setup in Instructions first';end if;
+  insert into pos_companion.work_accounts values(u,(p->>'dailyCents')::int,(p->>'monthlyCents')::int) on conflict(owner_id) do update set daily_cents=excluded.daily_cents,monthly_cents=excluded.monthly_cents;
+  insert into pos_companion.work_settings(owner_id,companion_id,revision,enabled,scheduled,local_time,timezone,days,assignment,per_run_cents,next_run)
+   values(u,cid,coalesce(s.revision,0)+1,(p->>'enabled')::boolean,(p->>'scheduled')::boolean,(p->>'time')::time,p->>'timezone',d,p->>'assignment',(p->>'perRunCents')::int,pos_companion.next_slot((p->>'time')::time,p->>'timezone',d,now()))
+   on conflict(owner_id,companion_id) do update set revision=excluded.revision,enabled=excluded.enabled,scheduled=excluded.scheduled,local_time=excluded.local_time,timezone=excluded.timezone,days=excluded.days,assignment=excluded.assignment,per_run_cents=excluded.per_run_cents,next_run=excluded.next_run returning * into s;
+  if not s.enabled then update pos_companion.runs set state='cancelled',lease=null,lease_until=null,updated_at=now() where owner_id=u and companion_id=cid and state in ('queued','generating','checkpointed');end if;
+  result:=jsonb_build_object('settings',to_jsonb(s));
+  insert into pos_companion.audit(owner_id,companion_id,target_id,kind,after_value,request_id) values(u,cid,cid,'work-settings',to_jsonb(s),req);
+ elsif a='work_run' then
+  if s.enabled is distinct from true or c.config->>'status'='paused' then raise exception 'Enable AI work in Work routine first';end if;
+  if not exists(select 1 from pos_companion.worker_health where id=1 and ready and last_seen>now()-interval '10 minutes') then raise exception 'Worker is not ready. Complete the Stage B server setup first';end if;
+  select * into r from pos_companion.runs where owner_id=u and companion_id=cid and state in ('queued','generating','checkpointed');
+  if not found then insert into pos_companion.runs(owner_id,companion_id,trigger_key) values(u,cid,'manual:'||req) returning * into r;end if;
+  result:=jsonb_build_object('runId',r.id);
+ else
+  update pos_companion.runs set state='cancelled',lease=null,lease_until=null,updated_at=now() where owner_id=u and companion_id=cid and id=(p_request->>'runId')::uuid and state in ('queued','generating','checkpointed') returning * into r;
+  if not found then raise exception 'Active run not found';end if;result:=jsonb_build_object('runId',r.id);
+ end if;
+ insert into pos_companion.receipts(owner_id,request_id,request_body,result) values(u,req,p_request,result);return result;
+end $$;
+revoke all on function public.pos_companion_work_v1(jsonb) from public,anon,authenticated;
+grant execute on function public.pos_companion_work_v1(jsonb) to authenticated;
+
+create or replace function public.pos_companion_worker_v1(p_request jsonb) returns jsonb
+language plpgsql security definer set search_path='' set statement_timeout='15s' as $$
+declare a text:=p_request->>'action';r pos_companion.runs;s pos_companion.work_settings;c pos_companion.companions;acc pos_companion.work_accounts;
+ data jsonb;selected jsonb:='[]';item jsonb;prior jsonb;watermark bigint;reserved integer;dayused bigint;monthused bigint;token uuid;outcome jsonb;proposal jsonb;k text;mid uuid;rid uuid;title text;payload jsonb;charge integer;refs jsonb;created integer:=0;
+begin
+ -- EXECUTE is granted only to service_role; never to a browser or anon.
+ if a='dispatch' then
+  insert into pos_companion.worker_health values(1,now(),(p_request->>'ready')::boolean,left(p_request->>'model',120),left(p_request->>'error',300)) on conflict(id) do update set last_seen=excluded.last_seen,ready=excluded.ready,model=excluded.model,error=excluded.error;
+  -- Do not repeat a possibly paid call after lease expiry. Preserve reservation.
+  update pos_companion.runs set state='failed',error='Worker interrupted after reservation. Cost may have been incurred; no automatic paid retry.',lease=null,lease_until=null,updated_at=now() where state='generating' and lease_until<now();
+  if (p_request->>'ready')::boolean then
+   for s in select w.* from pos_companion.work_settings w join pos_companion.companions v on v.owner_id=w.owner_id and v.id=w.companion_id where w.enabled and w.scheduled and w.next_run<=now() and v.config->>'status'<>'paused' order by w.next_run limit 20 for update of w skip locked loop
+    if exists(select 1 from pos_private.owner_access where user_id=s.owner_id) then
+     insert into pos_companion.runs(owner_id,companion_id,trigger_key) select s.owner_id,s.companion_id,'scheduled:'||s.next_run::text where not exists(select 1 from pos_companion.runs where owner_id=s.owner_id and companion_id=s.companion_id and state in ('queued','generating','checkpointed')) on conflict do nothing;
+    end if;
+    update pos_companion.work_settings set next_run=pos_companion.next_slot(s.local_time,s.timezone,s.days,now()) where owner_id=s.owner_id and companion_id=s.companion_id;
+   end loop;
+  end if;return jsonb_build_object('ok',true);
+ elsif a='claim' then
+  select * into r from pos_companion.runs where state in ('queued','checkpointed') and (lease_until is null or lease_until<now()) order by created_at,id limit 1;
+  if not found then return jsonb_build_object('job',null);end if;
+  perform pg_advisory_xact_lock(hashtextextended(r.owner_id::text,1705));
+  select * into r from pos_companion.runs where id=r.id and state in ('queued','checkpointed') and (lease_until is null or lease_until<now()) for update skip locked;
+  if not found then return jsonb_build_object('job',null);end if;
+  select * into s from pos_companion.work_settings where owner_id=r.owner_id and companion_id=r.companion_id;
+  select * into c from pos_companion.companions where owner_id=r.owner_id and id=r.companion_id;
+  if s.enabled is distinct from true or c.config->>'status'='paused' or not exists(select 1 from pos_private.owner_access where user_id=r.owner_id) then
+   update pos_companion.runs set state='cancelled',updated_at=now() where id=r.id;return jsonb_build_object('job',null);
+  end if;
+  token:=gen_random_uuid();
+  if r.state='checkpointed' then
+   update pos_companion.runs set lease=token,lease_until=now()+interval '2 minutes',updated_at=now() where id=r.id;
+   return jsonb_build_object('job',jsonb_build_object('id',r.id,'lease',token,'phase','commit'));
+  end if;
+  reserved:=(p_request->>'reservationCents')::int;
+  if reserved is null or reserved<1 then raise exception 'Positive reservation required';end if;
+  select * into acc from pos_companion.work_accounts where owner_id=r.owner_id;
+  select coalesce(sum(coalesce(charged_cents,reservation_cents)) filter(where (bill_at at time zone 'UTC')::date=(now() at time zone 'UTC')::date),0),coalesce(sum(coalesce(charged_cents,reservation_cents)) filter(where date_trunc('month',bill_at at time zone 'UTC')=date_trunc('month',now() at time zone 'UTC')),0) into dayused,monthused from pos_companion.runs where owner_id=r.owner_id;
+  if acc.owner_id is null or reserved>s.per_run_cents or dayused+reserved>acc.daily_cents or monthused+reserved>acc.monthly_cents then
+   update pos_companion.runs set state='failed',error='Budget cap reached or per-run cap below model reservation. No model call was made.',updated_at=now() where id=r.id;return jsonb_build_object('job',null);
+  end if;
+  -- Bounded, explicit context. Full source ingestion/retrieval comes later.
+  for item in select to_jsonb(v) from pos_companion.records v where owner_id=r.owner_id and companion_id=r.companion_id order by updated_at desc,id limit 60 loop
+   if octet_length(selected::text)+octet_length(item::text)<32000 then selected:=selected||jsonb_build_array(item);end if;
+  end loop;
+  select checkpoint->>'handover' into title from pos_companion.runs where owner_id=r.owner_id and companion_id=r.companion_id and state in ('completed','waiting_for_owner') order by created_at desc,id limit 1;
+  select coalesce(max(seq),0) into watermark from pos_companion.audit where owner_id=r.owner_id and companion_id=r.companion_id;
+  data:=jsonb_build_object('instructions',c.config,'assignment',s.assignment,'records',selected,'previousHandover',title,'coverage',jsonb_build_object('included',jsonb_array_length(selected),'total',(select count(*) from pos_companion.records where owner_id=r.owner_id and companion_id=r.companion_id)),'asOf',now());
+  if octet_length(data::text)>48000 then update pos_companion.runs set state='failed',error='Context exceeds safe input size; shorten instructions.',updated_at=now() where id=r.id;return jsonb_build_object('job',null);end if;
+  update pos_companion.runs set state='generating',input=data,input_revision=watermark,lease=token,lease_until=now()+interval '2 minutes',reservation_cents=reserved,bill_at=now(),model=left(p_request->>'model',120),updated_at=now() where id=r.id;
+  return jsonb_build_object('job',jsonb_build_object('id',r.id,'lease',token,'phase','generate','input',data));
+ elsif a in ('checkpoint','commit','fail') then
+  select * into r from pos_companion.runs where id=(p_request->>'runId')::uuid;
+  if not found then raise exception 'Run not found';end if;
+  perform pg_advisory_xact_lock(hashtextextended(r.owner_id::text,1705));
+  select * into r from pos_companion.runs where id=(p_request->>'runId')::uuid for update;
+  if r.lease is distinct from (p_request->>'lease')::uuid or r.lease_until<now() or r.state not in ('generating','checkpointed') then raise exception 'Run lease expired or cancelled';end if;
+  if a='fail' then
+   if r.state='generating' then update pos_companion.runs set state='failed',error=left(p_request->>'error',500),lease=null,lease_until=null,updated_at=now() where id=r.id;end if;
+   return jsonb_build_object('ok',true);
+  elsif a='checkpoint' then
+   if r.state='checkpointed' then return jsonb_build_object('ok',true);end if;
+   outcome:=p_request->'output';
+   if jsonb_typeof(outcome) is distinct from 'object' or jsonb_typeof(outcome->'summary') is distinct from 'string' or length(outcome->>'summary')>8000 or jsonb_typeof(outcome->'handover') is distinct from 'string' or length(outcome->>'handover')>6000 or jsonb_typeof(outcome->'waitingForOwner') is distinct from 'boolean' or jsonb_typeof(outcome->'proposals') is distinct from 'array' or jsonb_array_length(outcome->'proposals')>3 or octet_length(outcome::text)>20000 then raise exception 'Invalid worker output';end if;
+   for proposal in select value from jsonb_array_elements(outcome->'proposals') loop
+    if coalesce(proposal->>'kind','') not in ('task','question','memory') or jsonb_typeof(proposal->'title') is distinct from 'string' or coalesce(length(btrim(proposal->>'title')),0) not between 1 and 200 or jsonb_typeof(proposal->'body') is distinct from 'string' or length(proposal->>'body')>4000 or jsonb_typeof(proposal->'evidenceIds') is distinct from 'array' or jsonb_array_length(proposal->'evidenceIds')>10 then raise exception 'Invalid proposal';end if;
+    if proposal->>'matterId' is not null and not exists(select 1 from jsonb_array_elements(r.input->'records') v where v->>'id'=proposal->>'matterId' and v->>'kind'='matter') then raise exception 'Unauthorized matter reference';end if;
+    for refs in select value from jsonb_array_elements(proposal->'evidenceIds') loop
+     if not exists(select 1 from jsonb_array_elements(r.input->'records') v where v->>'id'=refs#>>'{}') then raise exception 'Unknown evidence reference';end if;
+    end loop;
+   end loop;
+   charge:=(p_request->>'chargedCents')::int;if charge is null or charge<0 or charge>r.reservation_cents then raise exception 'Usage exceeded reservation; check model pricing configuration';end if;
+   update pos_companion.runs set state='checkpointed',checkpoint=outcome,usage=p_request->'usage',charged_cents=charge,lease_until=null,updated_at=now() where id=r.id;
+   return jsonb_build_object('ok',true);
+  else
+   if r.state<>'checkpointed' or r.lease_until is null then raise exception 'A claimed checkpoint is required';end if;
+   select * into s from pos_companion.work_settings where owner_id=r.owner_id and companion_id=r.companion_id;
+   select * into c from pos_companion.companions where owner_id=r.owner_id and id=r.companion_id;
+   if not s.enabled or c.config->>'status'='paused' or not exists(select 1 from pos_private.owner_access where user_id=r.owner_id) then
+    update pos_companion.runs set state='cancelled',lease=null,lease_until=null,updated_at=now() where id=r.id;return jsonb_build_object('ok',true);
+   end if;
+   select coalesce(max(seq),0) into watermark from pos_companion.audit where owner_id=r.owner_id and companion_id=r.companion_id;
+   if watermark<>r.input_revision then
+    update pos_companion.runs set state='partial',error='Your records or instructions changed during this run. Candidate briefing retained; no proposed records were applied.',lease=null,lease_until=null,updated_at=now() where id=r.id;return jsonb_build_object('ok',true);
+   end if;
+   for proposal in select value from jsonb_array_elements(r.checkpoint->'proposals') loop
+    k:=proposal->>'kind';title:=btrim(proposal->>'title');mid:=(proposal->>'matterId')::uuid;
+    if exists(select 1 from pos_companion.records where owner_id=r.owner_id and companion_id=r.companion_id and kind=k and lower(btrim(pos_companion.records.payload->>'title'))=lower(title)) then continue;end if;
+    if (select count(*) from pos_companion.records where owner_id=r.owner_id and companion_id=r.companion_id)>=1000 then exit;end if;
+    payload:=jsonb_build_object('title',title,'body',proposal->>'body','status',case when k='memory' then 'needs-review' else 'open' end);
+    if k='task' then payload:=payload||'{"priority":"normal","dateKind":"target","dueDate":"","source":""}'::jsonb;
+    elsif k='question' then payload:=payload||'{"answer":""}'::jsonb;
+    else payload:=payload||jsonb_build_object('category','assumption','source','AI-derived from run '||r.id||'; record references: '||(proposal->'evidenceIds')::text);end if;
+    perform pos_companion.validate(payload,k);rid:=gen_random_uuid();
+    insert into pos_companion.records(owner_id,companion_id,id,kind,matter_id,payload) values(r.owner_id,r.companion_id,rid,k,mid,payload);
+    insert into pos_companion.audit(owner_id,companion_id,target_id,kind,after_value,request_id,actor) values(r.owner_id,r.companion_id,rid,k,payload,r.id,'worker');created:=created+1;
+   end loop;
+   update pos_companion.runs set state=case when (checkpoint->>'waitingForOwner')::boolean then 'waiting_for_owner' else 'completed' end,checkpoint=checkpoint||jsonb_build_object('createdRecords',created),lease=null,lease_until=null,updated_at=now() where id=r.id;
+   return jsonb_build_object('ok',true);
+  end if;
+ end if;
+ raise exception 'Unsupported worker action';
+end $$;
+revoke all on function public.pos_companion_worker_v1(jsonb) from public,anon,authenticated;
+grant execute on function public.pos_companion_worker_v1(jsonb) to service_role;
+notify pgrst,'reload schema';
+commit;
