@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.6, November 9, 2026 (consolidated: the 6.0 rewrite plus all owner decisions and setup completed on November 9; v0.9.19 source reconstructed into the repository)
+**Revision:** 6.7, November 9, 2026 (consolidated: the 6.0 rewrite plus all owner decisions and setup completed on November 9; v0.9.19 source reconstructed into the repository)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -457,7 +457,7 @@ A short vocabulary file in the repository lists the approved terms (Goal, Activi
 
 ### 13.1 Repository layout
 
-The repository moves from one HTML file built by patching into a small set of packages. Plain explanation of the tools: **TypeScript** is JavaScript with declared shapes, so mistakes like a missing field are caught before the app runs. **Vite** is the tool that turns source files into the files a browser loads, and runs a live local copy while building.
+The repository moves from one HTML file built by patching into a small set of packages. Plain explanation of the tools: **TypeScript** is JavaScript with declared shapes, so mistakes like a missing field are caught before the app runs. **Vite** is the tool that turns source files into the files a browser loads, and runs a live local copy while building. Since v0.9.20 Vite serves the live copy (`npm run dev`); the production file is still assembled by `scripts/assemble.mjs` in the original order, until code moves into real modules (step 1.1). Edge Functions stay in `supabase/functions/` (the Supabase command line expects them there) rather than a separate `workers/` folder.
 
 ```
 personal-os/
@@ -496,7 +496,7 @@ The compiled Stage 1 bundle is replaced one screen at a time. Each step moves on
 
 | Environment | What it is | Data |
 |---|---|---|
-| **Local** | `npm run dev` on the laptop: a live copy at `http://localhost` that updates as files change | Staging Supabase project |
+| **Local** | `npm run dev` on the laptop: a live copy at `http://localhost:5173` that updates as files change (exists since step 0.2) | Staging Supabase project (until step 0.3, do not sign in to Cloud sync from the local copy) |
 | **Preview** | Every pushed branch gets its own preview address from the host | Staging Supabase project |
 | **Production** | The main branch, deployed to the production address | Production Supabase project |
 | **Offline single file** | The build also emits one self-contained HTML file, for use if the host is down | Production |
@@ -539,7 +539,7 @@ Each step names what it changes, the principle it serves, and the evidence that 
 |---|---|---|---|---|
 | 0.0 | **Make GitHub the source of truth.** Reconstruct the v0.9.19 source from the released file (modules extracted at their exact boundaries, patched Stage 1 bundle frozen in `legacy/`), add migrations 017 to 024, the 0.9.19 worker, tests, and the architecture documents; tag `v0.9.19`. Record which migrations the live Supabase project actually has (`docs/check_installed_migrations.sql`) | 3, 6 | `python3 build.py --check` on a fresh clone of `main` reproduces the v0.9.19 file byte for byte; the repository's migrations match the live database's list | **Done**: source reconstructed byte-identical (pull request 24), migrations 001 to 024, notify function and a full migration test added (pull request 25); the live database has every migration through 024 (owner's check, November 9) |
 | 0.1 | Remove the excerpt truncation: read text files of any size by chunking in the browser (TXT, MD, CSV, JSON), with page-like navigation and a "fully read / partly read" label | 6 | The file from the owner's test opens completely; a question about its last section is answered from the last chunk, and the manifest shows all chunks | **Done in v0.9.20** (pull request pending): text files up to 6 MB split into lossless parts with section labels; whole-document and most-relevant reading with a stated manifest; cloud excerpts state exactly what they cover. Verified on the 5.0 document (12 parts, last-section question answered from part 12; full pass reads all 12) |
-| 0.2 | Move the repository to the layout of 13.1 with a Vite build that still produces today's app unchanged (legacy bundle wrapped, not rewritten) | 13 | The built app behaves like v0.9.19 in an end-to-end smoke test | Open |
+| 0.2 | Move the repository toward the layout of 13.1 with a live development server, while the built app stays unchanged (legacy bundle wrapped, not rewritten) | 13 | The built app is byte-identical to the last release, and `npm run dev` serves a working live copy that reloads on save | **Done in pull request 27 (pending merge):** Node build (`scripts/`) byte-identical to v0.9.20; Vite development server with live reload and a development banner; `dist/site/` as the future hosting folder; migrations moved to `supabase/migrations/`; static files in `static/`; Windows-safe line endings; GitHub Actions run every check and attach the built app to each pull request. Vite bundling (not only serving) begins when the kernel becomes real modules in step 1.1 |
 | 0.3 | Create a staging Supabase project; apply migrations 001 to 024 to it; load a scrubbed copy of production | 9 | A local dev copy signs in to staging and syncs without touching production | Open |
 | 0.4 | Remove all built-in personal defaults from the code (compass, timeline, goal titles, anchor rules, metrics, any other owner content in the compiled bundle); a new user starts empty. Take down or blank any older deployment that still serves them | 8, 14 | A search of the built files finds none of the owner's personal text; the old Netlify address no longer serves it | Open. **Owner action now:** check whether the old Netlify address still loads |
 | 0.5 | Move Spirit memory into synced records before changing addresses | 9, 15 | A fresh browser shows the same Spirit dismissals and ledger after sign-in | Open |

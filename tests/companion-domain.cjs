@@ -1,5 +1,5 @@
 const assert=require('assert/strict'),fs=require('fs'),path=require('path'),{fixture}=require('./companion-work.cjs'),{owner,other}=require('./backend-harness.cjs');
-const sql=name=>fs.readFileSync(path.join(__dirname,'../backend',name),'utf8');
+const sql=name=>fs.readFileSync(path.join(__dirname,'../supabase/migrations',name),'utf8');
 async function domainFixture(){const f=await fixture();await f.db.exec(sql('008_companion_providers.sql'));return f;}
 module.exports={domainFixture,sql};
 if(require.main===module)(async()=>{

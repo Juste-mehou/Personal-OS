@@ -1,10 +1,10 @@
-// Applies every backend migration, in order, to an empty in-memory Postgres (PGlite),
+// Applies every migration in supabase/migrations, in order, to an empty in-memory Postgres (PGlite),
 // with stand-ins for the Supabase-only pieces (auth, storage, Vault, cron, net),
 // then runs docs/check_installed_migrations.sql and requires every row to be true.
 // Usage: npm install && npm run test:migrations
 import {PGlite} from '@electric-sql/pglite';
-import fs from 'node:fs'; import path from 'node:path';
-const dir=process.argv[2]||new URL('../backend',import.meta.url).pathname; const db=new PGlite();
+import fs from 'node:fs'; import path from 'node:path'; import {fileURLToPath} from 'node:url';
+const dir=process.argv[2]||fileURLToPath(new URL('../supabase/migrations',import.meta.url)); const db=new PGlite();
 await db.exec(`create role anon; create role authenticated; create role service_role; create schema auth; create table auth.users(id uuid primary key, email text);
 create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
 create function auth.role() returns text language sql stable as $$ select coalesce(current_setting('request.jwt.claim.role',true),'anon') $$;
@@ -23,7 +23,7 @@ for(const f of files){ try{ await db.exec(fs.readFileSync(path.join(dir,f),'utf8
 const r=await db.query("select count(*)::int n from pg_proc p join pg_namespace s on s.oid=p.pronamespace where s.nspname in ('public','pos_companion','pos_private')");
 const j=await db.query("select jobname from cron.job order by jobname");
 console.log(`\n${ok}/${files.length} migrations applied; ${r.rows[0].n} functions; scheduled jobs: ${j.rows.map(x=>x.jobname).join(', ')}`);
-const check=fs.readFileSync(path.join(dir,'../docs/check_installed_migrations.sql'),'utf8');
+const check=fs.readFileSync(fileURLToPath(new URL('../docs/check_installed_migrations.sql',import.meta.url)),'utf8');
 const rows=(await db.exec(check)).at(-1).rows;
 for(const row of rows) console.log(' ',row.migration.padEnd(26),row.installed);
 if(ok!==files.length||rows.some(r=>!r.installed)){console.error('FAIL');process.exit(1);}

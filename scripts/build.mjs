@@ -1,0 +1,36 @@
+// npm run build            -> dist/Personal_OS_Stage2B.html and dist/site/ (what gets hosted)
+// npm run build -- --test  -> dist/test.html with the stage2Test hook used by tests/
+// npm run check            -> build, then verify against tests/fixtures/v<VERSION>.sha256
+import { mkdirSync, writeFileSync, readFileSync, copyFileSync, existsSync, readdirSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import path from 'node:path';
+import { ROOT, assemble, writeFunctionDashboards } from './assemble.mjs';
+
+const args = new Set(process.argv.slice(2));
+const test = args.has('--test');
+writeFunctionDashboards();
+const { html, version, build } = assemble({ test });
+const dist = path.join(ROOT, 'dist');
+mkdirSync(dist, { recursive: true });
+const name = test ? 'test.html' : 'Personal_OS_Stage2B.html';
+writeFileSync(path.join(dist, name), html);
+
+if (!test) {
+  // The folder a static host publishes: the app plus the files it references.
+  const site = path.join(dist, 'site');
+  mkdirSync(path.join(site, 'icons'), { recursive: true });
+  writeFileSync(path.join(site, 'index.html'), html);
+  writeFileSync(path.join(site, 'release.json'), JSON.stringify({ app: 'personal-os', version, build }, null, 2) + '\n');
+  for (const file of ['manifest.webmanifest', 'companion-service-worker.js']) copyFileSync(path.join(ROOT, 'static', file), path.join(site, file));
+  for (const icon of readdirSync(path.join(ROOT, 'static/icons'))) copyFileSync(path.join(ROOT, 'static/icons', icon), path.join(site, 'icons', icon));
+}
+console.log(name, version, build, Buffer.byteLength(html), 'bytes');
+
+if (args.has('--check')) {
+  const fixture = path.join(ROOT, 'tests/fixtures', `v${version}.sha256`);
+  if (!existsSync(fixture)) throw new Error(`No release checksum for v${version} yet (tests/fixtures/v${version}.sha256).`);
+  const expected = readFileSync(fixture, 'utf8').split(/\s+/)[0];
+  const actual = createHash('sha256').update(html, 'utf8').digest('hex');
+  if (actual !== expected) { console.error(`Output differs from the v${version} release: ${actual} != ${expected}`); process.exit(1); }
+  console.log(`check: identical to the v${version} release`);
+}

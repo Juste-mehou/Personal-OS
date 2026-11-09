@@ -4,7 +4,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const doc=fs.readFileSync(path.resolve(__dirname,'fixtures/architecture-5.0.md'));
 const text=doc.toString('utf8');
 (async()=>{
- const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||'/tmp/chromium',args:['--no-sandbox']});
+ const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined,args:['--no-sandbox']});
  try{
  for(const width of [1280,390]){
   const page=await browser.newPage({viewport:{width,height:850}});
