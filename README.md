@@ -39,7 +39,9 @@ Every pull request runs these checks on GitHub (**Checks** tab) and attaches the
 
 ## Releases
 
-The version comes from the `VERSION` file. `npm run check` rebuilds the current version and compares it with `tests/fixtures/v<VERSION>.sha256`. Recorded: v0.9.19 (`144faae0a943f1f12434`, reconstructed from the released file), v0.9.20 (whole-document reading, `591cd07d45a63a377ddd`), v0.9.21 (no personal content in the app), v0.9.22 (Spirit's learned state syncs; needs migration 025).
+The version comes from the `VERSION` file. `npm run check` rebuilds the current version and compares it with `tests/fixtures/v<VERSION>.sha256`. Recorded: v0.9.19 (`144faae0a943f1f12434`, reconstructed from the released file), v0.9.20 (whole-document reading, `591cd07d45a63a377ddd`), v0.9.21 (no personal content in the app), v0.9.22 (Spirit's learned state syncs; needs migration 025), v0.9.23 (update backups download only when data is not safely in the cloud).
+
+When a release changes how data is stored, bump `stage2DataFormat` in `src/update-backups.js`: that release then downloads an update backup once on every device, even when synced.
 
 ## Layout
 
