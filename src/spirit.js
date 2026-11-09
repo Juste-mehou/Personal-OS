@@ -97,7 +97,10 @@ const PersonalOSSpirit=(()=>{
   /* Forgets what Spirit learned; the owner's rules are the owner's writing and stay. */
   forget(){localStorage.removeItem(this.key());const all=this.synced(),keep=Object.fromEntries(Object.entries(all).filter(([k])=>k.startsWith('rule:')));if(canon(keep)!==canon(all)){this.lastSynced=canon(keep);repo().commit({[SYNC_KEY]:keep});}}
  };
- let mem=null;const settings=()=>mem.settings;const remember=()=>Memory.save(mem);
+ let mem=null;const settings=()=>mem.settings;
+ /* The day pill and calendar marks redraw when Spirit's state changes or when Spirit has started. */
+ const announce=()=>{try{dispatchEvent(new Event('pos-spirit-change'));}catch{}};
+ const remember=()=>{Memory.save(mem);announce();};
 
  /* ── taxonomy ────────────────────────────────────────────────────────────── */
  function taxonomy(){const map=new Map();(function walk(nodes,parent,path,bucket){for(const n of nodes||[]){const label=n.label||n.name||n.id,row={id:n.id,label,parentId:parent,path:[...path,label],bucket:n.bucket||bucket||null,archived:!!n.archived,color:n.color};map.set(n.id,row);walk(n.children,n.id,row.path,row.bucket);}})(repo().read('taxonomy')||[],null,[],null);return map;}
@@ -501,7 +504,7 @@ ${acts}`;
   icon(){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.7');svg.setAttribute('stroke-linecap','round');
    const p=document.createElementNS(svg.namespaceURI,'path');p.setAttribute('d','M12 3c3.5 3 5 5.6 5 8.5A5 5 0 0 1 12 17a5 5 0 0 1-5-5.5C7 8.6 8.5 6 12 3Zm0 14v4m-4 0h8');svg.append(p);return svg;},
   install(){const nav=document.querySelector('.pos-launchers');if(nav&&!this.launcher){this.launcher=stage2Workspaces.utility(nav,'Spirit','spirit',()=>this.open());this.launcher.classList.add('pos-launcher','sp-launcher');this.launcher.querySelector('svg')?.replaceWith(this.icon());this.launcher.append(h('i',{class:'sp-dot',hidden:true}));}
-   if(!this.orb){this.orb=h('button',{type:'button',class:'sp-orb','aria-label':'Open the spirit',onclick:()=>this.open()},this.icon());document.body.append(this.orb);}
+   if(!this.orb){this.orb=h('button',{type:'button',class:'sp-orb','aria-label':'Open the spirit',title:'Click to open · drag to move',onclick:()=>{if(!orbDragged())this.open();}},this.icon());document.body.append(this.orb);const orbDragged=SpiritPlaces.draggable(this.orb,this.orb,'orb');SpiritPlaces.apply(this.orb,'orb');}
    this.orb.hidden=!settings().showOrb;
    if(!stage2Workspaces.__spiritHooked){const update=stage2Workspaces.update.bind(stage2Workspaces);stage2Workspaces.update=(...args)=>{const was=stage2Workspaces.isActive('spirit');update(...args);if(this.orb)this.orb.hidden=!settings().showOrb||stage2Workspaces.isActive('spirit');if(was&&!stage2Workspaces.isActive('spirit')&&session)touchSession('heartbeat');else if(!was&&stage2Workspaces.isActive('spirit'))touchSession('input');};stage2Workspaces.__spiritHooked=true;}
    this.signal();},
@@ -636,7 +639,7 @@ tailscale serve --bg 11434
      field('Suggest a rule when I do something at least this often',num('threshold',0.3,0.95,0.05),'0.6 means about 3 of every 5 matching days, recent weeks counting more.'),
      field('Needs at least this many occurrences',num('minOccurrences',2,10,1)),field('Look back (days)',num('lookbackDays',14,180,7)),field('Recent weeks count more: half-life (days)',num('halfLifeDays',7,90,7))),
     h('section',{class:'sp-card'},h('h4',{text:'Time with Spirit'}),h('p',{class:withSpiritId()?'sp-muted':'sp-warn',text:withSpiritId()?'Time you spend in this tab or in a day\'s Spirit strip is logged as "'+fullPath(taxonomy(),withSpiritId())+'" entries (2 minutes or more; pauses under 5 minutes count as one session). An entry it overlaps is split around it.':'To log your time with Spirit, add a category named "With Spirit" under Relationships in Taxonomy. Until then, nothing is logged.'})),
-    h('section',{class:'sp-card'},h('h4',{text:'Presence'}),check('showOrb','Show the spirit orb in the corner'),
+    h('section',{class:'sp-card'},h('h4',{text:'Presence'}),check('showOrb','Show the spirit orb'),h('p',{class:'sp-muted',text:'Drag the orb or a day\'s Spirit pill to put it anywhere on the screen. Each device remembers its own places.'}),h('div',{class:'sp-actions'},h('button',{type:'button',onclick:()=>{SpiritPlaces.set('orb',null);SpiritPlaces.set('pill',null);SpiritPlaces.apply(this.orb,'orb');const pill=document.querySelector('section.sp-day');if(pill)SpiritPlaces.apply(pill,'pill');this.toast('Spirit is back in its usual places.');}},'Put Spirit back in its usual places')),
      h('div',{class:'sp-actions'},h('button',{type:'button',onclick:()=>{if(confirm('Forget what Spirit has learned (its daily ledger, your answers to proposals and suggestions) on all your devices, and this device\'s conversation? Your rules and your OS data are kept.')){Memory.forget();mem=Memory.load();this.render();}}},'Forget what Spirit has learned'))));
    if(Runtime.serverInfo)setTimeout(()=>{modelSel.replaceChildren(h('option',{value:''},'Automatic'),...(Runtime.serverInfo.models||[]).map(m=>h('option',{value:m},m)));modelSel.value=st.serverModel;},0);
    return wrap;},
@@ -650,7 +653,7 @@ tailscale serve --bg 11434
    if(document.visibilityState==='visible'&&judgmentRules().length){if(Runtime.status.kind==='none')await Runtime.resolve().catch(()=>{});for(const d of [date,addDays(date,1)])await judgeDay(d);}
    UI.signal();if(changed&&stage2Workspaces.isActive('spirit'))UI.render();}catch(e){console.warn('Spirit tick failed',e);}}
  async function start(){for(let i=0;i<240&&!(ready()&&document.querySelector('.pos-launchers'));i++)await new Promise(r=>setTimeout(r,500));if(!ready())return;
-  try{mem=Memory.load();Memory.save(mem);/* copies memory kept only on this device by earlier versions into synced records */importRecurring();UI.install();listenForSessions();Runtime.resolve().catch(()=>{});
+  try{mem=Memory.load();Memory.save(mem);/* copies memory kept only on this device by earlier versions into synced records */importRecurring();UI.install();listenForSessions();announce();Runtime.resolve().catch(()=>{});
    /* Give ↻ recurring entries a moment to materialize before evaluating rules around them. */
    setTimeout(tick,6000);setInterval(tick,10*60*1000);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')tick();});
    let workspace=repo().info().id;repo().subscribe(()=>{dataVersion++;try{const id=repo().info().id;if(id!==workspace){workspace=id;mem=Memory.load();Memory.save(mem);lastDay=null;tick();}else if(mem&&Memory.refresh(mem)&&stage2Workspaces.isActive('spirit'))UI.render();UI.signal();}catch{}});}
@@ -665,16 +668,47 @@ tailscale serve --bg 11434
 window.PersonalOSSpirit=PersonalOSSpirit;
 
 
+/* Dragging Spirit around the screen. A place is kept per device, as a share of the window, so it
+   survives resizing; the element is always kept fully on screen. A press that moves less than
+   6 pixels is an ordinary click. */
+const SpiritPlaces={
+ key:which=>'pos:spirit:place:'+which,
+ get(which){try{return JSON.parse(localStorage.getItem(this.key(which))||'null');}catch{return null;}},
+ set(which,place){try{if(place)localStorage.setItem(this.key(which),JSON.stringify(place));else localStorage.removeItem(this.key(which));}catch{}},
+ clamp(el,x,y){const r=el.getBoundingClientRect(),m=6;return [Math.min(Math.max(m,x),Math.max(m,innerWidth-r.width-m)),Math.min(Math.max(m,y),Math.max(m,innerHeight-r.height-m))];},
+ apply(el,which){const p=this.get(which);if(!el)return;
+  if(!p){el.classList.remove('sp-placed');for(const k of ['left','top','right','bottom'])el.style[k]='';delete el.dataset.side;return;}
+  el.classList.add('sp-placed');const [x,y]=this.clamp(el,p.x*innerWidth,p.y*innerHeight);el.style.left=x+'px';el.style.top=y+'px';el.style.right='auto';el.style.bottom='auto';
+  el.dataset.side=(x+el.getBoundingClientRect().width/2<innerWidth/2?'left':'right')+' '+(y<innerHeight/2?'down':'up');},
+ /* handle: what you grab; el: what moves. Returns a function that tells whether the last press was a drag. */
+ draggable(el,handle,which){let start=null,moved=false,justDragged=false;
+  handle.style.touchAction='none';
+  handle.addEventListener('pointerdown',e=>{if(e.button!==0)return;const r=el.getBoundingClientRect();start={x:e.clientX,y:e.clientY,dx:e.clientX-r.left,dy:e.clientY-r.top,id:e.pointerId};moved=false;try{handle.setPointerCapture(e.pointerId);}catch{}});
+  handle.addEventListener('pointermove',e=>{if(!start||e.pointerId!==start.id)return;
+   if(!moved&&Math.hypot(e.clientX-start.x,e.clientY-start.y)<6)return;
+   if(!moved){moved=true;el.classList.add('sp-placed','sp-dragging');}
+   const [x,y]=this.clamp(el,e.clientX-start.dx,e.clientY-start.dy);el.style.left=x+'px';el.style.top=y+'px';el.style.right='auto';el.style.bottom='auto';});
+  const end=e=>{if(!start||e.pointerId!==start.id)return;if(moved){const r=el.getBoundingClientRect();this.set(which,{x:r.left/innerWidth,y:r.top/innerHeight});el.classList.remove('sp-dragging');this.apply(el,which);justDragged=true;setTimeout(()=>{justDragged=false;},0);}start=null;};
+  handle.addEventListener('pointerup',end);handle.addEventListener('pointercancel',end);
+  addEventListener('resize',()=>this.apply(el,which));
+  return ()=>justDragged;}
+};
+
 /* Spirit in the Daily schedule: one strip at the top of a day, rendered by the day view itself.
    Collapsed it is a mark with a count; open it lists proposals (accept or reject), notices
    (something against a rule) and comments. Nothing here changes the day until the owner acts. */
 function Stage2SpiritDay({dateKey}){
  const [,setVersion]=g.useState(0),[open,setOpen]=g.useState(false),[asked,setAsked]=g.useState(null),[message,setMessage]=g.useState('');
- g.useEffect(()=>{const off=stage2Repository?.subscribe?.(()=>setVersion(v=>v+1)),t=setInterval(()=>setVersion(v=>v+1),60000);return ()=>{off?.();clearInterval(t);};},[]);
+ g.useEffect(()=>{const bump=()=>setVersion(v=>v+1),off=stage2Repository?.subscribe?.(bump),t=setInterval(bump,60000);addEventListener('pos-spirit-change',bump);return ()=>{off?.();clearInterval(t);removeEventListener('pos-spirit-change',bump);};},[]);
  const self=g.useRef(null);
  /* The open panel floats over the day: a click elsewhere or Escape closes it. */
  g.useEffect(()=>{if(!open)return;const away=e=>{if(self.current&&!self.current.contains(e.target))setOpen(false);},esc=e=>{if(e.key==='Escape')setOpen(false);};
   document.addEventListener('pointerdown',away,true);document.addEventListener('keydown',esc);return ()=>{document.removeEventListener('pointerdown',away,true);document.removeEventListener('keydown',esc);};},[open]);
+ const wasDrag=g.useRef(()=>false);
+ g.useLayoutEffect(()=>{const el=self.current;if(!el)return;SpiritPlaces.apply(el,'pill');if(!el.__spiritDrag){el.__spiritDrag=true;wasDrag.current=SpiritPlaces.draggable(el,el.querySelector('.sp-day-toggle'),'pill');}});
+ g.useLayoutEffect(()=>{const panel=self.current?.querySelector('.sp-day-body');if(!panel)return;panel.style.transform='';const b=panel.getBoundingClientRect(),m=8;
+  let dx=0,dy=0;if(b.right>innerWidth-m)dx=innerWidth-m-b.right;if(b.left+dx<m)dx=m-b.left;if(b.bottom>innerHeight-m&&self.current.classList.contains('sp-placed'))dy=innerHeight-m-b.bottom;if(b.top+dy<m)dy=m-b.top;
+  if(dx||dy)panel.style.transform=`translate(${Math.round(dx)}px,${Math.round(dy)}px)`;});
  g.useEffect(()=>{const wanted=window.PersonalOSSpirit?.takeStripRequest?.(dateKey);setOpen(!!wanted);if(wanted)window.PersonalOSSpirit.seeComments(dateKey);setAsked(null);setMessage('');},[dateKey]);
  const S=window.PersonalOSSpirit;let info=null;try{info=S?.dayInfo?.(dateKey);}catch(e){console.warn('Spirit day strip',e);}
  if(!info||!info.proposals.length&&!info.notices.length&&!info.comments.length&&!asked)return null;
@@ -704,7 +738,7 @@ function Stage2SpiritDay({dateKey}){
    e('div',{className:'sp-day-actions'},btn('Ask about this',()=>S.discussNotice('About '+dateKey+': '+c.text+'\n\nWhat would you like to know or change?'))))),
   message?e('p',{className:'sp-day-message',role:'status'},message):null);
  return e('section',{ref:self,className:'sp-day','data-open':String(open),'aria-label':'Spirit for this day'},
-  e('button',{type:'button',className:'sp-day-toggle','aria-expanded':String(open),onClick:()=>{const next=!open;setOpen(next);if(next)S.seeComments(dateKey);}},
+  e('button',{type:'button',className:'sp-day-toggle','aria-expanded':String(open),title:'Click to open · drag to move',onClick:()=>{if(wasDrag.current())return;const next=!open;setOpen(next);if(next)S.seeComments(dateKey);}},
    e('span',{className:'sp-day-mark','aria-hidden':'true'},'✦'),e('span',{className:'sp-day-name'},'Spirit'),
    info.count?e('span',{className:'sp-day-count'},String(info.count)):null,e('span',{className:'sp-day-summary'},summary),e('span',{className:'sp-day-chevron','aria-hidden':'true'},open?'▴':'▾')),
   body);
@@ -714,7 +748,7 @@ function Stage2SpiritDay({dateKey}){
    to see; in Upcoming it opens that day in the Daily schedule with the strip open. */
 function Stage2SpiritMark({dateKey,corner,onOpen}){
  const [,setVersion]=g.useState(0);
- g.useEffect(()=>{const off=stage2Repository?.subscribe?.(()=>setVersion(v=>v+1));return ()=>off?.();},[]);
+ g.useEffect(()=>{const bump=()=>setVersion(v=>v+1),off=stage2Repository?.subscribe?.(bump);addEventListener('pos-spirit-change',bump);return ()=>{off?.();removeEventListener('pos-spirit-change',bump);};},[]);
  let info=null;try{info=window.PersonalOSSpirit?.dayInfo?.(dateKey);}catch{}
  if(!info?.count)return null;
  const label='Spirit: '+info.count+' to see on this day',e=g.createElement;
