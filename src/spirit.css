@@ -65,3 +65,10 @@ section.sp-day{margin:0 0 8px;border:1px solid #7b4fbd55;border-radius:var(--rad
 .sp-day-actions .sp-day-quiet{border-color:transparent;color:var(--text3)}
 .sp-day-message{margin:0;color:var(--warn-tc);font-size:12px}
 @media (max-width:600px){.sp-day-item{flex-direction:column;align-items:stretch}.sp-day-actions{justify-content:flex-start}.sp-day-actions button{padding:7px 11px}}
+/* Marks on days (Calendar, Upcoming) and Spirit-session entries */
+.sp-mark{font:600 10px/1 var(--font);color:#7b4fbd;letter-spacing:0}
+button.sp-mark{all:unset;font:600 11px/1 var(--font);color:#fff;background:#7b4fbd;border-radius:999px;padding:3px 7px;cursor:pointer;letter-spacing:0}
+button.sp-mark:focus-visible{outline:2px solid #7b4fbd;outline-offset:2px}
+.sp-mark-corner{position:absolute;top:3px;left:4px;font-size:11px;font-weight:700}
+[data-spirit=session]{position:relative;border-left:3px dashed #7b4fbd !important;background:color-mix(in srgb,#7b4fbd 7%,var(--bg)) !important}
+[data-spirit=session]::after{content:'✦ with Spirit';position:absolute;right:8px;bottom:4px;font:600 9.5px/1 var(--font);color:#7b4fbd;pointer-events:none}

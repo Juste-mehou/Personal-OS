@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.17, November 9, 2026 (Spirit day rules, release 1: section 11.0)
+**Revision:** 6.18, November 9, 2026 (Spirit day rules, release 2: sessions, marks, judgment notes; section 11.0)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -374,7 +374,9 @@ Owner decisions of November 9: Spirit plans **only from rules**; patterns become
 - **The day strip** at the top of each day in the Daily schedule shows a count and, when opened, the proposals (✓ Add makes an ordinary planned entry; ✕ asks "Not today / Wrong time / The rule is wrong", all optional), the notices (Ignore, Edit rule, Discuss) and the day's comment (the morning brief; Ask about this).
 - **Sync**: one record per rule (`spirit-v1` › `rule:<id>`, newest edit wins, deletions kept as dated tombstones) and one record per device for the owner's answers (`decisions:<device>`), so devices never overwrite each other. Migration 026 lets the server accept these names. "Forget what Spirit has learned" keeps the rules.
 - **Retired**: automatic preloading (entries inserted without asking) no longer runs. Its code remains only for the sync test of v0.9.22 records and is to be removed.
-- **Next (release 2)**: time spent with Spirit (the Spirit tab and the day strip) logged as *With Spirit* entries, at least 2 minutes and merged across gaps under 5 minutes; an entry the session overlaps is split in two, with the note kept on the first part; distinct styling for those entries; the same marker in the calendar and week views; judgment rules weighed by the model.
+- **Release 2 (v0.9.26)**: time with Spirit is logged. On each device, use of the Spirit tab (while open and touched within the last 5 minutes) and any touch of a day strip make a session; it ends 5 minutes after the last sign of use or on leaving, and becomes a *Relationships › With Spirit* entry if it lasted 2 minutes or more, merging with a session that ended less than 5 minutes before. `src/kernel/sessions.js` carves the session out of the day: an entry running through it is split (the note stays on the first part, the second records `continuedFrom`), entries overlapping one end are shortened, and nothing else moves (tested on 2,909 random days). Session entries are drawn with a dashed purple edge and "✦ with Spirit". Without a *With Spirit* category nothing is logged and Settings says so.
+- **Marks on days**: the Calendar shows ✦ (with a count) on days that have something to see; Upcoming shows a ✦ button beside the day that opens it in the Daily schedule with the strip already open. Upcoming lists only days with watched entries, so its marks follow the watch list.
+- **"Keep in mind" rules** are weighed by the model on a device with a model server, for today and tomorrow, when the rules or the day change (not on every check). The model returns at most three short notes in JSON; they are synced in the device's decisions record, appear in the strip as notices with *Discuss* and *Dismiss*, and a dismissal syncs too.
 
 ### 11.1 Calendars, one week ahead
 
