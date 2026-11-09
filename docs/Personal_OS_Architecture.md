@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.16, November 9, 2026 (phase 0 complete; phase 1 begun: step 1.1 slice 1, the time kernel; 1.1's done-when restated because the executor's rules live in SQL, not in the worker)
+**Revision:** 6.17, November 9, 2026 (Spirit day rules, release 1: section 11.0)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -364,6 +364,17 @@ Changes in 6.0:
 | Send to companion | Replaced by **handoffs** (section 11.2): Spirit prepares, the owner approves |
 | Reading files | Uses chunks and retrieval (section 10.1); the local model never sees the cloud manifest unless the owner sends it |
 | Presence | A command bar available from every screen (keyboard shortcut on the laptop, a button on the phone) for asking, navigating and acting, instead of a separate tab |
+
+### 11.0 Day rules (v0.9.25 and migration 026)
+
+Owner decisions of November 9: Spirit plans **only from rules**; patterns become *suggested* rules the owner accepts, edits, rejects or discusses. Proposals reach **7 days** ahead. Rejecting is one tap with an optional reason. There is no Today section: Spirit's tab holds **Chat, Rules and Settings**, and everything about a day appears **in the Daily schedule**.
+
+- **A rule** is the owner's sentence plus, when it can be structured, a form the owner confirms: activity, weekdays, start, duration, optional dates. The local model can fill the form from the sentence ("Fill in from my sentence"), and plain code checks its answer; anything the fields cannot capture is shown, not dropped silently. Rules that cannot be structured are kept as **judgment** rules ("keep in mind"); only a model weighs them.
+- **Applying rules is plain code** (`src/kernel/rules.js`), so it works on the phone without a model. Proposals are computed, never stored: every device derives the same ones from the synced rules and the synced day. A proposal never moves or shortens anything; if its slot is taken, the day shows a *conflict* notice instead. A rule whose time has passed with nothing logged shows a *missed* notice (for the last 7 days). Three rejections of one rule in two weeks raise a "should the rule change?" notice.
+- **The day strip** at the top of each day in the Daily schedule shows a count and, when opened, the proposals (✓ Add makes an ordinary planned entry; ✕ asks "Not today / Wrong time / The rule is wrong", all optional), the notices (Ignore, Edit rule, Discuss) and the day's comment (the morning brief; Ask about this).
+- **Sync**: one record per rule (`spirit-v1` › `rule:<id>`, newest edit wins, deletions kept as dated tombstones) and one record per device for the owner's answers (`decisions:<device>`), so devices never overwrite each other. Migration 026 lets the server accept these names. "Forget what Spirit has learned" keeps the rules.
+- **Retired**: automatic preloading (entries inserted without asking) no longer runs. Its code remains only for the sync test of v0.9.22 records and is to be removed.
+- **Next (release 2)**: time spent with Spirit (the Spirit tab and the day strip) logged as *With Spirit* entries, at least 2 minutes and merged across gaps under 5 minutes; an entry the session overlaps is split in two, with the note kept on the first part; distinct styling for those entries; the same marker in the calendar and week views; judgment rules weighed by the model.
 
 ### 11.1 Calendars, one week ahead
 

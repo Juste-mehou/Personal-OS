@@ -1,0 +1,123 @@
+// Spirit's day rules, end to end in the built app, with the clock fixed at Tuesday 2026-11-10 08:00:
+// rules sync as their own records; the Daily schedule strip shows proposals, a conflict, a missed
+// rule and the day's comment; accepting adds an ordinary planned entry without moving anything;
+// rejecting asks an optional reason; the Spirit tab has Chat, Rules and Settings (no Today) and a
+// rule can be written and saved there without a model; the server accepts these records after 026.
+const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');
+const node=(id,label,bucket,level,...children)=>({id,label,bucket,color:'#3a7d44',level,archived:false,children});
+const taxonomy=[node('health','Health','self',0,node('gym','Gym','self',1),node('walk','Walk','self',1)),node('work','Work','work',0),node('read','Reading','self',0)];
+(async()=>{
+ const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--disable-gpu','--disable-dev-shm-usage']});
+ try{for(const phone of [false,true]){
+  const ctx=await browser.newContext({viewport:phone?{width:390,height:844}:{width:1280,height:900},acceptDownloads:true,timezoneId:'America/New_York'});
+  const page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+  await page.clock.install({time:new Date('2026-11-10T08:00:00-05:00')});
+  await page.goto('file://'+path.resolve(__dirname,'../dist/test.html'));await page.getByRole('button',{name:'Data & migration',exact:true}).waitFor();
+  await page.waitForFunction(()=>window.PersonalOSSpirit?.memory);
+  const ids=await page.evaluate(async taxonomy=>{const repo=stage2Test.repository,app=stage2Test.app();app.set('taxonomy',taxonomy);app.set('settings',{...repo.read('settings'),dayStart:'06:30'});
+   app.set('log:2026-11-10',[{id:'w1',activityId:'work',startTime:'11:00',durationMin:120,requestedDurationMin:120,locked:false,pending:false,note:null,cost:null,loggedAt:'2026-11-10T13:00:00.000Z'}]);app.set('log-index',['2026-11-10']);await repo.flush();
+   const S=PersonalOSSpirit,mk=r=>S.saveRule({...r,createdAt:'2026-11-01T12:00:00.000Z'}).id;
+   return {evening:mk({text:'Every day, walk at 18:00 for 30 minutes',activityId:'walk',days:[0,1,2,3,4,5,6],start:'18:00',minutes:30}),
+    gym:mk({text:'Weekdays, gym at 07:00 for an hour',activityId:'gym',days:[1,2,3,4,5],start:'07:00',minutes:60}),
+    lunch:mk({text:'Weekdays, reading at 12:00 for 20 minutes',activityId:'read',days:[1,2,3,4,5],start:'12:00',minutes:20}),
+    night:mk({text:'Reading at 21:00 for 30 minutes',activityId:'read',days:[0,1,2,3,4,5,6],start:'21:00',minutes:30}),
+    judge:mk({text:'Keep evenings light after long workdays',kind:'judgment'})};},taxonomy);
+
+  // Synced as one record per rule.
+  const synced=await page.evaluate(()=>stage2Test.repository.read('spirit-v1'));
+  for(const id of Object.values(ids))assert(synced['rule:'+id],'rule record '+id);
+
+  // The day strip.
+  const info=await page.evaluate(()=>PersonalOSSpirit.dayInfo('2026-11-10'));
+  assert.deepEqual(info.proposals.map(p=>p.startTime+' '+p.label),['18:00 Walk','21:00 Reading']);
+  assert.deepEqual(info.notices.map(n=>n.kind).sort(),['conflict','missed']);
+  const strip=page.getByRole('region',{name:'Spirit for this day'});await strip.waitFor();
+  const toggle=strip.getByRole('button',{name:/Spirit/});assert.match(await toggle.textContent(),/2 proposals · 2 notices/);
+  await toggle.click();
+  await strip.getByText('Reading at 12 PM: the time is taken by Work.').waitFor();
+  await strip.getByText('Gym at 7 AM: nothing logged.').waitFor();
+  const before=await page.evaluate(()=>stage2Test.Kernel.plan(stage2Test.repository.read('log:2026-11-10'),'06:30').map(r=>[r.entry.id,r.startMin,r.endMin]));
+  await strip.getByRole('button',{name:'Add Walk at 6 PM'}).click();
+  const after=await page.evaluate(()=>stage2Test.repository.read('log:2026-11-10'));
+  const added=after.find(e=>e.activityId==='walk');assert(added&&added.pending===true&&added.startTime==='18:00'&&added.durationMin===30&&added.spiritRule===ids.evening,JSON.stringify(after));
+  const plan2=await page.evaluate(()=>stage2Test.Kernel.plan(stage2Test.repository.read('log:2026-11-10'),'06:30').map(r=>[r.entry.id,r.startMin,r.endMin]));
+  for(const row of before)assert.deepEqual(plan2.find(r=>r[0]===row[0]),row,'nothing moved');
+  await page.locator('#entryrow-'+added.id).waitFor();
+  assert.equal(await strip.getByRole('button',{name:'Add Walk at 6 PM'}).count(),0,'accepted proposal is gone');
+  await strip.getByRole('button',{name:'Not now: Reading at 9 PM'}).click();
+  await strip.getByText('Removed Reading. Why? (optional)').waitFor();await strip.getByRole('button',{name:'Wrong time'}).click();
+  const decided=await page.evaluate(()=>{const s=stage2Test.repository.read('spirit-v1'),d=Object.entries(s).find(([k])=>k.startsWith('decisions:'));return d&&d[1].rejected['2026-11-10'];});
+  assert.equal(decided[ids.night].reason,'wrong-time');
+  assert.equal(await page.evaluate(()=>PersonalOSSpirit.dayInfo('2026-11-10').proposals.length),0);
+  await strip.getByRole('button',{name:'Ignore'}).click();
+  assert.deepEqual(await page.evaluate(()=>PersonalOSSpirit.dayInfo('2026-11-10').notices.map(n=>n.kind)),['conflict']);
+  console.log(`PASS ${phone?'phone':'desktop'} day strip: proposals, conflict and missed notices; accepting adds a planned entry without moving anything; rejecting records an optional reason; ignoring clears a notice`);
+
+  // Days ahead: proposals up to 7 days out, none beyond, judgment rules never propose.
+  const ahead=await page.evaluate(()=>[1,6,7].map(n=>{const d=stage2Test.Kernel.addDays('2026-11-10',n);return [d,PersonalOSSpirit.dayInfo(d).proposals.map(p=>p.label)];}));
+  assert.deepEqual(ahead[0][1],['Gym','Reading','Walk','Reading']);assert(ahead[1][1].length>0);assert.deepEqual(ahead[2][1],[]);
+
+  // Another device: a newer edit of a rule wins; its rejections are honoured here; an older edit loses.
+  const peer=await page.evaluate(ids=>{const repo=stage2Test.repository,cur=repo.read('spirit-v1'),k='rule:'+ids.gym,w='rule:'+ids.evening;
+   repo.commit({'spirit-v1':{...cur,[k]:{...cur[k],text:'Weekdays, gym at 07:00 (edited on the phone)',updatedAt:'2099-01-01T00:00:00.000Z'},[w]:{...cur[w],text:'stale edit',updatedAt:'2000-01-01T00:00:00.000Z'},
+    'decisions:phone-device':{rejected:{'2026-11-11':{[ids.night]:{reason:'not-today',at:'2026-11-10T13:00:00.000Z'}}},suggestions:{}}}});
+   const rules=PersonalOSSpirit.rules();return {gym:rules.find(r=>r.id===ids.gym).text,walk:rules.find(r=>r.id===ids.evening).text,next:PersonalOSSpirit.dayInfo('2026-11-11').proposals.map(p=>p.ruleId)};},ids);
+  assert.equal(peer.gym,'Weekdays, gym at 07:00 (edited on the phone)');assert.equal(peer.walk,'Every day, walk at 18:00 for 30 minutes');
+  assert(!peer.next.includes(ids.night)&&peer.next.includes(ids.gym),JSON.stringify(peer.next));
+  const own=await page.evaluate(()=>Object.keys(stage2Test.repository.read('spirit-v1')).filter(k=>k.startsWith('decisions:')).length);assert.equal(own,2,'each device keeps its own decisions record');
+
+  // The Spirit tab: Chat, Rules, Settings; write a rule without a model.
+  await page.evaluate(()=>PersonalOSSpirit.open('rules'));const shell=page.locator('.sp-shell');
+  assert.deepEqual(await shell.locator('.sp-tabs button').allTextContents(),['Chat','Rules','Settings']);
+  await shell.getByText('Weekdays, gym at 07:00 (edited on the phone)').waitFor();
+  await shell.getByRole('button',{name:'Add a rule'}).click();
+  await shell.getByLabel('The rule in your words').fill('Saturdays, long walk at 09:00 for 90 minutes');
+  await shell.getByRole('button',{name:'Save rule'}).click();await shell.getByText('Choose an activity.').waitFor();
+  await shell.getByLabel('Activity').selectOption('walk');await shell.locator('.sp-wd',{hasText:'Sat'}).click();
+  await shell.getByLabel('Start time').fill('09:00');await shell.getByLabel('Minutes').fill('90');
+  await shell.getByRole('button',{name:'Save rule'}).click();await shell.getByText('Saturdays, long walk at 09:00 for 90 minutes').waitFor();
+  const saved=await page.evaluate(()=>PersonalOSSpirit.rules().find(r=>r.text.startsWith('Saturdays')));
+  assert.equal(saved.activityId,'walk');assert.deepEqual(saved.days,[6]);assert.equal(saved.start,'09:00');assert.equal(saved.minutes,90);
+  await shell.getByRole('button',{name:'Add a rule'}).click();await shell.getByLabel('The rule in your words').fill('Sundays, reading at 20:00');
+  await shell.getByRole('button',{name:'Fill in from my sentence'}).click();await shell.getByText('No model is connected here. Fill in the fields yourself.').waitFor({timeout:20000});
+  await shell.getByRole('button',{name:'Cancel'}).click();
+  // "Forget what Spirit has learned" keeps the owner's rules and drops Spirit's learned answers.
+  page.once('dialog',d=>d.accept());await shell.getByRole('button',{name:'Settings'}).click();await shell.getByRole('button',{name:'Forget what Spirit has learned'}).click();
+  const left=await page.evaluate(()=>({rules:PersonalOSSpirit.rules().length,keys:Object.keys(stage2Test.repository.read('spirit-v1'))}));
+  assert.equal(left.rules,6);assert(left.keys.length&&left.keys.every(k=>k.startsWith('rule:')),left.keys.join(','));
+assert.equal(errors.length,0,errors.join('\n'));
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no sideways scrolling');
+  console.log(`PASS ${phone?'phone':'desktop'} Spirit tab is Chat, Rules, Settings; a rule is written, checked and saved without a model`);
+
+  if(!phone){
+   const wire=await page.evaluate(()=>[...stage2Test.repository.accountRows().values()].filter(r=>r.entityType==='spiritState'));
+   const {emptyDatabase,migrate}=await import('./support/supabase-db.mjs');
+   const check=async upTo=>{const db=await emptyDatabase();await migrate(db,{upTo});const out=[];
+    for(const row of wire){try{await db.query('select pos_private.validate_row($1::jsonb,null,false)',[JSON.stringify(row)]);out.push('ok');}catch(e){out.push(row.id+': '+e.message);}}
+    await db.close();return out;};
+   const after=await check(null),before=await check('025');
+   assert(after.every(x=>x==='ok'),after.join(' | '));
+   assert(before.some(x=>/rule:|decisions:/.test(x)),'026 is required: '+before.join(' | '));
+   console.log('PASS the server accepts rule and decision records after migration 026 and refuses them before');
+   // A local model fills in the fields from the sentence (a stand-in Ollama answers here).
+   const ctx2=await browser.newContext({timezoneId:'America/New_York'}),p2=await ctx2.newPage(),sent=[];
+   await p2.route('http://localhost:11434/api/tags',r=>r.fulfill({json:{models:[{name:'qwen3.5:4b'}]}}));
+   await p2.route('http://localhost:11434/api/chat',async r=>{const body=r.request().postDataJSON();sent.push(body);
+    await r.fulfill({json:{message:{role:'assistant',content:JSON.stringify({kind:'schedule',activityId:'Walk',days:[6,'6',9],start:'9:00',minutes:90,from:null,until:null,leftOut:'only if it is not raining'})}}});});
+   await p2.goto('file://'+path.resolve(__dirname,'../dist/test.html'));await p2.waitForFunction(()=>window.PersonalOSSpirit?.memory);
+   await p2.evaluate(taxonomy=>{stage2Test.app().set('taxonomy',taxonomy);},taxonomy);
+   await p2.evaluate(()=>PersonalOSSpirit.open('rules'));const sh=p2.locator('.sp-shell');
+   await sh.getByRole('button',{name:'Add a rule'}).click();await sh.getByLabel('The rule in your words').fill('Saturdays, a long walk at 9 for an hour and a half, unless it rains');
+   await sh.getByRole('button',{name:'Fill in from my sentence'}).click();await sh.getByText('Check the fields, then save.').waitFor({timeout:20000});
+   assert.equal(await sh.getByLabel('Activity').inputValue(),'walk','the model named the activity; Spirit matched it to the taxonomy');
+   assert.deepEqual(await sh.locator('.sp-wd input:checked').evaluateAll(i=>i.map(x=>x.value)),['6'],'invalid and duplicate days dropped');
+   assert.equal(await sh.getByLabel('Start time').inputValue(),'09:00');assert.equal(await sh.getByLabel('Minutes').inputValue(),'90');
+   await sh.getByText('Not captured by the fields: "only if it is not raining"',{exact:false}).waitFor();
+   assert.equal(sent.length,1);assert.equal(sent[0].format,'json');assert(!sent[0].tools,'no tools when translating');assert.match(sent[0].messages[0].content,/walk = Health › Walk/);
+   await sh.getByRole('button',{name:'Save rule'}).click();await sh.getByText('Saturdays, a long walk at 9 for an hour and a half, unless it rains').waitFor();
+   await ctx2.close();
+   console.log('PASS a local model fills in a rule from a sentence; Spirit checks the answer, matches the activity, and shows what the fields could not capture');
+  }
+  await ctx.close();
+ }}finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exit(1);});
