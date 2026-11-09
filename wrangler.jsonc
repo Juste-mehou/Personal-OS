@@ -1,0 +1,13 @@
+{
+  // Cloudflare Worker "personal-os": serves static files only.
+  // Only the public/ folder is published. Nothing else in this repository
+  // (including the top-level index.html) is uploaded or served.
+  // Architecture 6.3, steps 0.4 and 0.7: switch "directory" to the real
+  // build folder only after personal defaults are removed from the app.
+  "name": "personal-os",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./public",
+    "not_found_handling": "404-page"
+  }
+}
