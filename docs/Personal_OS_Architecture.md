@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.18, November 9, 2026 (Spirit day rules, release 2: sessions, marks, judgment notes; section 11.0)
+**Revision:** 6.19, November 9, 2026 (Spirit pill and removal of the adjustment notices, v0.9.27)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -375,6 +375,7 @@ Owner decisions of November 9: Spirit plans **only from rules**; patterns become
 - **Sync**: one record per rule (`spirit-v1` › `rule:<id>`, newest edit wins, deletions kept as dated tombstones) and one record per device for the owner's answers (`decisions:<device>`), so devices never overwrite each other. Migration 026 lets the server accept these names. "Forget what Spirit has learned" keeps the rules.
 - **Retired**: automatic preloading (entries inserted without asking) no longer runs. Its code remains only for the sync test of v0.9.22 records and is to be removed.
 - **Release 2 (v0.9.26)**: time with Spirit is logged. On each device, use of the Spirit tab (while open and touched within the last 5 minutes) and any touch of a day strip make a session; it ends 5 minutes after the last sign of use or on leaving, and becomes a *Relationships › With Spirit* entry if it lasted 2 minutes or more, merging with a session that ended less than 5 minutes before. `src/kernel/sessions.js` carves the session out of the day: an entry running through it is split (the note stays on the first part, the second records `continuedFrom`), entries overlapping one end are shortened, and nothing else moves (tested on 2,909 random days). Session entries are drawn with a dashed purple edge and "✦ with Spirit". Without a *With Spirit* category nothing is logged and Settings says so.
+- **v0.9.27**: the strip is a small rounded pill (count, chevron) that stays at the top of the day while it scrolls; opening it drops a floating panel that scrolls on its own and closes on a click elsewhere or Escape. The planner's yellow "Adjusted to fit" notices were removed at the owner's request; each entry's time pill already shows its effective time.
 - **Marks on days**: the Calendar shows ✦ (with a count) on days that have something to see; Upcoming shows a ✦ button beside the day that opens it in the Daily schedule with the strip already open. Upcoming lists only days with watched entries, so its marks follow the watch list.
 - **"Keep in mind" rules** are weighed by the model on a device with a model server, for today and tomorrow, when the rules or the day change (not on every check). The model returns at most three short notes in JSON; they are synced in the device's decisions record, appear in the strip as notices with *Discuss* and *Dismiss*, and a dismissal syncs too.
 
