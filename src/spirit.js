@@ -97,7 +97,10 @@ const PersonalOSSpirit=(()=>{
   /* Forgets what Spirit learned; the owner's rules are the owner's writing and stay. */
   forget(){localStorage.removeItem(this.key());const all=this.synced(),keep=Object.fromEntries(Object.entries(all).filter(([k])=>k.startsWith('rule:')));if(canon(keep)!==canon(all)){this.lastSynced=canon(keep);repo().commit({[SYNC_KEY]:keep});}}
  };
- let mem=null;const settings=()=>mem.settings;const remember=()=>Memory.save(mem);
+ let mem=null;const settings=()=>mem.settings;
+ /* The day pill and calendar marks redraw when Spirit's state changes or when Spirit has started. */
+ const announce=()=>{try{dispatchEvent(new Event('pos-spirit-change'));}catch{}};
+ const remember=()=>{Memory.save(mem);announce();};
 
  /* ── taxonomy ────────────────────────────────────────────────────────────── */
  function taxonomy(){const map=new Map();(function walk(nodes,parent,path,bucket){for(const n of nodes||[]){const label=n.label||n.name||n.id,row={id:n.id,label,parentId:parent,path:[...path,label],bucket:n.bucket||bucket||null,archived:!!n.archived,color:n.color};map.set(n.id,row);walk(n.children,n.id,row.path,row.bucket);}})(repo().read('taxonomy')||[],null,[],null);return map;}
@@ -219,13 +222,13 @@ const PersonalOSSpirit=(()=>{
  function deleteRule(id){if(!mem.rules[id])return;mem.rules[id]={id,deleted:true,updatedAt:new Date().toISOString()};dataVersion++;remember();}
  function rejectedOn(date){const ids=new Set();for(const d of [mem.decisions,...Object.values(mem.peerDecisions||{})])for(const id of Object.keys(d?.rejected?.[date]||{}))ids.add(id);return ids;}
  /* A rule speaks only for days from the day it was written, so a new rule does not report old days as missed. */
- const rulesFor=date=>rulesList().filter(r=>!r.createdAt||PersonalOSKernel.deviceLogicalToday(dayStart(),new Date(r.createdAt))<=date);
+ const rulesFor=date=>rulesList().filter(r=>!stillRecurring(r)&&(!r.createdAt||PersonalOSKernel.deviceLogicalToday(dayStart(),new Date(r.createdAt))<=date));
  function evaluate(date){const t=today();return PersonalOSKernel.evaluateDay({date,rules:rulesFor(date),entries:log(date),dayStart:dayStart(),rejected:rejectedOn(date),now:date===t?nowMin():null,past:date<t});}
  function dayInfo(date){if(!mem||!ready())return null;const tax=taxonomy(),t=today(),last=addDays(t,HORIZON-1),r=evaluate(date),name=id=>label(tax,id),rows=new Map(log(date).map(e=>[e.id,e]));
   const proposals=date>=t&&date<=last?r.proposals.map(p=>({...p,label:name(p.activityId),path:fullPath(tax,p.activityId),endTime:toTime(p.start+p.minutes)})):[];
   const notices=r.notices.filter(n=>n.kind==='missed'?date>=addDays(t,-6):date<=last).map(n=>{const rule=mem.rules[n.ruleId],c=n.conflictId&&rows.get(n.conflictId);
    return {...n,ruleText:rule?.text||'',label:name(rule?.activityId),text:n.kind==='conflict'?`${name(rule?.activityId)} at ${xe(toMin(rule?.start))}: the time is taken${c?' by '+name(c.activityId):''}.`:`${name(rule?.activityId)} at ${xe(toMin(rule?.start))}: nothing logged.`};});
-  if(date===t)for(const rule of rulesList()){let n=0;for(let i=0;i<14;i++)if(rejectedOn(addDays(t,-i)).has(rule.id))n++;
+  if(date===t)for(const rule of rulesList().filter(r=>!stillRecurring(r))){let n=0;for(let i=0;i<14;i++)if(rejectedOn(addDays(t,-i)).has(rule.id))n++;
    if(n>=3)notices.push({kind:'rejected-often',ruleId:rule.id,ruleText:rule.text,label:name(rule.activityId),text:`You turned down "${rule.text}" ${n} times in the last two weeks. Should the rule change?`});}
   const all=[mem.decisions,...Object.values(mem.peerDecisions||{})],judged=all.map(d=>d?.judged?.[date]).filter(Boolean).sort((a,b)=>(b.at||'').localeCompare(a.at||''))[0];
   const dismissed=new Set(all.flatMap(d=>Object.keys(d?.dismissed?.[date]||{})));
@@ -320,6 +323,26 @@ ${acts}`;
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&session){session.last=Math.min(Date.now(),session.last+30000);remember();}});
   /* A session left open when the page closed is finished on the next start. */
   if(mem.session&&Date.now()-mem.session.last>IDLE){session=mem.session;endSession();}else session=mem.session||null;}
+
+ /* ── ↻ Recurring events, brought into Spirit's rules ───────────────────────
+    Each recurring event gets a Spirit rule with the same repeat pattern (same id on every device,
+    so two devices never create two copies). While the event still exists in ↻ Recurring, the app
+    keeps adding its entries and the Spirit rule stays quiet; once it is deleted there, the rule
+    takes over. Nothing already in the calendar is changed. Copied once; deleting the Spirit copy
+    is respected. */
+ const recurringRules=()=>{const r=repo().read('recur-rules');return Array.isArray(r)?r:[];};
+ function recurringVerdicts(){return [mem.decisions.suggestions,...Object.values(mem.peerDecisions||{}).map(d=>d?.suggestions||{})];}
+ function describeRecurring(rec,tax=taxonomy()){let pattern='';try{pattern=zn(rec);}catch{pattern='Repeats';}return `${label(tax,rec.activityId)}: ${pattern}${rec.durationMin?' for '+fmtDur(rec.durationMin):''}`;}
+ function importRecurring(){if(!mem||!ready())return 0;const tax=taxonomy(),verdicts=recurringVerdicts(),now=new Date().toISOString();let n=0;
+  for(const rec of recurringRules()){if(!rec?.id||!rec.activityId)continue;const key='recur:'+rec.id;if(verdicts.some(v=>v?.[key]))continue;
+   const id=uuidFrom('recur|'+rec.id);
+   if(!mem.rules[id]){const recurrence={unit:rec.unit,interval:rec.interval||1,weekdays:rec.weekdays||[],monthDays:rec.monthDays||[],monthOccurrences:rec.monthOccurrences||[],quarterDays:rec.quarterDays||[],startDate:rec.startDate,endDate:rec.endDate||null,exceptions:rec.exceptions||{}};
+    mem.rules[id]={id,text:describeRecurring(rec,tax),kind:'schedule',activityId:rec.activityId,start:rec.startTimeStr||'',minutes:Number.isInteger(rec.durationMin)&&rec.durationMin>=5?rec.durationMin:null,
+     days:rec.unit==='week'&&(rec.weekdays||[]).length?[...rec.weekdays].sort():[0,1,2,3,4,5,6],recurrence,origin:'recurring',recurId:rec.id,active:true,createdAt:now,updatedAt:now};n++;}
+   mem.decisions.suggestions[key]={verdict:'imported',at:now};}
+  if(n||recurringRules().some(r=>!mem.decisions.suggestions['recur:'+r.id])){dataVersion++;remember();}return n;}
+ /* A rule copied from an event that is still in ↻ Recurring stays quiet: Recurring already adds those entries. */
+ const stillRecurring=r=>!!r.recurId&&recurringRules().some(x=>x.id===r.recurId);
 
  /* ── things worth knowing right now (deterministic, no model needed) ────── */
  function nudges(){const out=[],date=today(),now=nowMin(),tax=taxonomy(),rows=planOf(log(date));
@@ -481,7 +504,7 @@ ${acts}`;
   icon(){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.7');svg.setAttribute('stroke-linecap','round');
    const p=document.createElementNS(svg.namespaceURI,'path');p.setAttribute('d','M12 3c3.5 3 5 5.6 5 8.5A5 5 0 0 1 12 17a5 5 0 0 1-5-5.5C7 8.6 8.5 6 12 3Zm0 14v4m-4 0h8');svg.append(p);return svg;},
   install(){const nav=document.querySelector('.pos-launchers');if(nav&&!this.launcher){this.launcher=stage2Workspaces.utility(nav,'Spirit','spirit',()=>this.open());this.launcher.classList.add('pos-launcher','sp-launcher');this.launcher.querySelector('svg')?.replaceWith(this.icon());this.launcher.append(h('i',{class:'sp-dot',hidden:true}));}
-   if(!this.orb){this.orb=h('button',{type:'button',class:'sp-orb','aria-label':'Open the spirit',onclick:()=>this.open()},this.icon());document.body.append(this.orb);}
+   if(!this.orb){this.orb=h('button',{type:'button',class:'sp-orb','aria-label':'Open the spirit',title:'Click to open · drag to move',onclick:()=>{if(!orbDragged())this.open();}},this.icon());document.body.append(this.orb);const orbDragged=SpiritPlaces.draggable(this.orb,this.orb,'orb');SpiritPlaces.apply(this.orb,'orb');}
    this.orb.hidden=!settings().showOrb;
    if(!stage2Workspaces.__spiritHooked){const update=stage2Workspaces.update.bind(stage2Workspaces);stage2Workspaces.update=(...args)=>{const was=stage2Workspaces.isActive('spirit');update(...args);if(this.orb)this.orb.hidden=!settings().showOrb||stage2Workspaces.isActive('spirit');if(was&&!stage2Workspaces.isActive('spirit')&&session)touchSession('heartbeat');else if(!was&&stage2Workspaces.isActive('spirit'))touchSession('input');};stage2Workspaces.__spiritHooked=true;}
    this.signal();},
@@ -502,7 +525,8 @@ ${acts}`;
     h('p',{class:'sp-muted',text:'Write how your days go. Spirit proposes entries from these rules for the next 7 days, in the Daily schedule, and tells you when a day goes against them. Nothing is added until you accept it.'}));
    if(!mine.length)sec.append(h('p',{class:'sp-muted',text:'No rules yet.'}));
    for(const r of mine)sec.append(h('div',{class:'sp-item sp-rule','data-active':String(r.active!==false),'data-kind':r.kind||'schedule'},
-    h('div',{},h('b',{text:r.text||'(no sentence)'}),h('small',{class:'sp-muted',text:this.ruleSummary(r,tax)+(r.active===false?' · paused':'')+(r.origin==='spirit'?' · suggested by Spirit':'')})),
+    h('div',{},h('b',{text:r.text||'(no sentence)'}),h('small',{class:'sp-muted',text:this.ruleSummary(r,tax)+(r.active===false?' · paused':'')+(r.origin==='spirit'?' · suggested by Spirit':'')}),
+     stillRecurring(r)?h('small',{class:'sp-recur-note',text:'Still in ↻ Recurring, which keeps adding these entries. This rule takes over once you delete it there.'}):null),
     h('div',{class:'sp-row'},h('button',{type:'button',onclick:()=>{saveRule({...r,active:r.active===false});this.render();}},r.active===false?'Resume':'Pause'),
      h('button',{type:'button',onclick:()=>{this.editing={...r};this.render();}},'Edit'),
      h('button',{type:'button',onclick:()=>{if(confirm('Delete this rule on all your devices?\n\n'+r.text)){deleteRule(r.id);this.render();}}},'Delete'))));
@@ -517,8 +541,9 @@ ${acts}`;
      h('button',{type:'button',onclick:()=>{decideSuggestion(g,'rejected');this.render();}},'Not a rule'))));
    wrap.append(ss);return wrap;},
   ruleSummary(r,tax=taxonomy()){if(r.kind==='judgment')return 'Kept in mind: Spirit weighs it with a model; it does not add entries by itself';
+   if(r.recurrence){let p='';try{p=zn({...r.recurrence,startTimeStr:r.start||''});}catch{p='Repeats';}return [fullPath(tax,r.activityId),p,r.minutes?fmtDur(r.minutes):'no duration',r.start?'':'no time yet: add one to activate'].filter(Boolean).join(' · ');}
    return [fullPath(tax,r.activityId),r.days?.length?dayList(r.days):'no days',r.start?xe(toMin(r.start)):'no time',r.minutes?fmtDur(r.minutes):'no duration',r.from||r.until?`${r.from||'…'} to ${r.until||'…'}`:''].filter(Boolean).join(' · ');},
-  ruleForm(d){const tax=taxonomy(),form=h('form',{class:'sp-card sp-rule-form'}),status=h('p',{class:'sp-muted',role:'status'}),left=h('p',{class:'sp-warn',hidden:true});
+  ruleForm(d){/* A rule copied from ↻ Recurring keeps its repeat pattern; the weekday picker is not shown for it. */const tax=taxonomy(),form=h('form',{class:'sp-card sp-rule-form'}),status=h('p',{class:'sp-muted',role:'status'}),left=h('p',{class:'sp-warn',hidden:true});
    const field=(l,input,hint)=>h('label',{class:'sp-field'},h('span',{text:l}),input,hint?h('small',{class:'sp-muted',text:hint}):null);
    const text=h('textarea',{rows:3,placeholder:'For example: Weekdays, gym at 07:00 for an hour.','aria-label':'The rule in your words'});text.value=d.text||'';
    const kind=h('select',{'aria-label':'What Spirit does with it'},h('option',{value:'schedule'},'Spirit proposes entries from it'),h('option',{value:'judgment'},'Spirit keeps it in mind (no entries)'));kind.value=d.kind||'schedule';
@@ -526,7 +551,8 @@ ${acts}`;
    const dayBoxes=WEEKDAYS.map((w,i)=>h('label',{class:'sp-wd'},h('input',{type:'checkbox',value:String(i),checked:(d.days||[]).includes(i)}),h('span',{text:w.slice(0,3)})));
    const start=h('input',{type:'time',value:d.start||'','aria-label':'Start time'}),minutes=h('input',{type:'number',min:5,max:720,step:5,value:d.minutes||'','aria-label':'Minutes'});
    const from=h('input',{type:'date',value:d.from||''}),until=h('input',{type:'date',value:d.until||''});
-   const structured=h('div',{class:'sp-structured'},field('Activity',act),h('div',{class:'sp-field'},h('span',{text:'Days'}),h('div',{class:'sp-days'},dayBoxes)),
+   let pattern='';if(d.recurrence){try{pattern=zn({...d.recurrence,startTimeStr:''});}catch{pattern='Repeats';}}
+   const structured=h('div',{class:'sp-structured'},field('Activity',act),d.recurrence?h('div',{class:'sp-field'},h('span',{text:'Repeats'}),h('p',{class:'sp-muted',text:pattern+' (from ↻ Recurring)'})):h('div',{class:'sp-field'},h('span',{text:'Days'}),h('div',{class:'sp-days'},dayBoxes)),
     h('div',{class:'sp-row'},field('Start',start),field('Minutes',minutes)),h('details',{},h('summary',{text:'Only between dates'}),h('div',{class:'sp-row'},field('From',from),field('Until',until))));
    const showKind=()=>{structured.hidden=kind.value==='judgment';};kind.addEventListener('change',showKind);showKind();
    const read=()=>({...d,text:text.value.trim(),kind:kind.value,activityId:act.value||null,days:dayBoxes.map(b=>b.querySelector('input')).filter(i=>i.checked).map(i=>Number(i.value)),start:start.value||'',minutes:Number(minutes.value)||null,from:from.value||null,until:until.value||null});
@@ -613,7 +639,7 @@ tailscale serve --bg 11434
      field('Suggest a rule when I do something at least this often',num('threshold',0.3,0.95,0.05),'0.6 means about 3 of every 5 matching days, recent weeks counting more.'),
      field('Needs at least this many occurrences',num('minOccurrences',2,10,1)),field('Look back (days)',num('lookbackDays',14,180,7)),field('Recent weeks count more: half-life (days)',num('halfLifeDays',7,90,7))),
     h('section',{class:'sp-card'},h('h4',{text:'Time with Spirit'}),h('p',{class:withSpiritId()?'sp-muted':'sp-warn',text:withSpiritId()?'Time you spend in this tab or in a day\'s Spirit strip is logged as "'+fullPath(taxonomy(),withSpiritId())+'" entries (2 minutes or more; pauses under 5 minutes count as one session). An entry it overlaps is split around it.':'To log your time with Spirit, add a category named "With Spirit" under Relationships in Taxonomy. Until then, nothing is logged.'})),
-    h('section',{class:'sp-card'},h('h4',{text:'Presence'}),check('showOrb','Show the spirit orb in the corner'),
+    h('section',{class:'sp-card'},h('h4',{text:'Presence'}),check('showOrb','Show the spirit orb'),h('p',{class:'sp-muted',text:'Drag the orb or a day\'s Spirit pill to put it anywhere on the screen. Each device remembers its own places.'}),h('div',{class:'sp-actions'},h('button',{type:'button',onclick:()=>{SpiritPlaces.set('orb',null);SpiritPlaces.set('pill',null);SpiritPlaces.apply(this.orb,'orb');const pill=document.querySelector('section.sp-day');if(pill)SpiritPlaces.apply(pill,'pill');this.toast('Spirit is back in its usual places.');}},'Put Spirit back in its usual places')),
      h('div',{class:'sp-actions'},h('button',{type:'button',onclick:()=>{if(confirm('Forget what Spirit has learned (its daily ledger, your answers to proposals and suggestions) on all your devices, and this device\'s conversation? Your rules and your OS data are kept.')){Memory.forget();mem=Memory.load();this.render();}}},'Forget what Spirit has learned'))));
    if(Runtime.serverInfo)setTimeout(()=>{modelSel.replaceChildren(h('option',{value:''},'Automatic'),...(Runtime.serverInfo.models||[]).map(m=>h('option',{value:m},m)));modelSel.value=st.serverModel;},0);
    return wrap;},
@@ -623,18 +649,18 @@ tailscale serve --bg 11434
  /* ── life cycle ─────────────────────────────────────────────────────────── */
  let lastDay=null;
  async function tick(){if(!ready())return;try{const date=today(),fresh=date!==lastDay;lastDay=date;let changed=fresh;
-   await morningBrief();
+   importRecurring();await morningBrief();
    if(document.visibilityState==='visible'&&judgmentRules().length){if(Runtime.status.kind==='none')await Runtime.resolve().catch(()=>{});for(const d of [date,addDays(date,1)])await judgeDay(d);}
    UI.signal();if(changed&&stage2Workspaces.isActive('spirit'))UI.render();}catch(e){console.warn('Spirit tick failed',e);}}
  async function start(){for(let i=0;i<240&&!(ready()&&document.querySelector('.pos-launchers'));i++)await new Promise(r=>setTimeout(r,500));if(!ready())return;
-  try{mem=Memory.load();Memory.save(mem);/* copies memory kept only on this device by earlier versions into synced records */UI.install();listenForSessions();Runtime.resolve().catch(()=>{});
+  try{mem=Memory.load();Memory.save(mem);/* copies memory kept only on this device by earlier versions into synced records */importRecurring();UI.install();listenForSessions();announce();Runtime.resolve().catch(()=>{});
    /* Give ↻ recurring entries a moment to materialize before evaluating rules around them. */
    setTimeout(tick,6000);setInterval(tick,10*60*1000);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')tick();});
    let workspace=repo().info().id;repo().subscribe(()=>{dataVersion++;try{const id=repo().info().id;if(id!==workspace){workspace=id;mem=Memory.load();Memory.save(mem);lastDay=null;tick();}else if(mem&&Memory.refresh(mem)&&stage2Workspaces.isActive('spirit'))UI.render();UI.signal();}catch{}});}
   catch(e){console.warn('Spirit could not start',e);}}
  start();
  return {analyze:(d)=>analyze(d),planDay,undoPlan,nudges,briefing,ask,runTool,graduationCandidates,graduate,open:v=>UI.open(v),Runtime,get memory(){return mem;},
-  rules:()=>rulesList(),saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
+  rules:()=>rulesList(),importRecurring,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
   logSession,endSession,withSpiritId,get session(){return session;},
   judgeDay,dismissNote,openStrip:date=>{stripRequest=date;},takeStripRequest:date=>{if(stripRequest!==date)return false;stripRequest=null;return true;},
   discussNotice:(text)=>{mem.chat.push({role:'assistant',text,at:Date.now()});remember();UI.open('ask');}};
@@ -642,16 +668,47 @@ tailscale serve --bg 11434
 window.PersonalOSSpirit=PersonalOSSpirit;
 
 
+/* Dragging Spirit around the screen. A place is kept per device, as a share of the window, so it
+   survives resizing; the element is always kept fully on screen. A press that moves less than
+   6 pixels is an ordinary click. */
+const SpiritPlaces={
+ key:which=>'pos:spirit:place:'+which,
+ get(which){try{return JSON.parse(localStorage.getItem(this.key(which))||'null');}catch{return null;}},
+ set(which,place){try{if(place)localStorage.setItem(this.key(which),JSON.stringify(place));else localStorage.removeItem(this.key(which));}catch{}},
+ clamp(el,x,y){const r=el.getBoundingClientRect(),m=6;return [Math.min(Math.max(m,x),Math.max(m,innerWidth-r.width-m)),Math.min(Math.max(m,y),Math.max(m,innerHeight-r.height-m))];},
+ apply(el,which){const p=this.get(which);if(!el)return;
+  if(!p){el.classList.remove('sp-placed');for(const k of ['left','top','right','bottom'])el.style[k]='';delete el.dataset.side;return;}
+  el.classList.add('sp-placed');const [x,y]=this.clamp(el,p.x*innerWidth,p.y*innerHeight);el.style.left=x+'px';el.style.top=y+'px';el.style.right='auto';el.style.bottom='auto';
+  el.dataset.side=(x+el.getBoundingClientRect().width/2<innerWidth/2?'left':'right')+' '+(y<innerHeight/2?'down':'up');},
+ /* handle: what you grab; el: what moves. Returns a function that tells whether the last press was a drag. */
+ draggable(el,handle,which){let start=null,moved=false,justDragged=false;
+  handle.style.touchAction='none';
+  handle.addEventListener('pointerdown',e=>{if(e.button!==0)return;const r=el.getBoundingClientRect();start={x:e.clientX,y:e.clientY,dx:e.clientX-r.left,dy:e.clientY-r.top,id:e.pointerId};moved=false;try{handle.setPointerCapture(e.pointerId);}catch{}});
+  handle.addEventListener('pointermove',e=>{if(!start||e.pointerId!==start.id)return;
+   if(!moved&&Math.hypot(e.clientX-start.x,e.clientY-start.y)<6)return;
+   if(!moved){moved=true;el.classList.add('sp-placed','sp-dragging');}
+   const [x,y]=this.clamp(el,e.clientX-start.dx,e.clientY-start.dy);el.style.left=x+'px';el.style.top=y+'px';el.style.right='auto';el.style.bottom='auto';});
+  const end=e=>{if(!start||e.pointerId!==start.id)return;if(moved){const r=el.getBoundingClientRect();this.set(which,{x:r.left/innerWidth,y:r.top/innerHeight});el.classList.remove('sp-dragging');this.apply(el,which);justDragged=true;setTimeout(()=>{justDragged=false;},0);}start=null;};
+  handle.addEventListener('pointerup',end);handle.addEventListener('pointercancel',end);
+  addEventListener('resize',()=>this.apply(el,which));
+  return ()=>justDragged;}
+};
+
 /* Spirit in the Daily schedule: one strip at the top of a day, rendered by the day view itself.
    Collapsed it is a mark with a count; open it lists proposals (accept or reject), notices
    (something against a rule) and comments. Nothing here changes the day until the owner acts. */
 function Stage2SpiritDay({dateKey}){
  const [,setVersion]=g.useState(0),[open,setOpen]=g.useState(false),[asked,setAsked]=g.useState(null),[message,setMessage]=g.useState('');
- g.useEffect(()=>{const off=stage2Repository?.subscribe?.(()=>setVersion(v=>v+1)),t=setInterval(()=>setVersion(v=>v+1),60000);return ()=>{off?.();clearInterval(t);};},[]);
+ g.useEffect(()=>{const bump=()=>setVersion(v=>v+1),off=stage2Repository?.subscribe?.(bump),t=setInterval(bump,60000);addEventListener('pos-spirit-change',bump);return ()=>{off?.();clearInterval(t);removeEventListener('pos-spirit-change',bump);};},[]);
  const self=g.useRef(null);
  /* The open panel floats over the day: a click elsewhere or Escape closes it. */
  g.useEffect(()=>{if(!open)return;const away=e=>{if(self.current&&!self.current.contains(e.target))setOpen(false);},esc=e=>{if(e.key==='Escape')setOpen(false);};
   document.addEventListener('pointerdown',away,true);document.addEventListener('keydown',esc);return ()=>{document.removeEventListener('pointerdown',away,true);document.removeEventListener('keydown',esc);};},[open]);
+ const wasDrag=g.useRef(()=>false);
+ g.useLayoutEffect(()=>{const el=self.current;if(!el)return;SpiritPlaces.apply(el,'pill');if(!el.__spiritDrag){el.__spiritDrag=true;wasDrag.current=SpiritPlaces.draggable(el,el.querySelector('.sp-day-toggle'),'pill');}});
+ g.useLayoutEffect(()=>{const panel=self.current?.querySelector('.sp-day-body');if(!panel)return;panel.style.transform='';const b=panel.getBoundingClientRect(),m=8;
+  let dx=0,dy=0;if(b.right>innerWidth-m)dx=innerWidth-m-b.right;if(b.left+dx<m)dx=m-b.left;if(b.bottom>innerHeight-m&&self.current.classList.contains('sp-placed'))dy=innerHeight-m-b.bottom;if(b.top+dy<m)dy=m-b.top;
+  if(dx||dy)panel.style.transform=`translate(${Math.round(dx)}px,${Math.round(dy)}px)`;});
  g.useEffect(()=>{const wanted=window.PersonalOSSpirit?.takeStripRequest?.(dateKey);setOpen(!!wanted);if(wanted)window.PersonalOSSpirit.seeComments(dateKey);setAsked(null);setMessage('');},[dateKey]);
  const S=window.PersonalOSSpirit;let info=null;try{info=S?.dayInfo?.(dateKey);}catch(e){console.warn('Spirit day strip',e);}
  if(!info||!info.proposals.length&&!info.notices.length&&!info.comments.length&&!asked)return null;
@@ -681,7 +738,7 @@ function Stage2SpiritDay({dateKey}){
    e('div',{className:'sp-day-actions'},btn('Ask about this',()=>S.discussNotice('About '+dateKey+': '+c.text+'\n\nWhat would you like to know or change?'))))),
   message?e('p',{className:'sp-day-message',role:'status'},message):null);
  return e('section',{ref:self,className:'sp-day','data-open':String(open),'aria-label':'Spirit for this day'},
-  e('button',{type:'button',className:'sp-day-toggle','aria-expanded':String(open),onClick:()=>{const next=!open;setOpen(next);if(next)S.seeComments(dateKey);}},
+  e('button',{type:'button',className:'sp-day-toggle','aria-expanded':String(open),title:'Click to open · drag to move',onClick:()=>{if(wasDrag.current())return;const next=!open;setOpen(next);if(next)S.seeComments(dateKey);}},
    e('span',{className:'sp-day-mark','aria-hidden':'true'},'✦'),e('span',{className:'sp-day-name'},'Spirit'),
    info.count?e('span',{className:'sp-day-count'},String(info.count)):null,e('span',{className:'sp-day-summary'},summary),e('span',{className:'sp-day-chevron','aria-hidden':'true'},open?'▴':'▾')),
   body);
@@ -691,7 +748,7 @@ function Stage2SpiritDay({dateKey}){
    to see; in Upcoming it opens that day in the Daily schedule with the strip open. */
 function Stage2SpiritMark({dateKey,corner,onOpen}){
  const [,setVersion]=g.useState(0);
- g.useEffect(()=>{const off=stage2Repository?.subscribe?.(()=>setVersion(v=>v+1));return ()=>off?.();},[]);
+ g.useEffect(()=>{const bump=()=>setVersion(v=>v+1),off=stage2Repository?.subscribe?.(bump);addEventListener('pos-spirit-change',bump);return ()=>{off?.();removeEventListener('pos-spirit-change',bump);};},[]);
  let info=null;try{info=window.PersonalOSSpirit?.dayInfo?.(dateKey);}catch{}
  if(!info?.count)return null;
  const label='Spirit: '+info.count+' to see on this day',e=g.createElement;

@@ -1,7 +1,8 @@
 // Spirit's day rules (src/kernel/rules.js): which days a rule applies to, proposals that never
 // move anything, notices for taken slots and missed rules, rejections, and the "already there" rule.
 // Usage: node tests/kernel-rules.mjs
-import {weekdayOf,ruleProblems,ruleApplies,evaluateDay,fitEntry,dateRange} from '../src/kernel/rules.js';
+import {weekdayOf,ruleProblems,ruleApplies,evaluateDay,fitEntry,dateRange,recurrenceCovers} from '../src/kernel/rules.js';
+import appRecurs from './fixtures/recurrence-app.mjs';
 import {plan} from '../src/kernel/schedule.js';
 const results=[];const check=(name,ok,detail='')=>{results.push(!!ok);console.log((ok?'PASS ':'FAIL ')+name+(ok?'':'\n  '+detail));};
 const gym={id:'r-gym',text:'Weekdays, gym at 07:00 for an hour',activityId:'gym',days:[1,2,3,4,5],start:'07:00',minutes:60};
@@ -53,4 +54,15 @@ for(let n=0;n<2000;n++){
 }
 check(`accepting a proposal never moves or shortens anything (${inserted} random acceptances)`,stable&&inserted>200);
 check('date ranges cover 7 days across a month end',JSON.stringify(dateRange('2026-11-28',7))===JSON.stringify(['2026-11-28','2026-11-29','2026-11-30','2026-12-01','2026-12-02','2026-12-03','2026-12-04']));
+// Repeat patterns brought over from ↻ Recurring behave exactly as the app's own recurring events.
+{let seed2=99;const r=()=>((seed2=(seed2*1103515245+12345)&0x7fffffff)/0x7fffffff),pick=a=>a[Math.floor(r()*a.length)],i=(a,b)=>a+Math.floor(r()*(b-a+1));
+ const day=()=>{const d=new Date(Date.UTC(2025,0,1)+i(0,900)*864e5);return d.toISOString().slice(0,10);};
+ let same=true,bad=null,hits=0;
+ for(let k=0;k<6000&&same;k++){const unit=pick(['day','week','month','quarter','year']),start=day();
+  const rec={unit,interval:pick([1,1,1,2,3]),startDate:start,endDate:r()<0.3?day():null,weekdays:[...new Set([i(0,6),i(0,6)])],
+   monthDays:r()<0.5?[i(1,31)]:[],monthOccurrences:r()<0.5?[{rank:pick([1,2,3,4,'last']),weekday:i(0,6)}]:[],quarterDays:[i(1,92)],exceptions:r()<0.3?{[day()]:true}:{}};
+  for(let t=0;t<20;t++){const d=day(),a=recurrenceCovers(rec,d),b=appRecurs(rec,d);if(a)hits++;if(a!==b){same=false;bad={rec,d,a,b};break;}}}
+ check(`repeat patterns match the app's recurring events (120,000 random checks, ${hits} occurrences)`,same&&hits>1000,JSON.stringify(bad));}
+const monthly={id:'m',activityId:'rent',start:'09:00',minutes:15,recurrence:{unit:'month',interval:1,startDate:'2026-01-01',monthOccurrences:[{rank:'last',weekday:5}]}};
+check('a rule with a repeat pattern applies on its dates only (last Friday of the month)',ruleApplies(monthly,'2026-11-27')&&!ruleApplies(monthly,'2026-11-20')&&!ruleProblems(monthly).length);
 if(results.some(x=>!x)){console.error('FAIL rules');process.exit(1);}console.log('PASS rules');
