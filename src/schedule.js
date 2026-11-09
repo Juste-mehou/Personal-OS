@@ -9,13 +9,7 @@ const PersonalOSSchedule={
  formStart(date,id,requested,fallback){const rows=stage2Repository?.read('log:'+date)||[],index=rows.findIndex(r=>r.id===id),plan=this.plan(rows,J),floor=index>0?plan[index-1].endMin:index===0?PersonalOSKernel.parseTime(J):fallback?this.minute(fallback,PersonalOSKernel.parseTime(J)):PersonalOSKernel.parseTime(J);return PersonalOSKernel.formatTime(Math.max(floor,requested?this.minute(requested,PersonalOSKernel.parseTime(J)):floor));},
  timestamp(date,minutes){const [y,m,d]=date.split('-').map(Number);return new Date(y,m-1,d,0,minutes,0,0).getTime();}
 };
-function Stage2ScheduleNotice({entries,dayStart,taxonomy,dateKey}){
- const [dismissed,setDismissed]=g.useState(()=>stage2Session?.state.scheduleDismissals||[]);
- const key=r=>JSON.stringify([dateKey||r.entry.date,r.entry.id,r.startMin,r.endMin,r.requestedDurationMin,r.adjustment]);
- const adjusted=PersonalOSSchedule.plan(entries,dayStart).filter(r=>r.adjustment&&!dismissed.includes(key(r)));
- if(!adjusted.length)return null;
- return g.createElement('div',{role:'status',className:'pos-schedule-adjustments'},adjusted.map(r=>{
-  const label=bn(taxonomy||[],r.entry.activityId)?.label||r.entry.activityId;
-  return g.createElement('button',{key:key(r),type:'button',className:'pos-dismiss-adjustment',title:'Click to dismiss','aria-label':'Dismiss adjustment for '+label,onClick:()=>{const next=[...dismissed,key(r)].slice(-200);setDismissed(next);stage2Session?.set('scheduleDismissals',next);}},label+': '+r.adjustment+' ×');
- }));
-}
+/* The yellow "Adjusted to fit" notices were removed at the owner's request (v0.9.27): each entry's
+   time pill already shows its effective time, and the planner's adjustment stays visible there. */
+function Stage2ScheduleNotice(){return null;}
+

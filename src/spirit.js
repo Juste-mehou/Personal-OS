@@ -671,6 +671,10 @@ window.PersonalOSSpirit=PersonalOSSpirit;
 function Stage2SpiritDay({dateKey}){
  const [,setVersion]=g.useState(0),[open,setOpen]=g.useState(false),[asked,setAsked]=g.useState(null),[message,setMessage]=g.useState('');
  g.useEffect(()=>{const off=stage2Repository?.subscribe?.(()=>setVersion(v=>v+1)),t=setInterval(()=>setVersion(v=>v+1),60000);return ()=>{off?.();clearInterval(t);};},[]);
+ const self=g.useRef(null);
+ /* The open panel floats over the day: a click elsewhere or Escape closes it. */
+ g.useEffect(()=>{if(!open)return;const away=e=>{if(self.current&&!self.current.contains(e.target))setOpen(false);},esc=e=>{if(e.key==='Escape')setOpen(false);};
+  document.addEventListener('pointerdown',away,true);document.addEventListener('keydown',esc);return ()=>{document.removeEventListener('pointerdown',away,true);document.removeEventListener('keydown',esc);};},[open]);
  g.useEffect(()=>{const wanted=window.PersonalOSSpirit?.takeStripRequest?.(dateKey);setOpen(!!wanted);if(wanted)window.PersonalOSSpirit.seeComments(dateKey);setAsked(null);setMessage('');},[dateKey]);
  const S=window.PersonalOSSpirit;let info=null;try{info=S?.dayInfo?.(dateKey);}catch(e){console.warn('Spirit day strip',e);}
  if(!info||!info.proposals.length&&!info.notices.length&&!info.comments.length&&!asked)return null;
@@ -699,7 +703,7 @@ function Stage2SpiritDay({dateKey}){
    e('div',null,e('span',null,c.text),e('small',null,c.by==='model'?'Written by your local model':'From your rules')),
    e('div',{className:'sp-day-actions'},btn('Ask about this',()=>S.discussNotice('About '+dateKey+': '+c.text+'\n\nWhat would you like to know or change?'))))),
   message?e('p',{className:'sp-day-message',role:'status'},message):null);
- return e('section',{className:'sp-day','data-open':String(open),'aria-label':'Spirit for this day'},
+ return e('section',{ref:self,className:'sp-day','data-open':String(open),'aria-label':'Spirit for this day'},
   e('button',{type:'button',className:'sp-day-toggle','aria-expanded':String(open),onClick:()=>{const next=!open;setOpen(next);if(next)S.seeComments(dateKey);}},
    e('span',{className:'sp-day-mark','aria-hidden':'true'},'✦'),e('span',{className:'sp-day-name'},'Spirit'),
    info.count?e('span',{className:'sp-day-count'},String(info.count)):null,e('span',{className:'sp-day-summary'},summary),e('span',{className:'sp-day-chevron','aria-hidden':'true'},open?'▴':'▾')),
