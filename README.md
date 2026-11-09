@@ -39,7 +39,7 @@ Every pull request runs these checks on GitHub (**Checks** tab) and attaches the
 
 ## Releases
 
-The version comes from the `VERSION` file. `npm run check` rebuilds the current version and compares it with `tests/fixtures/v<VERSION>.sha256`. Recorded: v0.9.19 (`144faae0a943f1f12434`, reconstructed from the released file), v0.9.20 (whole-document reading, `591cd07d45a63a377ddd`), v0.9.21 (no personal content in the app), v0.9.22 (Spirit's learned state syncs; needs migration 025), v0.9.23 (update backups download only when data is not safely in the cloud), v0.9.24 (time rules and the schedule planner moved into the shared kernel; behaviour unchanged), v0.9.25 (Spirit day rules: proposals, notices and comments in the Daily schedule; needs migration 026).
+The version comes from the `VERSION` file. `npm run check` rebuilds the current version and compares it with `tests/fixtures/v<VERSION>.sha256`. Recorded: v0.9.19 (`144faae0a943f1f12434`, reconstructed from the released file), v0.9.20 (whole-document reading, `591cd07d45a63a377ddd`), v0.9.21 (no personal content in the app), v0.9.22 (Spirit's learned state syncs; needs migration 025), v0.9.23 (update backups download only when data is not safely in the cloud), v0.9.24 (time rules and the schedule planner moved into the shared kernel; behaviour unchanged), v0.9.25 (Spirit day rules: proposals, notices and comments in the Daily schedule; needs migration 026), v0.9.26 (time with Spirit logged as With Spirit entries; Spirit marks in Calendar and Upcoming; "keep in mind" rules weighed by the local model).
 
 When a release changes how data is stored, bump `stage2DataFormat` in `src/update-backups.js`: that release then downloads an update backup once on every device, even when synced.
 
@@ -48,7 +48,7 @@ When a release changes how data is stored, bump `stage2DataFormat` in `src/updat
 | Path | What it is |
 |---|---|
 | `src/` | Readable modules and stylesheets, concatenated in the order listed in `scripts/assemble.mjs`. `document-reader.js` reads whole files in lossless parts |
-| `src/kernel/` | Shared rules as real ES modules (time and logical day, the schedule planner, Spirit's day rules). Tests import them directly; the build wraps them into one `PersonalOSKernel` object ahead of the other modules |
+| `src/kernel/` | Shared rules as real ES modules (time and logical day, the schedule planner, Spirit's day rules and sessions). Tests import them directly; the build wraps them into one `PersonalOSKernel` object ahead of the other modules |
 | `legacy/` | The compiled Stage 1 bundle with every earlier integration patch already applied (`app-shell.html`, `stage1-patched-before.js`, `stage1-patched-after.js`). Frozen: change behavior in `src/`; replace legacy screens one at a time (architecture, section 13.2). Since v0.9.21 its workspace defaults are empty: **never put the owner's own content in code**; it lives in synced data |
 | `legacy/history/` | Superseded build and patch scripts, for reference only |
 | `config/` | Default companion roles |

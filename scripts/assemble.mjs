@@ -14,7 +14,7 @@ export const MODULES = ['storage.js', 'graph.js', 'sync-store.js', 'sync.js', 's
   'companion-plan.js', 'companion.js', 'integration.js', 'spirit.js'];
 // The kernel: shared rules written as real ES modules (tests import them directly). For the
 // browser they are wrapped, in this order, into one frozen object, PersonalOSKernel.
-export const KERNEL = ['time.js', 'schedule.js', 'rules.js'];
+export const KERNEL = ['time.js', 'schedule.js', 'rules.js', 'sessions.js'];
 export const STYLES = ['review.css', 'companion.css', 'spirit.css', 'stage2-base.css', 'workspaces.css'];
 // Files the dev server watches; a change to any of them rebuilds the page.
 export const WATCH = ['src', 'legacy', 'config', 'VERSION'];
