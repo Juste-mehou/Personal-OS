@@ -12,7 +12,7 @@ const taxonomy=[node('health','Health','self',0,node('gym','Gym','self',1),node(
   const ctx=await browser.newContext({viewport:phone?{width:390,height:844}:{width:1280,height:900},acceptDownloads:true,timezoneId:'America/New_York'});
   const page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.clock.install({time:new Date('2026-11-10T08:00:00-05:00')});
-  await page.goto('file://'+path.resolve(__dirname,'../dist/test.html'));await page.getByRole('button',{name:'Data & migration',exact:true}).waitFor();
+  await page.goto('file://'+path.resolve(__dirname,'../dist/test.html'));await page.locator('.pos-utilities').getByRole('button',{name:'Settings'}).waitFor();
   await page.waitForFunction(()=>window.PersonalOSSpirit?.memory);
   const ids=await page.evaluate(async taxonomy=>{const repo=stage2Test.repository,app=stage2Test.app();app.set('taxonomy',taxonomy);app.set('settings',{...repo.read('settings'),dayStart:'06:30'});
    app.set('log:2026-11-10',[{id:'w1',activityId:'work',startTime:'11:00',durationMin:120,requestedDurationMin:120,locked:false,pending:false,note:null,cost:null,loggedAt:'2026-11-10T13:00:00.000Z'}]);app.set('log-index',['2026-11-10']);await repo.flush();
@@ -101,7 +101,7 @@ assert.equal(errors.length,0,errors.join('\n'));
    assert(before.some(x=>/rule:|decisions:/.test(x)),'026 is required: '+before.join(' | '));
    console.log('PASS the server accepts rule and decision records after migration 026 and refuses them before');
    // A local model fills in the fields from the sentence (a stand-in Ollama answers here).
-   const ctx2=await browser.newContext({timezoneId:'America/New_York'}),p2=await ctx2.newPage(),sent=[];
+   const ctx2=await browser.newContext({timezoneId:'America/New_York'}),p2=await ctx2.newPage(),sent=[];await p2.clock.install({time:new Date('2026-11-10T08:00:00-05:00')});
    await p2.route('http://localhost:11434/api/tags',r=>r.fulfill({json:{models:[{name:'qwen3.5:4b'}]}}));
    await p2.route('http://localhost:11434/api/chat',async r=>{const body=r.request().postDataJSON();sent.push(body);
     await r.fulfill({json:{message:{role:'assistant',content:JSON.stringify({kind:'schedule',activityId:'Walk',days:[6,'6',9],start:'9:00',minutes:90,from:null,until:null,leftOut:'only if it is not raining'})}}});});
@@ -109,13 +109,34 @@ assert.equal(errors.length,0,errors.join('\n'));
    await p2.evaluate(taxonomy=>{stage2Test.app().set('taxonomy',taxonomy);},taxonomy);
    await p2.evaluate(()=>PersonalOSSpirit.open('rules'));const sh=p2.locator('.sp-shell');
    await sh.getByRole('button',{name:'Add a rule'}).click();await sh.getByLabel('The rule in your words').fill('Saturdays, a long stroll at 9 for an hour and a half, unless it rains');
-   await sh.getByRole('button',{name:'Fill in from my sentence'}).click();await sh.getByText('Check the fields, then save.').waitFor({timeout:20000});
+   await sh.getByRole('button',{name:'Fill in from my sentence'}).click();await sh.getByText('Not saved yet: check the fields, then press Save rule.').waitFor({timeout:20000});
    assert.equal(await sh.getByLabel('Activity').inputValue(),'walk','the model named the activity; Spirit matched it to the taxonomy');
    assert.deepEqual(await sh.locator('.sp-wd input:checked').evaluateAll(i=>i.map(x=>x.value)),['6'],'invalid and duplicate days dropped');
    assert.equal(await sh.getByLabel('Start time').inputValue(),'09:00');assert.equal(await sh.getByLabel('Minutes').inputValue(),'90');
    await sh.getByText('Not captured by the fields: "unless it rains"',{exact:false}).waitFor();
    assert.equal(sent.length,1);assert.equal(sent[0].format,'json');assert(!sent[0].tools,'no tools when translating');assert.match(sent[0].messages[0].content,/walk = Health › Walk/);assert.equal(sent[0].options.num_predict,250);
+   // The draft is not lost by looking at another tab; reading the sentence is not saving it.
+   await sh.getByRole('button',{name:'Chat',exact:true}).click();await sh.getByRole('button',{name:'Rules',exact:true}).click();
+   assert.equal(await sh.getByLabel('The rule in your words').inputValue(),'Saturdays, a long stroll at 9 for an hour and a half, unless it rains');assert.equal(await sh.getByLabel('Start time').inputValue(),'09:00');
+   assert.equal(await p2.evaluate(()=>PersonalOSSpirit.rules().length),0,'nothing saved yet');
+   assert(await p2.evaluate(()=>PersonalOSSpirit.journalItems().some(i=>/the rule is kept once you press Save rule/.test(i.text))));
    await sh.getByRole('button',{name:'Save rule'}).click();await sh.getByText('Saturdays, a long stroll at 9 for an hour and a half, unless it rains').waitFor();
+   // A rule tagged "add without asking" is written into the next 7 days directly, once.
+   await p2.evaluate(taxonomy=>{stage2Test.app().set('taxonomy',[...taxonomy,{id:'sleep',label:'Sleeping',bucket:'self',color:'#3a7d44',level:0,archived:false,children:[]}]);},taxonomy);
+   await sh.getByRole('button',{name:'Add a rule'}).click();await sh.getByLabel('The rule in your words').fill('Sleep every night 11pm-7am');
+   await sh.getByRole('button',{name:'Fill in from my sentence'}).click();await sh.getByText('Read from your sentence. Not saved yet',{exact:false}).waitFor();
+   assert.equal(sent.length,1,'read without the model');assert.equal(await sh.getByLabel('Activity').inputValue(),'sleep','"sleep" finds "Sleeping"');
+   await sh.getByLabel('Add without asking').check();await sh.getByRole('button',{name:'Save rule'}).click();await p2.getByText('Rule saved; 7 entries added.').waitFor();
+   const sleepId=await p2.evaluate(()=>PersonalOSSpirit.rules().find(r=>r.auto).id);
+   const days=await p2.evaluate(id=>{const out=[];for(const [k,v] of Object.entries(stage2Test.repository.snapshot()))if(k.startsWith('log:'))for(const e of v||[])if(e.spiritRule===id)out.push(k.slice(4)+' '+e.startTime+' '+e.durationMin);return out.sort();},sleepId);
+   assert.deepEqual(days,['2026-11-10','2026-11-11','2026-11-12','2026-11-13','2026-11-14','2026-11-15','2026-11-16'].map(d=>d+' 23:00 480'));
+   await sh.locator('.sp-tag',{hasText:'added without asking'}).waitFor();
+   assert.equal(await p2.evaluate(()=>PersonalOSSpirit.autoAdd()),0,'added once');
+   await p2.evaluate(async id=>{const app=stage2Test.app();app.set('log:2026-11-12',(stage2Test.repository.read('log:2026-11-12')||[]).filter(e=>e.spiritRule!==id));await stage2Test.repository.flush();},sleepId);
+   assert.equal(await p2.evaluate(()=>PersonalOSSpirit.autoAdd()),0,'a deleted entry is not put back');
+   assert.deepEqual(await p2.evaluate(id=>PersonalOSSpirit.dayInfo('2026-11-12').proposals.map(p=>p.ruleId),sleepId),[sleepId],'it shows as a proposal instead');
+   assert.equal(await p2.evaluate(id=>PersonalOSSpirit.dayInfo('2026-11-13').proposals.filter(p=>p.ruleId===id).length,sleepId),0);
+   console.log('PASS a rule draft survives switching tabs and is kept only on Save; a rule tagged "add without asking" writes its entries for the next 7 days once, and a deleted one comes back only as a proposal');
    await ctx2.close();
    console.log('PASS what Spirit cannot read itself, a local model fills in; Spirit checks the answer, matches the activity, and shows what the fields could not capture');
   }

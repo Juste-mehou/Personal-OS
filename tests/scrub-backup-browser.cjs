@@ -23,7 +23,7 @@ const data={
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--disable-gpu','--disable-dev-shm-usage']});
  try{
   const ctx=await browser.newContext({acceptDownloads:true});const page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.goto('file://'+path.resolve(__dirname,'../dist/test.html'));await page.getByRole('button',{name:'Data & migration',exact:true}).waitFor();
+  await page.goto('file://'+path.resolve(__dirname,'../dist/test.html'));await page.locator('.pos-utilities').getByRole('button',{name:'Settings'}).waitFor();
   const original=await page.evaluate(async(data)=>{const repo=stage2Test.repository,app=stage2Test.app();
    for(const [k,v] of Object.entries(data))app.set(k,k==='settings'?{...repo.read('settings'),...v}:v);await repo.flush();
    const zip=await stage2Test.migration().prepareExport(true);return {bytes:[...zip.bytes],snapshot:repo.snapshot()};},data);
@@ -59,11 +59,11 @@ const data={
   fs.rmSync(dir,{recursive:true,force:true});
   console.log('PASS structure, IDs, dates, times, numbers and codes kept; linked names still match; calendar address replaced; the command writes the file and its report');
 
-  await page.getByRole('button',{name:'Data & migration',exact:true}).click();const dialog=page.getByRole('dialog',{name:'Data & migration',exact:true});
+  await page.locator('.pos-utilities').getByRole('button',{name:'Settings'}).click();await page.getByRole('button',{name:'Data & migration',exact:true}).click();const dialog=page.getByRole('dialog',{name:'Data & migration',exact:true});
   await page.getByLabel('Backup file').setInputFiles({name:'staging.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(result.exported))});
   await page.getByTestId('import-preview').waitFor();const open=dialog.getByRole('button',{name:'Open imported workspace',exact:true});assert(await open.isEnabled(),'import accepted');
   const safety=page.waitForEvent('download');await Promise.all([page.waitForNavigation(),open.click()]);await safety;
-  await page.getByRole('button',{name:'Data & migration',exact:true}).waitFor();
+  await page.locator('.pos-utilities').getByRole('button',{name:'Settings'}).waitFor();
   const imported=await page.evaluate(()=>stage2Test.repository.snapshot());
   for(const k of Object.keys(data))assert.deepEqual(imported[k],v[k],'imported unchanged: '+k);
   assert.equal(errors.length,0,errors.join('\n'));await ctx.close();

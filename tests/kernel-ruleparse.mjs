@@ -2,7 +2,7 @@
 import {readRuleSentence} from '../src/kernel/ruleparse.js';
 const results=[];const check=(name,ok,detail='')=>{results.push(!!ok);console.log((ok?'PASS ':'FAIL ')+name+(ok?'':'\n  '+detail));};
 const acts=[{id:'gym',label:'Gym',path:['Health','Gym']},{id:'walk',label:'Walk',path:['Health','Walk']},{id:'read',label:'Reading',path:['Self','Reading']},
- {id:'call',label:'Call family',path:['Relationships','Call family']},{id:'deep',label:'Deep work',path:['Work','Deep work']},{id:'work',label:'Work',path:['Work']},{id:'pray',label:'Prayer',path:['Self','Prayer']}];
+ {id:'call',label:'Call family',path:['Relationships','Call family']},{id:'deep',label:'Deep work',path:['Work','Deep work']},{id:'work',label:'Work',path:['Work']},{id:'pray',label:'Prayer',path:['Self','Prayer']},{id:'sleep',label:'Sleeping',path:['Health','Sleeping']}];
 const cases=[
  ['Weekdays, gym at 7am for an hour',{days:[1,2,3,4,5],start:'07:00',minutes:60,activityId:'gym'}],
  ['Tuesdays and Thursdays 18:30 to 19:15 reading',{days:[2,4],start:'18:30',minutes:45,activityId:'read'}],
@@ -13,6 +13,8 @@ const cases=[
  ['Monday, Wednesday and Friday gym 6:15 AM 45 min',{days:[1,3,5],start:'06:15',minutes:45,activityId:'gym'}],
  ['Daily prayer at 5:30am for 20 minutes',{days:[0,1,2,3,4,5,6],start:'05:30',minutes:20,activityId:'pray'}],
  ['Saturdays, a long walk at 9 for an hour and a half',{days:[6],start:'09:00',minutes:90,activityId:'walk'}],
+ ['Sleep every night 11pm-7am',{days:[0,1,2,3,4,5,6],start:'23:00',minutes:480,activityId:'sleep'}],
+ ['Every night I go to sleep at 10:30pm and wake up at 6:30',{days:[0,1,2,3,4,5,6],start:'22:30',minutes:480,activityId:'sleep'}],
 ];
 for(const [text,want] of cases){const got=readRuleSentence(text,acts);const bad=Object.entries(want).filter(([k,v])=>JSON.stringify(got[k])!==JSON.stringify(v));
  check(`"${text}"`,!bad.length&&got.complete,JSON.stringify(got));}

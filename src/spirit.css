@@ -103,3 +103,12 @@ section.sp-day.sp-placed[data-side~=up] .sp-day-body{top:auto;bottom:calc(100% +
 .sp-day-calendar{flex-wrap:wrap}.sp-day-overlap{flex-basis:100%;display:grid;gap:4px;padding-top:6px;border-top:1px dashed var(--border)}
 .sp-day-overlap small{color:var(--warn-tc)}.sp-day-overlap .sp-day-actions{justify-content:flex-start}
 .sp-day-time{display:inline-flex;gap:4px;align-items:center}.sp-day-time input{font:12px var(--font);padding:2px 4px;border:1px solid var(--border2);border-radius:var(--rad)}
+.sp-fold>summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none}.sp-fold>summary::-webkit-details-marker{display:none}.sp-fold>summary::before{content:'▸';color:var(--text3);font-size:11px}.sp-fold[open]>summary::before{content:'▾'}.sp-fold>summary h4{margin:0}.sp-fold[open]>summary{margin-bottom:8px}
+.sp-count{font-size:11px;color:var(--text3);background:var(--bg2);border-radius:9px;padding:0 7px}
+details.sp-rule{display:block}details.sp-rule>summary{cursor:pointer;display:flex;flex-wrap:wrap;align-items:baseline;gap:6px}details.sp-rule>summary b{font-weight:500}.sp-rule-body{display:flex;flex-direction:column;gap:6px;padding:6px 0 2px 14px}
+.sp-tag{font-size:10px;color:var(--text2);border:1px solid var(--border2);border-radius:9px;padding:0 6px}
+.sp-attention{box-shadow:0 0 0 3px rgba(50,133,104,.35)}
+.sp-exchange{margin-top:4px;flex-basis:100%}.sp-exchange>summary{cursor:pointer;font-size:12px;color:var(--text2)}.sp-ex{border-left:2px solid var(--border2);padding:4px 0 4px 8px;margin:6px 0;display:flex;flex-direction:column;gap:4px}
+.sp-ex-msg pre{white-space:pre-wrap;word-break:break-word;font:11px/1.45 ui-monospace,monospace;background:var(--bg2);border-radius:6px;padding:6px 8px;margin:2px 0 0;max-height:260px;overflow:auto}.sp-ex-msg b{font-size:11px;color:var(--text2)}
+.sp-act .sp-exchange{grid-column:1/-1}
+details.sp-rule>summary{list-style:none}details.sp-rule>summary::-webkit-details-marker{display:none}details.sp-rule>summary::before{content:'▸';color:var(--text3);font-size:11px;width:10px}details.sp-rule[open]>summary::before{content:'▾'}
