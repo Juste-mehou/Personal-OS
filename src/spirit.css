@@ -48,13 +48,17 @@
 .sp-wd:has(input:checked){background:#7b4fbd;border-color:#7b4fbd;color:#fff}.sp-wd input{position:absolute;opacity:0;pointer-events:none}
 .sp-warn{color:var(--warn-tc);background:var(--warn-bg);padding:6px 9px;border-radius:var(--rad);font-size:12px}
 /* Spirit's strip in the Daily schedule */
-section.sp-day{margin:0 0 8px;border:1px solid #7b4fbd55;border-radius:var(--rad);background:color-mix(in srgb,#7b4fbd 6%,var(--bg));font:13px/1.45 var(--font);color:var(--text)}
-.sp-day-toggle{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:7px;width:100%;padding:7px 10px;cursor:pointer}
-.sp-day-toggle:focus-visible{outline:2px solid #7b4fbd;outline-offset:-2px;border-radius:var(--rad)}
-.sp-day-mark{color:#7b4fbd}.sp-day-name{font-weight:600}.sp-day-summary{color:var(--text2);font-size:12px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* A small rounded pill that stays in view while the day scrolls; its contents open below it. */
+section.sp-day{position:sticky;top:10px;z-index:20;width:fit-content;max-width:100%;margin:0 0 8px auto;font:13px/1.45 var(--font);color:var(--text)}
+.sp-day-toggle{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;cursor:pointer;
+ background:color-mix(in srgb,#7b4fbd 10%,var(--bg));border:1px solid #7b4fbd66;box-shadow:0 2px 8px rgba(0,0,0,.10)}
+.sp-day-toggle:hover{background:color-mix(in srgb,#7b4fbd 16%,var(--bg))}
+.sp-day-toggle:focus-visible{outline:2px solid #7b4fbd;outline-offset:2px}
+.sp-day-mark{color:#7b4fbd}.sp-day-name{font-weight:600}.sp-day-summary{color:var(--text2);font-size:12px;white-space:nowrap}
 .sp-day-count{min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;border-radius:999px;background:#7b4fbd;color:#fff;font-size:11px;font-weight:600;display:inline-flex;align-items:center;justify-content:center}
 .sp-day-chevron{color:var(--text3)}
-.sp-day-body{padding:0 10px 8px;display:grid;gap:6px}
+section.sp-day[data-open=false] .sp-day-summary{display:none}
+.sp-day-body{position:absolute;right:0;top:calc(100% + 6px);width:min(440px,calc(100vw - 24px));max-height:min(60vh,520px);overflow:auto;box-sizing:border-box;padding:8px;display:grid;gap:6px;background:var(--bg);border:1px solid #7b4fbd66;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.18)}
 .sp-day-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 9px;border-radius:var(--rad);background:var(--bg);border:1px solid var(--border)}
 .sp-day-item>div:first-child{display:grid;gap:1px;min-width:0}.sp-day-item small{color:var(--text2);font-size:11.5px}
 .sp-day-proposal{border-style:dashed;border-color:#7b4fbd}
