@@ -60,7 +60,7 @@ const seed=today=>{const repo=stage2Test.repository,pad=n=>String(n).padStart(2,
   // Upgrade: memory kept only in this device's localStorage by v0.9.21 and earlier moves into synced records on first start.
   const c=await browser.newPage();await ready(c);
   const upgraded=await c.evaluate(async()=>{const repo=stage2Test.repository,key='pos:spirit:v1:'+repo.info().id;
-   localStorage.setItem(key,JSON.stringify({settings:{threshold:0.7},ledger:{'2026-11-01':{at:'2026-11-01T11:00:00Z',planned:[{id:'old-1',key:'gym|dow0|07',activityId:'gym',start:420,outcome:'dismissed'}]}},dismissed:{'gym|dow0|07':['2026-11-01']},unmuted:{'run|dow6|10':true},chat:[{role:'user',text:'private question',at:1}],briefs:{},sent:[]}));
+   localStorage.setItem(key,JSON.stringify({settings:{threshold:0.7},ledger:{'2026-11-01':{at:'2026-11-01T11:00:00Z',planned:[{id:'old-1',key:'gym|dow0|07',activityId:'gym',start:420,outcome:'dismissed'}]}},dismissed:{'gym|dow0|07':['2026-11-01']},unmuted:{'run|dow6|10':true},chat:[{role:'user',text:'private question',at:Date.now()}],briefs:{},sent:[]}));
    return key;});
   await c.reload();await ready(c);
   const moved=await c.evaluate(()=>({synced:stage2Test.repository.read('spirit-v1'),device:stage2Test.repository.deviceId,chat:PersonalOSSpirit.memory.chat.length}));
