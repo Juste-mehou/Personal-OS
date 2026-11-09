@@ -67,7 +67,7 @@ const PersonalOSSpirit=(()=>{
    return state;},
   load(){let s={};try{s=JSON.parse(localStorage.getItem(this.key())||'{}');}catch{}
    s.settings={...DEFAULTS,...(s.settings||{})};s.ledger??={};s.dismissed??={};s.unmuted??={};s.chat??=[];s.briefs??={};s.sent??=[];
-   s.undos??={};s.rules??={};s.decisions??={};s.decisions.rejected??={};s.decisions.suggestions??={};s.decisions.judged??={};s.decisions.dismissed??={};s.peerDecisions={};
+   s.calendars??={};s.undos??={};s.rules??={};s.decisions??={};s.decisions.rejected??={};s.decisions.suggestions??={};s.decisions.judged??={};s.decisions.dismissed??={};s.peerDecisions={};
    this.lastSynced=canon(this.synced());return this.merge(s,this.synced());},
   prune(state){const cut=addDays(today(),-45);for(const d of Object.keys(state.ledger))if(d<cut)delete state.ledger[d];
    for(const [k,dates] of Object.entries(state.dismissed)){state.dismissed[k]=dates.filter(d=>d>=cut);if(!state.dismissed[k].length)delete state.dismissed[k];}
@@ -75,6 +75,7 @@ const PersonalOSSpirit=(()=>{
    for(const k of ['rejected','judged','dismissed'])for(const d of Object.keys(state.decisions[k]))if(d<(k==='rejected'?cut:addDays(today(),-7)))delete state.decisions[k][d];
    for(const [id,r] of Object.entries(state.rules))if(r.deleted&&(r.updatedAt||'')<cut)delete state.rules[id];
    for(const [id,u] of Object.entries(state.undos||{}))if(u.at<Date.now()-30*864e5)delete state.undos[id];
+   for(const id of Object.keys(state.calendars||{}))if(!state.rules[id]||state.rules[id].deleted)delete state.calendars[id];
    state.chat=state.chat.filter(m=>!m.at||m.at>=Date.now()-30*864e5).slice(-400);state.sent=state.sent.slice(-30);return cut;},
   save(state){try{const cut=this.prune(state);const {_sharedChanged,peerDecisions,...local}=state;localStorage.setItem(this.key(),JSON.stringify(local));this.commit(state,cut);}catch(e){console.warn('Spirit could not save its memory',e);}},
   commit(state,cut){
@@ -279,7 +280,7 @@ const PersonalOSSpirit=(()=>{
  const rulesFor=date=>rulesList().filter(r=>!stillRecurring(r)&&(!r.createdAt||PersonalOSKernel.deviceLogicalToday(dayStart(),new Date(r.createdAt))<=date));
  function evaluate(date){const t=today();return PersonalOSKernel.evaluateDay({date,rules:rulesFor(date),entries:log(date),dayStart:dayStart(),rejected:rejectedOn(date),now:date===t?nowMin():null,past:date<t});}
  function dayInfo(date){if(!mem||!ready())return null;const tax=taxonomy(),t=today(),last=addDays(t,HORIZON-1),r=evaluate(date),name=id=>label(tax,id),rows=new Map(log(date).map(e=>[e.id,e]));
-  const proposals=date>=t&&date<=last?r.proposals.map(p=>({...p,label:name(p.activityId),path:fullPath(tax,p.activityId),endTime:toTime(p.start+p.minutes)})):[];
+  const proposals=date>=t&&date<=last?[...r.proposals.map(p=>({...p,label:name(p.activityId),path:fullPath(tax,p.activityId),endTime:toTime(p.start+p.minutes)})),...calendarProposals(date,tax)].sort((a,b)=>a.start-b.start):[];
   const notices=r.notices.filter(n=>n.kind==='missed'?date>=addDays(t,-6):date<=last).map(n=>{const rule=mem.rules[n.ruleId],c=n.conflictId&&rows.get(n.conflictId);
    return {...n,ruleText:rule?.text||'',label:name(rule?.activityId),text:n.kind==='conflict'?`${name(rule?.activityId)} at ${xe(toMin(rule?.start))}: the time is taken${c?' by '+name(c.activityId):''}.`:`${name(rule?.activityId)} at ${xe(toMin(rule?.start))}: nothing logged.`};});
   if(date===t)for(const rule of rulesList().filter(r=>!stillRecurring(r))){let n=0;for(let i=0;i<14;i++)if(rejectedOn(addDays(t,-i)).has(rule.id))n++;
@@ -289,6 +290,7 @@ const PersonalOSSpirit=(()=>{
   for(const j of judged?.notes||[])if(!dismissed.has(j.id))notices.push({kind:'judgment',noteId:j.id,text:j.text,ruleText:j.rule||'',label:''});
   const b=mem.briefs[date],comments=b?.text?[{kind:'brief',text:b.text,by:b.by,seen:!!b.seen}]:[];
   const confirms=overdueOn(date,tax);
+  if(date>=t&&date<=last)notices.push(...calendarChanges(date,tax));
   if(date===t){const older=overdueBetween(scanFrom(),addDays(t,-1)).length;if(older)notices.unshift({kind:'unreconciled',count:older,text:`${older} planned ${older===1?'entry':'entries'} from earlier days ${older===1?'was':'were'} never confirmed.`});}
   return {date,proposals,confirms,notices,comments,count:proposals.length+confirms.length+notices.length+comments.filter(c=>!c.seen).length};}
  function seeComments(date){const b=mem.briefs[date];if(b&&!b.seen){b.seen=true;remember();UI.signal();}}
@@ -300,6 +302,74 @@ const PersonalOSSpirit=(()=>{
  function rejectProposal(date,ruleId,reason=null){(mem.decisions.rejected[date]??={})[ruleId]={reason,at:new Date().toISOString()};dataVersion++;remember();const r=mem.rules[ruleId];
   journal('action',reason==='ignored'?`Notice ignored for ${date}: "${r?.text||''}"`:`Proposal turned down for ${date}: "${r?.text||''}"${reason?' ('+REASONS[reason]+')':''}`);}
  function reasonFor(date,ruleId,reason){const d=mem.decisions.rejected[date]?.[ruleId];if(d){d.reason=reason;remember();journal('action',`Reason given for ${date}: ${REASONS[reason]||reason} ("${mem.rules[ruleId]?.text||''}")`);}}
+
+ /* ── other calendars: events become proposals ─────────────────────────────
+    A calendar is a Spirit rule of kind "calendar": its private iCal address, the activity its
+    events go under, and whether they come in locked (default). Each device fetches the feeds
+    through the owner's own backend (function calendar-feed) at most every 30 minutes and keeps
+    only the next days' events, on the device. Accepted events carry their identity, so a moved
+    or cancelled event is reported in the day's pill. */
+ const CAL_EVERY=30*60e3;
+ const calendarRules=()=>rulesList().filter(r=>r.kind==='calendar'&&r.active!==false&&!PersonalOSKernel.ruleProblems(r).length);
+ function calendarTransport(){const t=stage2Sync?.transport;return t?.config?.url&&t.session?t:null;}
+ async function fetchCalendar(rule){const t=calendarTransport();if(!t)throw Error('Sign in through Cloud sync to read calendars.');
+  if(t.session.expires_at<Date.now()/1000+45)await t.refresh();
+  const response=await fetch(t.config.url+'/functions/v1/calendar-feed',{method:'POST',headers:{'Content-Type':'application/json',apikey:t.config.key,Authorization:'Bearer '+t.session.access_token},body:JSON.stringify({url:rule.ics}),signal:AbortSignal.timeout(30000)});
+  let data={};try{data=await response.json();}catch{}
+  if(response.status===404&&!data.error)throw Error('The calendar-feed function is not deployed in your Supabase project yet.');
+  if(!response.ok)throw Error(data.error||('The calendar could not be read ('+response.status+').'));
+  return data.ics;}
+ /* One read at a time: a forced read waits for any read in progress, so an older answer never lands last. */
+ let calendarRead=Promise.resolve();
+ function refreshCalendars(opts={}){calendarRead=calendarRead.catch(()=>{}).then(()=>readCalendars(opts));return calendarRead;}
+ async function readCalendars({force=false}={}){const rules=calendarRules();if(!rules.length)return;const now=Date.now();let changed=false;
+  for(const rule of rules){const have=mem.calendars[rule.id];if(!force&&have&&now-have.at<CAL_EVERY&&have.ics===rule.ics)continue;
+   const t0=Date.now();
+   try{const ics=await fetchCalendar(rule),from=new Date(addDays(today(),-1)+'T00:00:00').getTime(),to=new Date(addDays(today(),HORIZON+1)+'T00:00:00').getTime();
+    const events=PersonalOSKernel.occurrences(ics,from,to).map(o=>({key:o.key,title:o.title.slice(0,200),location:(o.location||'').slice(0,200),start:o.start,end:o.end,allDay:o.allDay,date:o.date||null}));
+    mem.calendars[rule.id]={at:Date.now(),ok:true,ics:rule.ics,events,error:null};journal('action',`Read calendar "${rule.name||rule.text}": ${events.filter(e=>!e.allDay).length} timed ${events.filter(e=>!e.allDay).length===1?'event':'events'} in the next ${HORIZON} days (${seconds(Date.now()-t0)})`);}
+   catch(e){mem.calendars[rule.id]={...(have||{events:[]}),at:Date.now(),ok:false,ics:rule.ics,error:String(e.message||e).slice(0,200)};journal('action',`Could not read calendar "${rule.name||rule.text}": ${String(e.message||e).slice(0,120)}`);}
+   changed=true;}
+  if(changed){dataVersion++;remember();}}
+ /* The timed events of one logical day, from every calendar whose feed was read. */
+ function calendarEventsOn(date){const ds=dayStart(),dsMin=toMin(ds),out=[];
+  for(const rule of calendarRules()){const c=mem.calendars[rule.id];if(!c?.events)continue;
+   for(const ev of c.events){if(ev.allDay)continue;const s=new Date(ev.start);if(PersonalOSKernel.deviceLogicalToday(ds,s)!==date)continue;
+    const clock=s.getHours()*60+s.getMinutes(),start=PersonalOSKernel.minuteOfLogicalDay(toTime(clock),dsMin),minutes=Math.max(5,Math.min(1440,Math.round((ev.end-ev.start)/60000)));
+    out.push({rule,ev,start,minutes,startTime:toTime(start)});}}
+  return out;}
+ function calendarProposals(date,tax){const rows=log(date),rejected=rejectedOn(date),planned=planOf(rows);
+  return calendarEventsOn(date).filter(x=>!rows.some(e=>e.calendarKey===x.ev.key)&&!rejected.has('cal:'+x.ev.key)).map(x=>{
+   const overlap=planned.find(r=>r.startMin<x.start+x.minutes&&r.endMin>x.start);
+   return {source:'calendar',ruleId:x.rule.id,key:x.ev.key,activityId:x.rule.activityId,label:label(tax,x.rule.activityId),title:x.ev.title,start:x.start,minutes:x.minutes,startTime:x.startTime,endTime:toTime(x.start+x.minutes),
+    locked:x.rule.lock!==false,overlaps:overlap?label(tax,overlap.entry.activityId):null,rule:x.rule};});}
+ /* Accepted events that moved or disappeared since. Only reported when that calendar was just read successfully. */
+ function calendarChanges(date,tax){const out=[],dismissed=new Set([mem.decisions,...Object.values(mem.peerDecisions||{})].flatMap(d=>Object.keys(d?.dismissed?.[date]||{})));
+  for(const e of log(date)){if(!e.calendarKey||!e.calendarId)continue;const c=mem.calendars[e.calendarId];if(!c?.ok)continue;
+   const now=calendarEventsOn(date).find(x=>x.ev.key===e.calendarKey),planned=planOf(log(date)).find(r=>r.entry.id===e.id);
+   if(!now){if(c.events.some(ev=>ev.key===e.calendarKey))continue;const id='calgone:'+e.calendarKey;if(dismissed.has(id))continue;
+    out.push({kind:'calendar-gone',noteId:id,entryId:e.id,text:`${String(e.note||'').replace(/^\[Calendar · [^\]]*\]\s*/,'')||label(tax,e.activityId)} is no longer in your calendar.`});continue;}
+   if(planned&&(now.start!==planned.startMin||now.minutes!==planned.endMin-planned.startMin)){const id='calmoved:'+e.calendarKey+':'+now.start+':'+now.minutes;if(dismissed.has(id))continue;
+    out.push({kind:'calendar-moved',noteId:id,entryId:e.id,to:{startTime:now.startTime,minutes:now.minutes},text:`${now.ev.title} moved to ${xe(now.start)}–${xe(now.start+now.minutes)} (it is at ${xe(planned.startMin)}–${xe(planned.endMin)} in your day).`});}}
+  return out;}
+ function acceptCalendarEvent(date,key){const tax=taxonomy(),p=calendarProposals(date,tax).find(x=>x.key===key);if(!p)return {ok:false,reason:'This event is no longer open.'};
+  const entry={id:uuidFrom('cal|'+key),activityId:p.activityId,startTime:p.startTime,durationMin:p.minutes,requestedDurationMin:p.minutes,locked:p.locked,pending:true,
+   note:`[Calendar · ${p.rule.name||'calendar'}] ${p.title}`,cost:null,loggedAt:new Date().toISOString(),calendarKey:key,calendarId:p.rule.id};
+  let next;if(p.locked){const rows=log(date),before=planOf(rows),at=before.findIndex(r=>r.startMin>=p.start);next=rows.slice();if(at<0)next.push(entry);else next.splice(at,0,entry);}
+  else{const fit=PersonalOSKernel.fitEntry(log(date),dayStart(),entry,p.start);if(!fit.ok)return {ok:false,reason:'It does not fit without moving something. Lock this calendar\'s events, or make room first.'};next=fit.entries;}
+  const index=repo().read('log-index'),updates={['log:'+date]:next};if(Array.isArray(index)&&!index.includes(date))updates['log-index']=[...index,date].sort();
+  repo().commit(updates);journal('action',`Added "${p.title}" ${whenOf(date,p.start)} from calendar "${p.rule.name||''}" as ${p.label}${p.locked?' (locked)':''}`);return {ok:true,entry};}
+ function rejectCalendarEvent(date,key,title){(mem.decisions.rejected[date]??={})['cal:'+key]={reason:null,at:new Date().toISOString()};dataVersion++;remember();journal('action',`Calendar event not added for ${date}: "${title}"`);}
+ function applyCalendarChange(date,notice,action){const rows=log(date),i=rows.findIndex(e=>e.id===notice.entryId);
+  if(action==='keep'||i<0){(mem.decisions.dismissed[date]??={})[notice.noteId]=true;dataVersion++;remember();journal('action',`Kept your entry as it is: ${notice.text}`);return;}
+  const next=rows.slice();
+  if(action==='remove'){next.splice(i,1);repo().commit({['log:'+date]:next});journal('action',`Removed a cancelled calendar event from ${date}: ${notice.text}`);return;}
+  if(action==='update'){next[i]={...next[i],startTime:notice.to.startTime,durationMin:notice.to.minutes,requestedDurationMin:notice.to.minutes};const moved=next.splice(i,1)[0];
+   const plan=planOf(next),at=plan.findIndex(r=>r.startMin>=PersonalOSKernel.minuteOfLogicalDay(notice.to.startTime,dayStartMin()));if(at<0)next.push(moved);else next.splice(at,0,moved);
+   repo().commit({['log:'+date]:next});journal('action',`Moved a calendar event on ${date} to match the calendar: ${notice.text}`);}}
+ /* Calendars from "Other calendars" that Spirit does not read yet, so the Rules tab can offer them. */
+ function unreadCalendars(){const cals=repo().read('reference-calendars');const have=new Set(rulesList().filter(r=>r.kind==='calendar').map(r=>r.referenceId));
+  return (Array.isArray(cals)?cals:[]).filter(c=>c?.id&&!have.has(c.id));}
 
  /* Habits Spirit has seen become suggested rules; the owner decides. */
  function suggestions(){return memo('s|'+today()+'|'+canon(mem.rules)+canon(mem.decisions.suggestions)+canon(mem.peerDecisions),()=>{const st=settings(),date=today(),seen=new Map();
@@ -601,8 +671,8 @@ ${acts}`;
     h('div',{class:'sp-body'},this['view_'+this.view]()));
    if(this.view==='ask')this.host.querySelector('.sp-log')?.scrollTo(0,1e9);},
   view_rules(){const wrap=h('div'),tax=taxonomy();
-   if(this.editing){wrap.append(this.ruleForm(this.editing));return wrap;}
-   const mine=rulesList(),sec=h('section',{class:'sp-card'},h('h4',{text:'Your day rules'}),
+   if(this.editing){wrap.append(this.editing.kind==='calendar'?this.calendarForm(this.editing):this.ruleForm(this.editing));return wrap;}
+   const mine=rulesList().filter(r=>r.kind!=='calendar'),sec=h('section',{class:'sp-card'},h('h4',{text:'Your day rules'}),
     h('p',{class:'sp-muted',text:'Write how your days go. Spirit proposes entries from these rules for the next 7 days, in the Daily schedule, and tells you when a day goes against them. Nothing is added until you accept it.'}));
    if(!mine.length)sec.append(h('p',{class:'sp-muted',text:'No rules yet.'}));
    for(const r of mine)sec.append(h('div',{class:'sp-item sp-rule','data-active':String(r.active!==false),'data-kind':r.kind||'schedule'},
@@ -612,7 +682,7 @@ ${acts}`;
      h('button',{type:'button',onclick:()=>{this.editing={...r};this.render();}},'Edit'),
      h('button',{type:'button',onclick:()=>{if(confirm('Delete this rule on all your devices?\n\n'+r.text)){deleteRule(r.id);this.render();}}},'Delete'))));
    sec.append(h('div',{class:'sp-actions'},h('button',{type:'button',class:'sp-primary',onclick:()=>{this.editing={kind:'schedule',days:[],start:'',minutes:null,text:''};this.render();}},'Add a rule')));
-   wrap.append(sec);
+   wrap.append(sec,this.calendarsCard(tax));
    const sug=suggestions(),ss=h('section',{class:'sp-card'},h('h4',{text:'Suggested by Spirit'}));
    if(!sug.length)ss.append(h('p',{class:'sp-muted',text:'Nothing new. Spirit suggests a rule when something has happened at the same time on the same weekdays for weeks.'}));
    for(const g of sug)ss.append(h('div',{class:'sp-item sp-suggestion'},h('div',{},h('b',{text:g.text}),h('small',{class:'sp-muted',text:g.why+` · ${Math.round(g.p*100)}%`})),
@@ -621,6 +691,35 @@ ${acts}`;
      h('button',{type:'button',onclick:()=>this.discuss(g)},'Discuss'),
      h('button',{type:'button',onclick:()=>{decideSuggestion(g,'rejected');this.render();}},'Not a rule'))));
    wrap.append(ss);return wrap;},
+  calendarsCard(tax){const card=h('section',{class:'sp-card'},h('h4',{text:'Calendars'}),h('p',{class:'sp-muted',text:'Events from your other calendars, for the next 7 days, appear as proposals in the Daily schedule. Spirit reads each calendar through your own Supabase project.'}));
+   for(const r of rulesList().filter(x=>x.kind==='calendar')){const c=mem.calendars[r.id],when=c?.at?new Date(c.at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):null;
+    card.append(h('div',{class:'sp-item sp-rule','data-active':String(r.active!==false)},h('div',{},h('b',{text:r.name||'Calendar'}),
+     h('small',{class:'sp-muted',text:`As ${fullPath(tax,r.activityId)}${r.lock!==false?' · locked':''}`+(c?.ok?` · read at ${when}, ${c.events.filter(e=>!e.allDay).length} timed events ahead`:'')+(r.active===false?' · paused':'')}),
+     c&&!c.ok?h('small',{class:'sp-warn',text:c.error}):null),
+     h('div',{class:'sp-row'},h('button',{type:'button',onclick:async ev=>{ev.target.disabled=true;await refreshCalendars({force:true});this.render();}},'Read now'),
+      h('button',{type:'button',onclick:()=>{this.editing={...r};this.render();}},'Edit'),
+      h('button',{type:'button',onclick:()=>{saveRule({...r,active:r.active===false});this.render();}},r.active===false?'Resume':'Pause'),
+      h('button',{type:'button',onclick:()=>{if(confirm('Stop reading this calendar? Entries already added stay.')){deleteRule(r.id);this.render();}}},'Delete'))));}
+   const unread=unreadCalendars();
+   for(const c of unread)card.append(h('div',{class:'sp-item'},h('div',{},h('b',{text:c.name}),h('small',{class:'sp-muted',text:'In Other calendars, not read by Spirit yet.'})),
+    h('button',{type:'button',onclick:()=>{this.editing={kind:'calendar',name:c.name,referenceId:c.id,ics:'',activityId:'',lock:true};this.render();}},'Read its events')));
+   card.append(h('div',{class:'sp-actions'},h('button',{type:'button',onclick:()=>{this.editing={kind:'calendar',name:'',ics:'',activityId:'',lock:true};this.render();}},'Add a calendar')));
+   return card;},
+  calendarForm(d){const tax=taxonomy(),form=h('form',{class:'sp-card sp-rule-form'}),status=h('p',{class:'sp-muted',role:'status'});
+   const field=(l,input,hint)=>h('label',{class:'sp-field'},h('span',{text:l}),input,hint?h('small',{class:'sp-muted',text:hint}):null);
+   const name=h('input',{value:d.name||'','aria-label':'Calendar name'}),ics=h('input',{value:d.ics||'',spellcheck:'false',autocomplete:'off','aria-label':'Private iCal address',placeholder:'https://calendar.google.com/calendar/ical/…/basic.ics'});
+   const act=h('select',{'aria-label':'Activity'},h('option',{value:''},'Choose an activity'),...[...tax.values()].filter(r=>!r.archived).sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))).map(r=>h('option',{value:r.id},r.path.join(' › '))));act.value=d.activityId||'';
+   const lock=h('input',{type:'checkbox',checked:d.lock!==false,'aria-label':'Add its events locked'});
+   form.addEventListener('submit',async e=>{e.preventDefault();const r={...d,kind:'calendar',name:name.value.trim()||'Calendar',ics:ics.value.trim(),activityId:act.value||null,lock:lock.checked};
+    r.text=`Events from "${r.name}" as ${r.activityId?fullPath(tax,r.activityId):'?'}${r.lock?', locked':''}`;
+    const problems=PersonalOSKernel.ruleProblems(r);if(problems.length){status.textContent=problems.join(' ');return;}
+    const saved=saveRule(r);this.editing=null;status.textContent='Reading…';await refreshCalendars({force:true});const c=mem.calendars[saved.id];
+    this.toast(c?.ok?'Calendar read.':'Saved, but the calendar could not be read: '+(c?.error||'unknown problem'));this.render();});
+   form.append(h('h4',{text:d.id?'Edit calendar':'Read a calendar'}),field('Name',name),
+    field('Private iCal address',ics,'Google Calendar: Settings › your calendar › Integrate calendar › "Secret address in iCal format". Outlook: Settings › Calendar › Shared calendars › Publish › ICS link. Apple: share the calendar publicly and copy the webcal link. Keep it private: anyone with it can read the calendar.'),
+    field('Its events go under',act),h('label',{class:'sp-check'},lock,h('span',{text:'Add its events locked (they keep their time)'})),status,
+    h('div',{class:'sp-actions'},h('button',{type:'submit',class:'sp-primary'},'Save and read'),h('button',{type:'button',onclick:()=>{this.editing=null;this.render();}},'Cancel')));
+   return form;},
   ruleSummary(r,tax=taxonomy()){if(r.kind==='judgment')return 'Kept in mind: Spirit weighs it with a model; it does not add entries by itself';
    if(r.recurrence){let p='';try{p=zn({...r.recurrence,startTimeStr:r.start||''});}catch{p='Repeats';}return [fullPath(tax,r.activityId),p,r.minutes?fmtDur(r.minutes):'no duration',r.start?'':'no time yet: add one to activate'].filter(Boolean).join(' · ');}
    return [fullPath(tax,r.activityId),r.days?.length?dayList(r.days):'no days',r.start?xe(toMin(r.start)):'no time',r.minutes?fmtDur(r.minutes):'no duration',r.from||r.until?`${r.from||'…'} to ${r.until||'…'}`:''].filter(Boolean).join(' · ');},
@@ -760,7 +859,7 @@ tailscale serve --bg 11434
  /* ── life cycle ─────────────────────────────────────────────────────────── */
  let lastDay=null;
  async function tick(){if(!ready())return;try{const date=today(),fresh=date!==lastDay;lastDay=date;let changed=fresh;
-   importRecurring();await morningBrief();
+   importRecurring();if(document.visibilityState==='visible')await refreshCalendars().catch(e=>console.info('Spirit calendars',e.message));await morningBrief();
    if(document.visibilityState==='visible'&&judgmentRules().length){if(Runtime.status.kind==='none')await Runtime.resolve().catch(()=>{});for(const d of [date,addDays(date,1)])await judgeDay(d);}
    UI.signal();if(changed&&stage2Workspaces.isActive('spirit'))UI.render();}catch(e){console.warn('Spirit tick failed',e);}}
  async function start(){for(let i=0;i<240&&!(ready()&&document.querySelector('.pos-launchers'));i++)await new Promise(r=>setTimeout(r,500));if(!ready())return;
@@ -771,7 +870,7 @@ tailscale serve --bg 11434
   catch(e){console.warn('Spirit could not start',e);}}
  start();
  return {analyze:(d)=>analyze(d),planDay,undoPlan,nudges,briefing,ask,runTool,graduationCandidates,graduate,open:v=>UI.open(v),Runtime,get memory(){return mem;},
-  rules:()=>rulesList(),importRecurring,reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
+  rules:()=>rulesList(),importRecurring,refreshCalendars,acceptCalendarEvent,applyCalendarChange,rejectCalendarEvent,calendarProposals:d=>calendarProposals(d,taxonomy()),reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
   logSession,endSession,withSpiritId,get session(){return session;},
   judgeDay,dismissNote,openStrip:date=>{stripRequest=date;},takeStripRequest:date=>{if(stripRequest!==date)return false;stripRequest=null;return true;},
   discussNotice:(text)=>{mem.chat.push({role:'assistant',text,at:Date.now()});remember();UI.open('ask');}};
@@ -834,7 +933,12 @@ function Stage2SpiritDay({dateKey}){
     btn('✓ Yes',()=>{S.reconcile([{date:dateKey,id:c.id,happened:true}],'pill');refresh();},{className:'sp-day-accept','aria-label':'Yes, '+c.label+' at '+xe(c.startMin)+' happened'}),
     btn('✕ No',()=>{S.reconcile([{date:dateKey,id:c.id,happened:false}],'pill');refresh();},{'aria-label':'No, '+c.label+' at '+xe(c.startMin)+' did not happen'}),
     btn('Edit',()=>edit(c.id))))),
-  info.proposals.map(p=>e('div',{key:'p'+p.ruleId,className:'sp-day-item sp-day-proposal'},
+  info.proposals.map(p=>p.source==='calendar'?e('div',{key:'k'+p.key,className:'sp-day-item sp-day-proposal sp-day-calendar'},
+   e('div',null,e('b',null,xe(p.start)+' – '+xe(p.start+p.minutes)+' · '+p.title),e('small',null,'From calendar "'+(p.rule.name||'')+'" as '+p.label+(p.locked?' · locked':'')+(p.overlaps?' · overlaps '+p.overlaps:''))),
+   e('div',{className:'sp-day-actions'},
+    btn('✓ Add',()=>{const r=S.acceptCalendarEvent(dateKey,p.key);setMessage(r.ok?'':r.reason);refresh();},{className:'sp-day-accept','aria-label':'Add '+p.title+' at '+xe(p.start)}),
+    btn('✕',()=>{S.rejectCalendarEvent(dateKey,p.key,p.title);refresh();},{className:'sp-day-reject','aria-label':'Not now: '+p.title+' at '+xe(p.start),title:'Not now'})))
+  :e('div',{key:'p'+p.ruleId,className:'sp-day-item sp-day-proposal'},
    e('div',null,e('b',null,xe(p.start)+' – '+xe(p.start+p.minutes)+' · '+p.label),e('small',null,'Proposed from your rule: '+p.rule.text)),
    e('div',{className:'sp-day-actions'},
     btn('✓ Add',()=>{const r=S.acceptProposal(dateKey,p.ruleId);setMessage(r.ok?'':r.reason);refresh();},{className:'sp-day-accept','aria-label':'Add '+p.label+' at '+xe(p.start)}),
@@ -849,8 +953,11 @@ function Stage2SpiritDay({dateKey}){
    e('div',null,e('b',null,x.text),x.ruleText&&x.kind!=='rejected-often'?e('small',null,'Rule: '+x.ruleText):null),
    e('div',{className:'sp-day-actions'},
     x.kind==='unreconciled'?btn('Review',()=>S.open('reconcile'),{className:'sp-day-accept'}):null,
+    x.kind==='calendar-moved'?btn('Update',()=>{S.applyCalendarChange(dateKey,x,'update');refresh();},{className:'sp-day-accept'}):null,
+    x.kind==='calendar-gone'?btn('Remove',()=>{S.applyCalendarChange(dateKey,x,'remove');refresh();},{className:'sp-day-accept'}):null,
+    /^calendar-/.test(x.kind)?btn('Keep',()=>{S.applyCalendarChange(dateKey,x,'keep');refresh();}):null,
     x.kind==='missed'?btn('Ignore',()=>{S.rejectProposal(dateKey,x.ruleId,'ignored');refresh();}):null,
-    x.kind==='judgment'?btn('Dismiss',()=>{S.dismissNote(dateKey,x.noteId);refresh();}):x.kind==='unreconciled'?null:btn('Edit rule',()=>S.editRule(x.ruleId)),
+    x.kind==='judgment'?btn('Dismiss',()=>{S.dismissNote(dateKey,x.noteId);refresh();}):x.kind==='unreconciled'||/^calendar-/.test(x.kind)?null:btn('Edit rule',()=>S.editRule(x.ruleId)),
     x.kind==='rejected-often'||x.kind==='judgment'?btn('Discuss',()=>S.discussNotice((x.kind==='judgment'?'About '+dateKey+': ':'')+x.text+(x.ruleText?' (your guidance: "'+x.ruleText+'")':''))):null))),
   info.comments.map((c,i)=>e('div',{key:'c'+i,className:'sp-day-item sp-day-comment'},
    e('div',null,e('span',null,c.text),e('small',null,c.by==='model'?'Written by your local model':'From your rules')),

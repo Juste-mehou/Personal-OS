@@ -14,7 +14,7 @@ export const MODULES = ['storage.js', 'graph.js', 'sync-store.js', 'sync.js', 's
   'companion-plan.js', 'companion.js', 'integration.js', 'spirit.js'];
 // The kernel: shared rules written as real ES modules (tests import them directly). For the
 // browser they are wrapped, in this order, into one frozen object, PersonalOSKernel.
-export const KERNEL = ['time.js', 'schedule.js', 'rules.js', 'sessions.js'];
+export const KERNEL = ['time.js', 'schedule.js', 'rules.js', 'sessions.js', 'ics.js'];
 export const STYLES = ['review.css', 'companion.css', 'spirit.css', 'stage2-base.css', 'workspaces.css'];
 // Files the dev server watches; a change to any of them rebuilds the page.
 export const WATCH = ['src', 'legacy', 'config', 'VERSION'];
@@ -83,6 +83,10 @@ export function writeFunctionDashboards(root = ROOT) {
   if (existsSync(worker)) writeFileSync(path.join(path.dirname(worker), 'dashboard.ts'),
     '// @ts-nocheck\n// Paste this complete file into the Supabase companion-worker editor.\n'
     + readFileSync(worker, 'utf8').replace(/\r\n?/g, '\n') + '\nDeno.serve(createHandler(Deno.env.toObject()));\n');
+  const feed = path.join(root, 'supabase/functions/calendar-feed/feed.mjs');
+  if (existsSync(feed)) writeFileSync(path.join(path.dirname(feed), 'dashboard.ts'),
+    '// @ts-nocheck\n// Paste this complete file into the Supabase calendar-feed editor.\n'
+    + readFileSync(feed, 'utf8').replace(/\r\n?/g, '\n').replace(/^export /gm, '') + '\nDeno.serve(createFeedHandler(Deno.env.toObject(), fetch));\n');
   const notify = path.join(root, 'supabase/functions/companion-notify/notify.mjs');
   if (existsSync(notify)) writeFileSync(path.join(path.dirname(notify), 'dashboard.ts'),
     '// @ts-nocheck\nimport * as packageModule from "npm:web-push@3.6.7";\n' + readFileSync(notify, 'utf8').replace(/\r\n?/g, '\n')

@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.21, November 9, 2026 (Spirit reconciling, journal and Activity; orb removed; v0.9.29 with migration 027)
+**Revision:** 6.22, November 9, 2026 (Spirit reads other calendars, v0.9.30 with migration 028 and the calendar-feed function; section 11.1)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -397,6 +397,8 @@ The owner adds external calendars (school, work, family) and sometimes forgets t
    - Unlike pattern preloads, calendar entries may overlap existing unlocked entries, because the commitment is real; the schedule's normal rules then shorten or flag the unlocked work, and Needs you lists any clash with another locked entry.
 4. **Follow changes.** Each copied entry keeps the event's calendar ID and recurrence ID. A moved event moves its entry, a cancelled event removes it (unless the owner has edited or logged it, in which case Needs you asks), and nothing is copied twice.
 
+
+**Built in v0.9.30 (migration 028, function `calendar-feed`).** Each calendar is a Spirit rule of kind "calendar" (name, private iCal address, the activity its events go under, locked or not; set up in Spirit › Rules › Calendars, which offers every calendar already in "Other calendars"). Its settings are not stored in "Other calendars" because that list's editor rebuilds each calendar from its name and display address only. Each device fetches the feeds through the owner's Supabase function `calendar-feed` (owner only, via `public.pos_calendar_owner`; https and public host names only; redirects checked; 5 MB and 15 seconds at most) at most every 30 minutes, and keeps only the coming days' events on the device. `src/kernel/ics.js` reads the feed: repeats (daily, weekly, monthly, yearly, with BYDAY including "last Friday", BYMONTHDAY, COUNT, UNTIL), excluded dates, moved and cancelled occurrences, whole-day events, UTC, named and Outlook (Windows) time zones, daylight-saving changes. Timed events of the next 7 days become proposals in the day pill ("From calendar … as …, locked, overlaps …"); accepting adds a planned entry, locked by default, with the note "[Calendar · name] title" and the event's identity, so a moved event offers *Update* and a cancelled one *Remove* (or *Keep*). Whole-day events are not proposed. The private address is stored only in the synced rule, never in the journal.
 ### 11.2 Handoffs: Spirit as your delegate
 
 Companions work while the owner is away. Spirit lets the owner's own tasks reach them without the owner having to assemble everything.
