@@ -4,9 +4,8 @@ import {PGlite} from '@electric-sql/pglite';
 import fs from 'node:fs'; import path from 'node:path'; import {fileURLToPath} from 'node:url';
 export const MIGRATIONS=fileURLToPath(new URL('../../supabase/migrations',import.meta.url));
 export const migrationFiles=(dir=MIGRATIONS)=>fs.readdirSync(dir).filter(f=>/^\d{3}_.*\.sql$/.test(f)).sort();
-export async function emptyDatabase(){
- const db=new PGlite();
- await db.exec(`create role anon; create role authenticated; create role service_role; create schema auth; create table auth.users(id uuid primary key, email text);
+// Stand-ins for the Supabase-only pieces; also loaded into a real Postgres by tests/remote-migrate.mjs.
+export const SUPABASE_STUBS=`create role anon; create role authenticated; create role service_role; create schema auth; create table auth.users(id uuid primary key, email text);
 create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
 create function auth.role() returns text language sql stable as $$ select coalesce(current_setting('request.jwt.claim.role',true),'anon') $$;
 create schema storage; create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
@@ -18,7 +17,10 @@ insert into vault.decrypted_secrets values ('pos_companion_worker_url','https://
 create schema cron; create table cron.job(jobid bigserial primary key, jobname text, schedule text, command text);
 create function cron.schedule(n text,s text,c text) returns bigint language sql as $$ insert into cron.job(jobname,schedule,command) values(n,s,c) returning jobid $$;
 create function cron.unschedule(n text) returns boolean language sql as $$ delete from cron.job where jobname=n returning true $$;
-create schema net; create function net.http_post(url text,headers jsonb default '{}',body jsonb default '{}',params jsonb default '{}',timeout_milliseconds int default 1000) returns bigint language sql as $$ select 1::bigint $$;`);
+create schema net; create function net.http_post(url text,headers jsonb default '{}',body jsonb default '{}',params jsonb default '{}',timeout_milliseconds int default 1000) returns bigint language sql as $$ select 1::bigint $$;`;
+export async function emptyDatabase(){
+ const db=new PGlite();
+ await db.exec(SUPABASE_STUBS);
  return db;
 }
 // Applies migrations in order; returns how many applied and the first failure, if any.

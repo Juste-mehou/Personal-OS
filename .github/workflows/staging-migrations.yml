@@ -1,0 +1,54 @@
+name: Apply migrations to staging
+
+# Run by hand: GitHub > Actions > "Apply migrations to staging" > Run workflow.
+# Applies every new file in supabase/migrations to the staging Supabase project and records it,
+# so running it again only applies files added since. Needs the repository secret
+# STAGING_DATABASE_URL (the staging project's session pooler connection string, with password).
+on:
+  workflow_dispatch:
+    inputs:
+      owner_email:
+        description: Email of the staging Auth user to enable as owner (leave empty after the first run)
+        required: false
+        default: ''
+      dry_run:
+        description: Only list what would be applied
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-migrations
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - name: Check the connection secret
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::Add the repository secret STAGING_DATABASE_URL first (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+          psql --version
+      - name: Apply migrations
+        env:
+          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          PRODUCTION_PROJECT_REF: ${{ vars.PRODUCTION_PROJECT_REF }}
+          OWNER_EMAIL: ${{ inputs.owner_email }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          args=()
+          if [ -n "$OWNER_EMAIL" ]; then echo "::add-mask::$OWNER_EMAIL"; args+=("--owner-email=$OWNER_EMAIL"); fi
+          if [ "$DRY_RUN" = "true" ]; then args+=("--dry-run"); fi
+          node scripts/migrate-remote.mjs "${args[@]}"
