@@ -12,7 +12,9 @@ Usage:
   python3 build.py           -> dist/Personal_OS_Stage2B.html, index.html, release.json,
                                 and supabase/functions/*/dashboard.ts
   python3 build.py --test    -> dist/test.html with the stage2Test hook for tests/
-  python3 build.py --check   -> also verify the output against tests/fixtures/v0.9.19.sha256
+  python3 build.py --check   -> also verify the output against tests/fixtures/v<VERSION>.sha256
+
+The version comes from the VERSION file; __PERSONAL_OS_VERSION__ in sources is replaced with it.
 """
 from pathlib import Path
 import hashlib, json, re, sys
@@ -23,7 +25,7 @@ read = lambda p: (ROOT / p).read_text(encoding='utf-8')
 MODULES = ['storage.js', 'graph.js', 'sync-store.js', 'sync.js', 'sync-ui.js', 'audio.js', 'reorder.js',
            'review-model.js', 'review-ui.js', 'review-import.js', 'activity-notes.js', 'relationship-notes.js',
            'duplicate-entry.js', 'notifications.js', 'session.js', 'goals-workspace.js', 'update-backups.js',
-           'expenses.js', 'schedule.js', 'workspaces.js', 'companion-life.js', 'companion-goals.js',
+           'expenses.js', 'schedule.js', 'workspaces.js', 'companion-life.js', 'companion-goals.js', 'document-reader.js',
            'companion-plan.js', 'companion.js', 'integration.js', 'spirit.js']
 STYLES = ['review.css', 'companion.css', 'spirit.css', 'stage2-base.css', 'workspaces.css']
 
@@ -48,11 +50,14 @@ module = (read('legacy/stage1-patched-before.js')
 
 if '--test' in sys.argv:
     i = module.index('var Br=(0,_.createRoot)')
-    module = module[:i] + '''globalThis.stage2Test={get repository(){return stage2Repository},get session(){return stage2Session},get updateBackups(){return stage2UpdateBackups},CompanionLife,CompanionPlan,ExpenseItems,PersonalOSSchedule,unzip:It,decodeText:kt,hooks:stage2Hooks,Store:Stage2BStore,Codec:GraphCodec,Coordinator:SyncCoordinator,Transport:SupabaseTransport,Review:PeriodReview,ActivityNotes,RelationshipEntryNotes,reviewSafeHTML,CompanionClient,get sync(){return stage2Sync},app:()=>ne(),parse:Yt,export:Jt,plan:qt,canonical:Gt,validate:Xt,migration:()=>new Stage2Migration(stage2Repository)};''' + module[i:]
+    module = module[:i] + '''globalThis.stage2Test={get repository(){return stage2Repository},get session(){return stage2Session},get updateBackups(){return stage2UpdateBackups},CompanionLife,CompanionPlan,DocumentReader,ExpenseItems,PersonalOSSchedule,unzip:It,decodeText:kt,hooks:stage2Hooks,Store:Stage2BStore,Codec:GraphCodec,Coordinator:SyncCoordinator,Transport:SupabaseTransport,Review:PeriodReview,ActivityNotes,RelationshipEntryNotes,reviewSafeHTML,CompanionClient,get sync(){return stage2Sync},app:()=>ne(),parse:Yt,export:Jt,plan:qt,canonical:Gt,validate:Xt,migration:()=>new Stage2Migration(stage2Repository)};''' + module[i:]
 
+VERSION = read('VERSION').strip()
+assert re.fullmatch(r'\d+\.\d+\.\d+', VERSION), 'VERSION must look like 0.9.20'
 html = (read('legacy/app-shell.html')
         .replace('@@PERSONAL_OS_MODULE@@', module, 1)
-        .replace('@@PERSONAL_OS_APP_CSS@@', ''.join(read('src/' + name) for name in STYLES), 1))
+        .replace('@@PERSONAL_OS_APP_CSS@@', ''.join(read('src/' + name) for name in STYLES), 1)
+        .replace('__PERSONAL_OS_VERSION__', VERSION))
 
 version = re.search(r'name="personal-os-build" content="([0-9.]+)-stage2b"', html).group(1)
 assert "const stage2AppVersion='" + version + "';" in html, 'Release version and backup version disagree.'
@@ -69,7 +74,9 @@ if '--test' not in sys.argv:
 print(name, version, build, len(html.encode()), 'bytes')
 
 if '--check' in sys.argv:
-    expected = read('tests/fixtures/v0.9.19.sha256').split()[0]
+    fixture = ROOT / f'tests/fixtures/v{VERSION}.sha256'
+    assert fixture.exists(), f'No release checksum for v{VERSION} yet (tests/fixtures/v{VERSION}.sha256).'
+    expected = fixture.read_text().split()[0]
     actual = hashlib.sha256(html.encode()).hexdigest()
-    assert actual == expected, f'Output differs from the v0.9.19 release: {actual} != {expected}'
-    print('check: identical to the v0.9.19 release')
+    assert actual == expected, f'Output differs from the v{VERSION} release: {actual} != {expected}'
+    print(f'check: identical to the v{VERSION} release')
