@@ -9,15 +9,15 @@ const PersonalOSSpirit=(()=>{
  /* ── small utilities ─────────────────────────────────────────────────────── */
  const repo=()=>stage2Repository;
  const ready=()=>!!(stage2Repository?.active&&stage2Workspaces);
- const toMin=t=>ye(t),toTime=m=>be(Math.round(m));
+ const toMin=t=>PersonalOSKernel.parseTime(t),toTime=m=>PersonalOSKernel.formatTime(Math.round(m));
  const dayStart=()=>repo().read('settings')?.dayStart||J;
  const dayStartMin=()=>toMin(dayStart());
- const today=()=>ge();
+ const today=()=>PersonalOSKernel.deviceLogicalToday(dayStart());
  const addDays=(date,n)=>{const [y,m,d]=date.split('-').map(Number),x=new Date(y,m-1,d+n,12);return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');};
  const weekday=date=>new Date(date+'T12:00:00').getDay();
  const isWeekend=date=>[0,6].includes(weekday(date));
  const daysBetween=(a,b)=>Math.round((new Date(b+'T12:00:00')-new Date(a+'T12:00:00'))/864e5);
- const nowMin=()=>{const n=new Date();return PersonalOSSchedule.minute(be(n.getHours()*60+n.getMinutes()),dayStartMin());};
+ const nowMin=()=>{const n=new Date();return PersonalOSSchedule.minute(PersonalOSKernel.formatTime(n.getHours()*60+n.getMinutes()),dayStartMin());};
  const round5=m=>Math.round(m/5)*5;
  const fmtDur=m=>{m=Math.round(m);const h=Math.floor(m/60),r=m%60;return h&&r?h+'h '+r+'m':h?h+'h':r+'m';};
  const log=date=>{const rows=repo().read('log:'+date);return Array.isArray(rows)?rows:[];};
