@@ -36,9 +36,11 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=r
   const reader=page.getByRole('dialog',{name:'Read attachment with AI'});
   assert.equal(await reader.getByLabel('Text to supply').inputValue(),'test source');
   await reader.getByLabel('Question for Spirit').fill('Summarize');
-  await reader.getByRole('button',{name:'Ask Spirit about this excerpt'}).click();
+  await reader.getByRole('button',{name:'Ask Spirit',exact:true}).click();
   await reader.getByText('The source says test source.',{exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>supplied.opts.tools),false);
+  assert.equal(await reader.getByLabel('What Spirit read').textContent(),'Fully read: all 1 part (11 characters).');
+  assert.equal(await reader.getByLabel('Excerpt coverage').textContent(),'The cloud companion will see: Whole document (11 characters).');
   assert.equal(await page.evaluate(()=>JSON.parse(supplied.messages[1].content).source.filename),'source.txt');
   await reader.getByRole('button',{name:'Include in this entry’s cloud AI context'}).click();
   await page.waitForFunction(()=>readerPlan.doc.activities[0].aiSources?.length===1);
