@@ -27,20 +27,26 @@ const days={'2026-11-04':[e('r-old','read','20:00',30)],'2026-11-09':[e('g-y','g
   assert.deepEqual(info.confirms.map(c=>c.id),['g-t']);assert.equal(info.notices[0].kind,'unreconciled');assert.equal(info.notices[0].count,3);
   const strip=page.getByRole('region',{name:'Spirit for this day'});const toggle=strip.getByRole('button',{name:/Spirit/});await toggle.waitFor();
   assert.match(await toggle.textContent(),/1 to confirm · 1 notice/);await toggle.click();
-  await strip.getByText('3 planned entries from earlier days were never confirmed.').waitFor();
+  await strip.locator('.sp-day-notice',{hasText:'3 planned entries from earlier days were never confirmed.'}).waitFor();
   await strip.getByRole('button',{name:'Yes, Gym at 8 AM happened'}).click();
   assert.deepEqual(await rows('2026-11-10'),['g-t✓','w-t?']);
   console.log(`PASS ${phone?'phone':'desktop'} the day pill asks about planned entries 2 hours after they end; Yes confirms them; older ones are gathered`);
 
+  // The day's comment follows the facts: it mentions the 3 older entries, disappears as soon as they are
+  // reconciled, a fresh comment arrives within seconds, and a comment can be dismissed.
+  await page.waitForFunction(()=>PersonalOSSpirit.dayInfo('2026-11-10').comments.some(c=>/3 planned entries from earlier days/.test(c.text)),null,{timeout:20000});
   // The review: untick Work from yesterday; Gym and the old Reading are confirmed, Work is deleted; then undo.
   await strip.getByRole('button',{name:'Review'}).click();const shell=page.locator('.sp-shell');
   await shell.getByRole('checkbox',{name:/Work 9 AM on 2026-11-09/}).uncheck();await shell.getByRole('button',{name:'Confirm 3 entries'}).click();
   assert.deepEqual(await rows('2026-11-09'),['g-y✓','done-y✓']);assert.deepEqual(await rows('2026-11-04'),['r-old✓']);
+  assert.equal(await page.evaluate(()=>PersonalOSSpirit.dayInfo('2026-11-10').comments.length),0,'the stale comment is gone at once');
+  await page.waitForFunction(()=>{const c=PersonalOSSpirit.dayInfo('2026-11-10').comments;return c.length===1&&!/3 planned entries/.test(c[0].text);},null,{timeout:20000});
+  await page.evaluate(()=>PersonalOSSpirit.dismissComment('2026-11-10'));assert.equal(await page.evaluate(()=>PersonalOSSpirit.dayInfo('2026-11-10').comments.length),0,'dismissed');
   await shell.getByRole('button',{name:'Activity'}).click();
   await shell.getByText('Reconciled 2026-11-04 to 2026-11-09: 2 confirmed as planned, 1 deleted as not done').waitFor();
   await shell.locator('.sp-act',{hasText:'Reconciled 2026-11-04 to 2026-11-09'}).getByRole('button',{name:'Undo'}).click();
   assert.deepEqual(await rows('2026-11-09'),['g-y?','w-y?','done-y✓']);assert.deepEqual(await rows('2026-11-04'),['r-old?']);
-  console.log(`PASS ${phone?'phone':'desktop'} older planned entries are reviewed in one list (ticked confirmed, unticked deleted) and the batch is undone from Activity`);
+  console.log(`PASS ${phone?'phone':'desktop'} older planned entries are reviewed in one list (ticked confirmed, unticked deleted) and the batch is undone from Activity; the day's comment disappears once its facts change, is rewritten within seconds, and can be dismissed`);
 
   // Chat without a model: acted on directly, reported, undoable.
   await shell.getByRole('button',{name:'Chat'}).click();
