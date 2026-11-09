@@ -1,0 +1,89 @@
+/* Touch/pen reordering uses the same domain callback as desktop drag/drop. */
+function Stage2ReorderHandle({entry,entries,onReorder}) {
+  const latest=g.useRef();latest.current={entry,entries,onReorder};
+  const gesture=g.useRef(null),suppressClick=g.useRef(false);
+  const [message,setMessage]=g.useState('');
+  const signature=rows=>JSON.stringify(rows.map(row=>[row.id,!!row.locked]));
+  function clear() {
+    const active=gesture.current;if(!active)return;
+    cancelAnimationFrame(active.frame);
+    active.source?.classList.remove('pos-reorder-source');
+    active.target?.classList.remove('pos-reorder-target');
+    gesture.current=null;
+  }
+  g.useEffect(()=>()=>clear(),[]);
+  function targetAt(active) {
+    const row=document.elementFromPoint(active.x,active.y)?.closest('[id^="entryrow-"]');
+    const id=row?.id.slice('entryrow-'.length);
+    const valid=row&&latest.current.entries.some(entry=>entry.id===id);
+    if(active.target!==row||!valid) {
+      active.target?.classList.remove('pos-reorder-target');active.target=valid?row:null;
+      active.target?.classList.add('pos-reorder-target');
+    }
+    active.targetId=valid?id:null;
+  }
+  function scroll(active) {
+    if(gesture.current!==active)return;
+    if(active.moved) {
+      const pane=document.getElementById('pos-panel-daily'),bounds=pane?.getBoundingClientRect();
+      const top=bounds?.top||document.getElementById('stage2-status')?.getBoundingClientRect().bottom||0,bottom=bounds?.bottom||window.innerHeight;
+      const delta=active.y<top+45?-9:active.y>bottom-60?9:0;
+      if(delta) {(pane||window).scrollBy(0,delta);targetAt(active);}
+    }
+    active.frame=requestAnimationFrame(()=>scroll(active));
+  }
+  function down(event) {
+    event.stopPropagation();
+    if(event.pointerType==='mouse'||!event.isPrimary||entry.locked||gesture.current)return;
+    event.preventDefault();suppressClick.current=false;
+    const active={pointer:event.pointerId,startX:event.clientX,startY:event.clientY,x:event.clientX,y:event.clientY,signature:signature(entries),source:event.currentTarget.closest('[id^="entryrow-"]'),moved:false};
+    gesture.current=active;event.currentTarget.setPointerCapture(event.pointerId);
+    active.frame=requestAnimationFrame(()=>scroll(active));
+  }
+  function move(event) {
+    const active=gesture.current;if(!active||event.pointerId!==active.pointer)return;
+    event.preventDefault();event.stopPropagation();active.x=event.clientX;active.y=event.clientY;
+    if(!active.moved&&Math.hypot(active.x-active.startX,active.y-active.startY)>8) {
+      active.moved=true;suppressClick.current=true;active.source?.classList.add('pos-reorder-source');
+      setMessage('Drag to another entry, then release to move.');
+    }
+    if(active.moved)targetAt(active);
+  }
+  function finish(event,cancelled=false) {
+    const active=gesture.current;if(!active||event.pointerId!==active.pointer)return;
+    event.stopPropagation();const current=latest.current;
+    const from=current.entries.findIndex(row=>row.id===current.entry.id),to=current.entries.findIndex(row=>row.id===active.targetId);
+    const changed=active.signature!==signature(current.entries);
+    clear();
+    if(active.moved) {
+      suppressClick.current=true;
+      if(!cancelled&&!changed&&from>=0&&to>=0&&from!==to&&!current.entry.locked)current.onReorder(from,to);
+      setMessage(changed?'The list changed during the drag. Try again.':cancelled?'Move cancelled.':'Drag finished.');
+    }
+  }
+  function menu(event) {
+    event.stopPropagation();
+    if(suppressClick.current){suppressClick.current=false;return;}
+    if(entry.locked)return;
+    const current=latest.current,index=current.entries.findIndex(row=>row.id===current.entry.id),original=signature(current.entries);
+    const dialog=document.createElement('dialog');dialog.className='pos-reorder-menu';
+    const title=document.createElement('h3');title.textContent='Move entry';
+    const hint=document.createElement('p');hint.textContent='Choose a direction, or close and drag the ⠿ handle.';
+    dialog.append(title,hint);
+    for(const [label,offset] of [['Move up',-1],['Move down',1]]) {
+      const button=document.createElement('button');button.textContent=label;
+      button.disabled=index+offset<0||index+offset>=current.entries.length;
+      button.onclick=()=>{
+        const fresh=latest.current;
+        if(signature(fresh.entries)===original&&!fresh.entry.locked)fresh.onReorder(index,index+offset);
+        else setMessage('The list changed. Open the move menu again.');
+        dialog.close();
+      };dialog.append(button);
+    }
+    const close=document.createElement('button');close.textContent='Cancel';close.onclick=()=>dialog.close();dialog.append(close);
+    dialog.addEventListener('close',()=>dialog.remove(),{once:true});document.body.append(dialog);dialog.showModal();
+  }
+  return g.createElement(g.Fragment,null,
+    g.createElement('button',{type:'button',className:'pos-reorder-handle',disabled:entry.locked,title:entry.locked?'Unlock this entry to reorder':'Drag to reorder, or tap for move options','aria-label':entry.locked?'Entry locked':'Reorder entry',onPointerDown:down,onPointerMove:move,onPointerUp:event=>finish(event),onPointerCancel:event=>finish(event,true),onLostPointerCapture:event=>finish(event,true),onClick:menu,onContextMenu:event=>event.preventDefault()},'⠿'),
+    g.createElement('span',{className:'pos-screen-reader',role:'status'},message));
+}

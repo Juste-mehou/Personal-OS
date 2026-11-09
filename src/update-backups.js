@@ -1,9 +1,9 @@
 /* Local release backups. GitHub never receives browser data or credentials. */
-const stage2AppVersion='0.9.7';
+const stage2AppVersion='0.9.19';
 const stage2AppBuild='__PERSONAL_OS_BUILD__';
 let stage2UpdateBackups=null;
 class PersonalOSUpdateBackups {
- constructor(repository,{existing=true,version=stage2AppVersion}={}){this.repository=repository;this.workspace=repository.info().id;this.version=version;this.build=stage2AppBuild;this.existing=existing;this.key='pos:update-backups:'+this.workspace;this.started=false;this.busy=false;this.message='';this.error=null;this.available=null;this.startup=this.capture();}
+ constructor(repository,{existing=true,version=stage2AppVersion}={}){this.repository=repository;this.workspace=repository.info().id;this.version=version;this.build=stage2AppBuild;this.existing=existing;this.key='pos:update-backups:'+this.workspace;this.started=false;this.busy=false;this.message='';this.error=null;this.available=null;this.startup=null;try{this.startup=this.capture();}catch(error){this.error=error;this.message='The update backup could not be prepared. Your current data has not been cleared.';}}
  valid(){return this.repository.info().id===this.workspace;}
  capture(){stage2Session?.capture();return {capturedAt:new Date().toISOString(),snapshot:Ht(this.repository.snapshot()).snapshot,drafts:Ht(structuredClone(stage2Session?.state||{})).snapshot};}
  async start(){if(this.started||!this.valid())return;this.started=true;this.history=(await this.repository.get('meta',this.key))?.value||{requested:{}};this.history.requested||={};

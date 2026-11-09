@@ -1,0 +1,47 @@
+Personal OS v0.9.19 — Spirit and selected attachment reading
+
+INSTALL
+1. Keep your current Spirit HTML and data backup.
+2. Run all of 024_companion_file_context_SQL.txt in a fresh Supabase SQL Editor
+   query, after migration 023. Migration means a database structure/rule update.
+3. Replace the companion-worker Edge Function code with all of
+   companion_worker_TS.txt, and deploy it. Keep existing secrets and Cron.
+4. Open Personal_OS_v0.9.19.html in the same browser as your Spirit version.
+   Spirit uses the same local memory key per workspace. If your browser treats
+   the new HTML as separate storage, retain the old HTML; do not erase it.
+
+TRY IT
+Upload a small UTF-8 .txt, .md, .csv or .json file in a companion entry's
+Sources & outputs. Click Read with AI. You can edit the previewed excerpt.
+
+Ask Spirit:
+- Enter your question, check its connection and select Ask Spirit about this
+  excerpt. It uses the configured server or browser model, not the companion's
+  cloud provider. A configured server can be remote: check its address.
+- No file-reading tools are exposed to the model. The response and original
+  file fingerprint are displayed in the dialog. Copy anything you want to keep;
+  this result is not automatically stored as a cloud activity result.
+
+Cloud companion:
+- Select Include in this entry's cloud AI context. The excerpt is saved in the
+  companion plan, and sent to its selected provider when you run that entry.
+- Use Run AI on this entry after the plan says Saved.
+- Files selected for cloud AI lists those excerpts. Remove from future runs
+  stops future inclusion; it cannot retract already submitted model requests
+  or erase past planning revisions/execution records.
+- File identity, checksum and work product version accompany the text.
+  Excerpts are owner-approved selections, not guaranteed full file contents.
+- Four excerpts and 16,000 characters total per entry; 12,000 per excerpt.
+
+BOUNDARIES
+The reader accepts UTF-8 text up to 256 KB, not PDFs, scans, Office documents
+or images. A CSV is read as text, not recalculated as a spreadsheet.
+GitHub links remain references: download and upload a text file to read it.
+File creation, direct private GitHub ingestion/writes, and PDF extraction
+are not enabled in this increment.
+Spirit's chat/settings remain browser-local. Its original Send to companion
+feature still targets legacy task/memory records and needs a separate redesign.
+The normal personal data backup excludes private attachment bytes and Spirit's
+separate localStorage memory. Retain your originals.
+This is a local release. Netlify and your Supabase project were not deployed
+from this session.

@@ -1,0 +1,431 @@
+const PersonalOSSpirit=(()=>{
+ const STORE_PREFIX='pos:spirit:v1:',WEBLLM_URL='https://esm.run/@mlc-ai/web-llm@0.2.87';
+ const isPhone=()=>matchMedia('(pointer:coarse)').matches&&Math.min(screen.width,screen.height)<820;
+ const DEFAULTS={runtime:'auto',serverUrl:'http://localhost:11434',serverModel:'',browserModel:'',browserReady:false,
+  autoPlan:true,threshold:0.6,lookbackDays:56,halfLifeDays:21,minOccurrences:3,showOrb:true,nudges:true};
+ const WEEKDAYS=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+ const dayList=ds=>{const k=[...ds].sort().join('');return k==='0123456'?'every day':k==='12345'?'weekdays':k==='06'?'weekends':[...ds].sort().map(d=>WEEKDAYS[d].slice(0,3)).join(', ');};
+
+ /* ── small utilities ─────────────────────────────────────────────────────── */
+ const repo=()=>stage2Repository;
+ const ready=()=>!!(stage2Repository?.active&&stage2Workspaces);
+ const toMin=t=>ye(t),toTime=m=>be(Math.round(m));
+ const dayStart=()=>repo().read('settings')?.dayStart||J;
+ const dayStartMin=()=>toMin(dayStart());
+ const today=()=>ge();
+ const addDays=(date,n)=>{const [y,m,d]=date.split('-').map(Number),x=new Date(y,m-1,d+n,12);return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');};
+ const weekday=date=>new Date(date+'T12:00:00').getDay();
+ const isWeekend=date=>[0,6].includes(weekday(date));
+ const daysBetween=(a,b)=>Math.round((new Date(b+'T12:00:00')-new Date(a+'T12:00:00'))/864e5);
+ const nowMin=()=>{const n=new Date();return PersonalOSSchedule.minute(be(n.getHours()*60+n.getMinutes()),dayStartMin());};
+ const round5=m=>Math.round(m/5)*5;
+ const fmtDur=m=>{m=Math.round(m);const h=Math.floor(m/60),r=m%60;return h&&r?h+'h '+r+'m':h?h+'h':r+'m';};
+ const log=date=>{const rows=repo().read('log:'+date);return Array.isArray(rows)?rows:[];};
+ const planOf=entries=>PersonalOSSchedule.plan(entries,dayStart());
+ function uuidFrom(text){let a=0xdeadbeef,b=0x41c6ce57,c=0x9e3779b9,d=0x85ebca6b;for(let i=0;i<text.length;i++){const k=text.charCodeAt(i);a=Math.imul(a^k,2654435761);b=Math.imul(b^k,1597334677);c=Math.imul(c^k,2246822507);d=Math.imul(d^k,3266489909);}
+  for(let i=0;i<4;i++){a=Math.imul(a^(b>>>15),2246822507);b=Math.imul(b^(c>>>13),3266489909);c=Math.imul(c^(d>>>16),2654435761);d=Math.imul(d^(a>>>13),1597334677);}
+  const hex=[a,b,c,d].map(x=>(x>>>0).toString(16).padStart(8,'0')).join('');
+  return hex.slice(0,8)+'-'+hex.slice(8,12)+'-8'+hex.slice(13,16)+'-'+(8|(parseInt(hex[16],16)&3)).toString(16)+hex.slice(17,20)+'-'+hex.slice(20,32);}
+ function h(tag,attrs={},...kids){const n=document.createElement(tag);for(const [k,v] of Object.entries(attrs||{})){if(v==null||v===false)continue;if(k==='class')n.className=v;else if(k==='text')n.textContent=v;else if(k.startsWith('on'))n.addEventListener(k.slice(2),v);else n.setAttribute(k,v===true?'':v);}for(const kid of kids.flat())if(kid!=null&&kid!==false)n.append(kid);return n;}
+
+ /* ── device-local memory (per workspace) ─────────────────────────────────── */
+ const Memory={
+  key(){return STORE_PREFIX+repo().info().id;},
+  load(){let s={};try{s=JSON.parse(localStorage.getItem(this.key())||'{}');}catch{}
+   s.settings={...DEFAULTS,...(s.settings||{})};s.ledger??={};s.dismissed??={};s.unmuted??={};s.chat??=[];s.briefs??={};s.sent??=[];return s;},
+  save(state){try{const ledgerCut=addDays(today(),-45);for(const d of Object.keys(state.ledger))if(d<ledgerCut)delete state.ledger[d];
+   for(const [k,dates] of Object.entries(state.dismissed)){state.dismissed[k]=dates.filter(d=>d>=ledgerCut);if(!state.dismissed[k].length)delete state.dismissed[k];}
+   for(const d of Object.keys(state.briefs))if(d<addDays(today(),-7))delete state.briefs[d];
+   state.chat=state.chat.slice(-40);state.sent=state.sent.slice(-30);localStorage.setItem(this.key(),JSON.stringify(state));}catch(e){console.warn('Spirit could not save its memory',e);}}
+ };
+ let mem=null;const settings=()=>mem.settings;const remember=()=>Memory.save(mem);
+
+ /* ── taxonomy ────────────────────────────────────────────────────────────── */
+ function taxonomy(){const map=new Map();(function walk(nodes,parent,path,bucket){for(const n of nodes||[]){const label=n.label||n.name||n.id,row={id:n.id,label,parentId:parent,path:[...path,label],bucket:n.bucket||bucket||null,archived:!!n.archived,color:n.color};map.set(n.id,row);walk(n.children,n.id,row.path,row.bucket);}})(repo().read('taxonomy')||[],null,[],null);return map;}
+ const label=(tax,id)=>tax.get(id)?.label||'Unknown activity';
+ const fullPath=(tax,id)=>tax.get(id)?.path.join(' › ')||id;
+ const topOf=(tax,id)=>{let row=tax.get(id),seen=0;while(row?.parentId&&tax.has(row.parentId)&&seen++<20)row=tax.get(row.parentId);return row?.id||id;};
+ function resolveActivity(tax,query){if(!query)return null;if(tax.has(query))return query;const q=String(query).toLowerCase().trim();let best=null,score=0;
+  for(const row of tax.values()){if(row.archived)continue;const l=row.label.toLowerCase(),p=row.path.join(' ').toLowerCase();const s=l===q?100:l.startsWith(q)?60:l.includes(q)?40:p.includes(q)?20:0;if(s>score||s===score&&s&&row.path.length>best.path.length){score=s;best=row;}}return best?.id||null;}
+
+ /* ── recurrence awareness (so spirit never duplicates ↻ rules) ───────────── */
+ function recurCovers(rule,date){if(!rule?.startDate||date<rule.startDate||rule.endDate&&date>rule.endDate||rule.exceptions?.[date])return false;
+  const interval=Math.max(1,rule.interval||1);
+  if(rule.unit==='day')return daysBetween(rule.startDate,date)%interval===0;
+  if(rule.unit==='week')return (rule.weekdays||[]).includes(weekday(date))&&Math.floor(daysBetween(rule.startDate,date)/7)%interval===0;
+  return true;/* month/quarter rules: be conservative and assume they may apply */}
+
+ /* ── the pattern engine ───────────────────────────────────────────────────
+    For a target date, look back N days. A day counts as an opportunity only
+    if something real (non-pending) was logged on it, so empty days are not
+    read as "you didn't do it". Occurrences of each activity are clustered by
+    start time; support is recency-weighted (half-life) and shrunk toward 0 by
+    a small prior so that 2-of-2 does not look like certainty.             */
+ function history(date,lookback){const out=[];for(let k=1;k<=lookback;k++){const d=addDays(date,-k),rows=log(d);if(!rows.some(e=>!e.pending))continue;
+  out.push({date:d,k,dow:weekday(d),weekend:isWeekend(d),items:planOf(rows).filter(r=>!r.entry.pending&&(r.endMin-r.startMin)>0).map(r=>({activityId:r.entry.activityId,start:r.startMin,dur:(r.endMin-r.startMin)}))});}return out;}
+ function weightedMedian(pairs){const s=[...pairs].sort((a,b)=>a[0]-b[0]),total=s.reduce((t,p)=>t+p[1],0);let acc=0;for(const [v,w] of s){acc+=w;if(acc>=total/2)return v;}return s.at(-1)?.[0]??0;}
+ let dataVersion=0;const cache=new Map();
+ function memo(key,fn){const k=key+'|'+dataVersion;if(cache.has(k))return cache.get(k);if(cache.size>60)cache.clear();const v=fn();cache.set(k,v);return v;}
+ function analyze(date=today(),opts={}){return memo('a|'+date+'|'+JSON.stringify(opts)+'|'+JSON.stringify(settings())+'|'+JSON.stringify(mem.dismissed)+JSON.stringify(mem.unmuted),()=>analyzeNow(date,opts));}
+ function analyzeNow(date,opts){
+  const st={...settings(),...opts},tax=taxonomy(),days=history(date,st.lookbackDays),half=st.halfLifeDays,dow=weekday(date),weekend=isWeekend(date);
+  const weight=k=>Math.pow(0.5,k/half);
+  const scopes=[{tag:'dow'+dow,name:WEEKDAYS[dow]+'s',days:days.filter(d=>d.dow===dow)},{tag:weekend?'weekend':'weekday',name:weekend?'weekend days':'weekdays',days:days.filter(d=>d.weekend===weekend)}];
+  const scope=scopes[0].days.length>=4?scopes[0]:scopes[1];
+  const opp=scope.days.reduce((t,d)=>t+weight(d.k),0);
+  const byActivity=new Map();
+  for(const d of scope.days)for(const it of d.items){if(!byActivity.has(it.activityId))byActivity.set(it.activityId,[]);byActivity.get(it.activityId).push({...it,date:d.date,w:weight(d.k)});}
+  const patterns=[];
+  for(const [activityId,occ] of byActivity){const row=tax.get(activityId);if(row?.archived)continue;
+   occ.sort((a,b)=>a.start-b.start);const clusters=[];for(const o of occ){const c=clusters.at(-1);if(c&&o.start-c.at(-1).start<=90)c.push(o);else clusters.push([o]);}
+   for(const c of clusters){const perDate=new Map();for(const o of c)if(!perDate.has(o.date))perDate.set(o.date,o);const uniq=[...perDate.values()];
+    const support=uniq.reduce((t,o)=>t+o.w,0),p=(support+0.1)/(opp+0.5),n=uniq.length;
+    const start=round5(weightedMedian(uniq.map(o=>[o.start,o.w]))),dur=Math.max(5,round5(weightedMedian(uniq.map(o=>[o.dur,o.w])))),spread=Math.round(weightedMedian(uniq.map(o=>[Math.abs(o.start-start),o.w])));
+    const key=activityId+'|'+scope.tag+'|'+String(Math.floor(((start%1440)+1440)%1440/60)).padStart(2,'0');
+    const recent=scope.days.slice(0,Math.min(scope.days.length,6)),hitsRecent=recent.filter(d=>perDate.has(d.date)).length;
+    patterns.push({key,activityId,label:label(tax,activityId),path:fullPath(tax,activityId),start,dur,end:start+dur,spread,p,n,nOpp:scope.days.length,scope:scope.name,scopeTag:scope.tag,
+     why:`${n} of the last ${scope.days.length} ${scope.name} you logged`+(recent.length?` (${hitsRecent} of the last ${recent.length})`:'')+`, usually ${toTime(start)}${spread?' ±'+spread+'m':''} for ${fmtDur(dur)}`});}}
+  const rules=repo().read('recur-rules')||[];
+  for(const pt of patterns){pt.recurring=rules.some(r=>r.activityId===pt.activityId&&recurCovers(r,date)&&(!r.startTimeStr||Math.abs(PersonalOSSchedule.minute(r.startTimeStr,dayStartMin())-pt.start)<=60));
+   pt.dismissals=(mem.dismissed[pt.key]||[]).filter(d=>d>=addDays(date,-28)).length;pt.muted=pt.dismissals>=3&&!mem.unmuted[pt.key];
+   pt.eligible=pt.n>=st.minOccurrences&&pt.p>=st.threshold&&!pt.recurring&&!pt.muted;}
+  return patterns.sort((a,b)=>a.start-b.start||b.p-a.p);
+ }
+
+ /* ── writing to the day: only ever into free gaps, verified by the OS planner ── */
+ function insertPlanned(date,{activityId,start,dur,key,note=null}){
+  const entries=log(date),before=planOf(entries);
+  const clash=before.find(r=>r.entry.activityId===activityId&&r.endMin>start-90&&r.startMin<start+dur+90);
+  if(clash)return {ok:false,reason:'already in the day around then'};
+  const id=uuidFrom('spirit|'+date+'|'+key);if(entries.some(e=>e.id===id))return {ok:false,reason:'already planned'};
+  const entry={id,activityId,durationMin:dur,requestedDurationMin:dur,startTime:toTime(start),locked:false,pending:true,note,cost:null,loggedAt:new Date().toISOString(),spiritKey:key};
+  let at=before.findIndex(r=>r.startMin>=start);const next=entries.slice();if(at<0)next.push(entry);else next.splice(at,0,entry);
+  const after=planOf(next),old=new Map(before.map(r=>[r.entry.id,r]));
+  const moved=after.some(r=>{const o=old.get(r.entry.id);return o&&(o.startMin!==r.startMin||o.endMin!==r.endMin);});
+  const mine=after.find(r=>r.entry.id===id);
+  if(moved||!mine||mine.startMin!==start||(mine.endMin-mine.startMin)!==dur)return {ok:false,reason:'no free gap (it would move something you already have)'};
+  repo().commit({['log:'+date]:next});return {ok:true,id,entry};
+ }
+ function removeSpiritEntry(date,id,{asDismissal=true}={}){const entries=log(date),row=entries.find(e=>e.id===id);if(!row)return false;
+  repo().commit({['log:'+date]:entries.filter(e=>e.id!==id)});
+  if(asDismissal&&row.spiritKey){(mem.dismissed[row.spiritKey]??=[]).push(date);const l=mem.ledger[date];if(l)l.planned=l.planned.map(p=>p.id===id?{...p,outcome:'dismissed'}:p);remember();}return true;}
+
+ /* Learn from what happened to earlier plans: deleted = "not that day", reconciled = accepted. */
+ function reconcileLedger(){let changed=false;for(const [date,l] of Object.entries(mem.ledger)){const rows=log(date);
+  for(const p of l.planned){if(p.outcome)continue;const row=rows.find(e=>e.id===p.id);
+   if(!row){(mem.dismissed[p.key]??=[]).push(date);p.outcome='dismissed';changed=true;}
+   else if(!row.pending){p.outcome=row.activityId===p.activityId?'accepted':'edited';changed=true;}}}
+  if(changed)remember();}
+
+ function planDay(date=today(),{force=false}={}){
+  if(!force&&!settings().autoPlan)return {date,added:[],skipped:'Auto-planning is off on this device.'};
+  reconcileLedger();
+  const existing=log(date).filter(e=>e.spiritKey);
+  if(!force&&mem.ledger[date]){return {date,added:[],skipped:'Already planned this day.'};}
+  if(!force&&existing.length){mem.ledger[date]={at:new Date().toISOString(),planned:existing.map(e=>({id:e.id,key:e.spiritKey,activityId:e.activityId,start:toMin(e.startTime),why:'Planned on another device'}))};remember();return {date,added:[],skipped:'Another device already planned this day.'};}
+  const floor=date===today()?nowMin()+5:-Infinity,added=[],skipped=[];
+  const candidates=analyze(date).filter(p=>p.eligible&&p.start>=floor&&!(mem.dismissed[p.key]||[]).includes(date)).sort((a,b)=>b.p-a.p);
+  for(const c of candidates){const r=insertPlanned(date,{activityId:c.activityId,start:c.start,dur:c.dur,key:c.key});if(r.ok)added.push({id:r.id,key:c.key,activityId:c.activityId,start:c.start,dur:c.dur,p:c.p,why:c.why,label:c.label});else skipped.push({...c,reason:r.reason});}
+  if(!added.length&&!force&&!mem.ledger[date])return {date,added,skipped};
+  const l=mem.ledger[date]??={at:null,planned:[]};l.at=new Date().toISOString();l.planned.push(...added.map(a=>({id:a.id,key:a.key,activityId:a.activityId,start:a.start,why:a.why,p:a.p})));remember();
+  return {date,added,skipped};
+ }
+ function undoPlan(date=today()){const l=mem.ledger[date];if(!l)return 0;let n=0;for(const p of l.planned)if(!p.outcome&&removeSpiritEntry(date,p.id,{asDismissal:false})){p.outcome='undone';n++;}remember();return n;}
+
+ /* ── graduation: stable habits become real ↻ recurring rules ───────────── */
+ function graduationCandidates(){return memo('g|'+today()+'|'+JSON.stringify(mem.unmuted),graduationNow);}
+ function graduationNow(){const date=today(),seen=new Map();
+  for(let i=0;i<7;i++){const d=addDays(date,i);for(const p of analyze(d))if(p.scopeTag.startsWith('dow')&&p.p>=0.8&&p.n>=6&&!p.recurring&&!p.muted){
+   const g=[...seen.values()].find(g=>g.activityId===p.activityId&&Math.abs(g.start-p.start)<=15&&Math.abs(g.dur-p.dur)<=10);
+   if(g){if(!g.weekdays.includes(weekday(d))){g.weekdays.push(weekday(d));g.ps.push(p.p);}}else seen.set(p.key,{activityId:p.activityId,label:p.label,start:p.start,dur:p.dur,weekdays:[weekday(d)],ps:[p.p],why:p.why});}}
+  return [...seen.values()].map(g=>({...g,weekdays:g.weekdays.sort(),p:Math.min(...g.ps)}));}
+ function graduate(g){const rules=repo().read('recur-rules')||[],now=new Date().toISOString(),date=today();
+  const rule={id:crypto.randomUUID(),activityId:g.activityId,durationMin:g.dur,startTimeStr:toTime(g.start),locked:false,note:null,unit:'week',interval:1,weekdays:g.weekdays,startDate:date,endDate:null,exceptions:{},createdAt:now,updatedAt:now};
+  /* The recurring rule now owns this habit: lift spirit's own future copies so they do not double up. */
+  const updates={'recur-rules':[...rules,rule]};
+  for(let i=0;i<14;i++){const d=addDays(date,i),rows=log(d),keep=rows.filter(e=>!(e.spiritKey&&e.pending&&e.activityId===g.activityId&&g.weekdays.includes(weekday(d))));if(keep.length!==rows.length)updates['log:'+d]=keep;}
+  repo().commit(updates);return rule;}
+
+ /* ── things worth knowing right now (deterministic, no model needed) ────── */
+ function nudges(){const out=[],date=today(),now=nowMin(),tax=taxonomy(),rows=planOf(log(date));
+  for(const p of analyze(date))if(p.p>=0.75&&p.n>=4&&p.end+45<now&&!rows.some(r=>r.entry.activityId===p.activityId&&!r.entry.pending&&Math.abs(r.startMin-p.start)<=180))
+   out.push({kind:'usual',text:`You usually do ${p.label} around ${toTime(p.start)} on ${p.scope}; nothing logged for it yet today.`});
+  let stale=0;for(let k=1;k<=14;k++)stale+=log(addDays(date,-k)).filter(e=>e.pending).length;
+  if(stale)out.push({kind:'stale',text:`${stale} planned ${stale===1?'entry':'entries'} from the last two weeks ${stale===1?'was':'were'} never reconciled, so ${stale===1?'it does':'they do'} not count in Analytics.`});
+  for(const g of graduationCandidates().slice(0,3))out.push({kind:'graduate',grad:g,text:`${g.label} at ${toTime(g.start)} ${/day/.test(dayList(g.weekdays))?dayList(g.weekdays).replace(/^(weekdays|weekends)$/,'on $1'):'on '+dayList(g.weekdays)} has held for weeks (${Math.round(g.p*100)}%+). Make it a ↻ recurring rule?`});
+  return out;}
+
+ /* ── what the spirit can read: compact summaries for the model ─────────── */
+ function dayView(date){const tax=taxonomy();return planOf(log(date)).map(r=>({time:toTime(r.startMin)+'–'+toTime(r.endMin),activity:label(tax,r.entry.activityId),path:fullPath(tax,r.entry.activityId),minutes:(r.endMin-r.startMin),status:r.entry.pending?'planned':'done',...(r.entry.locked?{locked:true}:{}),...(r.entry.note?{note:String(r.entry.note).slice(0,200)}:{}),...(typeof r.entry.cost==='number'&&r.entry.cost?{cost:r.entry.cost}:{}),...(r.entry.spiritKey?{by:'spirit'}:{})}));}
+ function summarize(start,end){const tax=taxonomy(),leaf=new Map(),top=new Map();let logged=0,minutes=0,cost=0,planned=0;
+  for(let d=start;d<=end;d=addDays(d,1)){const rows=log(d);if(rows.some(e=>!e.pending))logged++;for(const e of rows){if(e.pending){planned++;continue;}const m=Number(e.durationMin)||0;minutes+=m;if(typeof e.cost==='number')cost+=e.cost;leaf.set(e.activityId,(leaf.get(e.activityId)||0)+m);const t=topOf(tax,e.activityId);top.set(t,(top.get(t)||0)+m);}}
+  const list=m=>[...m].sort((a,b)=>b[1]-a[1]).slice(0,15).map(([id,m])=>({activity:fullPath(tax,id),time:fmtDur(m),minutes:m}));
+  return {period:start+' → '+end,daysWithLogs:logged,totalLogged:fmtDur(minutes),expenses:Math.round(cost*100)/100,unreconciledPlanned:planned,byCategory:list(top),byActivity:list(leaf)};}
+ function briefing(){const date=today(),rows=dayView(date);
+  const yesterday=summarize(addDays(date,-1),addDays(date,-1)),week=summarize(addDays(date,-7),addDays(date,-1));
+  const pats=analyze(date).filter(p=>p.n>=settings().minOccurrences&&p.p>=0.45).slice(0,10);
+  const goals=(repo().read('goals-v1')?.nodes||[]).filter(n=>n.status!=='archived'&&(n.level==='quarterly'||n.level==='annual')).slice(0,12);
+  const lines=[`Now: ${new Date().toLocaleString('en-US',{weekday:'long',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})} · logical day ${date} (days start at ${dayStart()})`,
+   `Today (${rows.length} entries): `+(rows.map(r=>`${r.time} ${r.activity} [${r.status}${r.by?', spirit':''}]`).join('; ')||'nothing yet'),
+   `Yesterday: ${yesterday.totalLogged} logged; `+yesterday.byCategory.slice(0,5).map(c=>c.activity+' '+c.time).join(', '),
+   `Last 7 days (${week.daysWithLogs} logged days): `+week.byCategory.slice(0,6).map(c=>c.activity+' '+c.time).join(', ')+(week.expenses?` · expenses ${week.expenses}`:''),
+   `Usual for today: `+(pats.map(p=>`${toTime(p.start)} ${p.label} ${Math.round(p.p*100)}%`).join('; ')||'no stable patterns yet'),
+   `Nudges: `+(nudges().map(n=>n.text).join(' | ')||'none'),
+   goals.length?`Goals: `+goals.map(g=>`[${g.period||g.level}] ${g.title}`).join('; '):''];
+  return lines.filter(Boolean).join('\n');}
+
+ /* ── the OS manual (what the spirit knows about the OS itself) ─────────── */
+ const MANUAL={
+  'daily schedule':'The Daily schedule is a single ordered list of entries per day. A day begins at the day start time (Settings, default 06:30); anything before it belongs to the previous day. Each entry starts when the previous one ends, unless it has a requested start time. Locked (🔒) entries are fixed anchors: unlocked entries are squeezed to fit before the next locked one, and the OS shows "Adjusted to fit" notices when that happens. You cannot save a change that pushes a locked entry off its time or makes two locked entries overlap.',
+  'planned entries':'Entries in the future are planned ("Planned, not yet reconciled"). Planned entries do not count in Analytics or Review until they are reconciled, which happens when the time passes and you confirm them. Spirit preloads are ordinary planned entries, so they behave exactly like ones you add yourself.',
+  'recurring':'↻ Recurring holds rules that repeat an activity: every N days, on chosen weekdays every N weeks, on monthly occurrences (for example 2nd Tuesday, up to four per month) or on days of the quarter. Each rule has a start time, duration, optional end date, optional lock, and per-date exceptions. Editing one occurrence detaches it from the rule; editing the rule updates future occurrences.',
+  'taxonomy':'Taxonomy is the tree of activities. Every entry points at one activity node; nodes have colors and belong to a bucket (Work, Relationships, Self). Archiving keeps history but hides the node from new entries. Analytics rolls time up the tree.',
+  'views':'The schedule toolbar switches between Today, Upcoming, Calendar, Analytics, Taxonomy and Metrics, and opens ↻ Recurring, Other calendars (read-only reference calendars by URL) and the Timer. Undo and Redo cover schedule and taxonomy edits.',
+  'metrics':'Metrics are numbers you track per day alongside time: counts (times late, unplanned activities) or values (steps, average heart rate, heart rate during sleep). Definitions live in the metrics taxonomy; observations are stored per date.',
+  'anchors and focus':'Anchor rules check timing constraints, for example "Time food: not after 19:00" for chosen activities. Daily focus is a per-day checklist whose items can tick themselves when a linked activity or bucket is logged.',
+  'budget and expenses':'Entries can carry a cost and itemized expenses in expense categories. Budgets are set per period (for example Nov 1–15) with optional per-category allocations; the budget bar shows spend against the period.',
+  'places and trips':'Places, stays (a place over a date range, shown with ✈) and visits (a place on a date, optionally linked to the entries that happened there) record where your time was spent.',
+  'goals':'Goals & reflections holds a compass (direction and timeline), goals by level (annual, quarterly) and bucket (Work, Relationships, Self), each with a status, plus written reflections.',
+  'review':'Review produces period reviews (start → end) from your logged time: totals per activity and category, logged days, and notes for the period.',
+  'companions':'Companions are AI assistants that run on your sync server, not on this device. Each has matters, tasks, questions and memories, a work routine run by a server worker, and optional notifications. They need Cloud sync sign-in. The spirit never talks to them on its own: you choose what to send, to which companion, and confirm it.',
+  'sync and data':'Everything is saved locally first (IndexedDB) and works offline. Cloud sync pushes changes to your backend when signed in. Data & migration exports or imports a portable backup. Some preferences are per device.',
+  'spirit':'The spirit lives on this device. It learns what you usually do at each time by counting your logged days (recent weeks count more; empty days are ignored), preloads those as planned entries only into free gaps, learns from entries you delete (three dismissals in four weeks mutes a pattern), suggests turning stable habits into ↻ recurring rules, and answers questions using a local model: Ollama or LM Studio on your computer, or a small model running in this browser. Its settings and memory are stored per device.'
+ };
+ function manualFor(question){const q=String(question||'').toLowerCase(),words=q.split(/\W+/).filter(w=>w.length>3);let best=null,score=0;
+  for(const [topic,text] of Object.entries(MANUAL)){const t=(topic+' '+text).toLowerCase();const s=words.reduce((n,w)=>n+(t.includes(w)?1:0),0)+(q.includes(topic)?3:0);if(s>score){score=s;best=topic;}}return score>=2?best:null;}
+
+ /* ── tools the local model may call ─────────────────────────────────────── */
+ const READABLE=/^(taxonomy|goals-v1|metrics-tax|anchor-defaults|anchor-rules|daily-focus|default-entries|recur-rules|places-v1|stays-v1|visits-v1|budgets-v1|cat-budgets|cat-notes|cat-period-notes|node-notes|expense-tax|expense-default|reference-calendars|settings|watch-list|log:\d{4}-\d{2}-\d{2}|mlog:\d{4}-\d{2}-\d{2})$/;
+ const dateArg=v=>{v=String(v||'today').toLowerCase();return v==='today'?today():v==='yesterday'?addDays(today(),-1):v==='tomorrow'?addDays(today(),1):/^\d{4}-\d{2}-\d{2}$/.test(v)?v:today();};
+ const TOOLS={
+  get_day:{description:'Entries for one day with times, activity, status (done or planned) and notes.',parameters:{date:{type:'string',description:'YYYY-MM-DD, today, yesterday or tomorrow'}},run:a=>({date:dateArg(a.date),entries:dayView(dateArg(a.date))})},
+  summarize_time:{description:'Time spent per category and activity over a date range, plus expenses.',parameters:{start:{type:'string',description:'YYYY-MM-DD'},end:{type:'string',description:'YYYY-MM-DD'}},required:['start','end'],run:a=>{const s=dateArg(a.start),e=dateArg(a.end);if(daysBetween(s,e)>400)return {error:'Use a range of 400 days or less.'};return summarize(s<=e?s:e,s<=e?e:s);}},
+  find_activity:{description:'Search the activity taxonomy by name.',parameters:{query:{type:'string'}},required:['query'],run:a=>{const q=String(a.query||'').toLowerCase();return [...taxonomy().values()].filter(r=>r.path.join(' ').toLowerCase().includes(q)).slice(0,10).map(r=>({id:r.id,path:r.path.join(' › '),archived:r.archived}));}},
+  activity_history:{description:'Recent occurrences of one activity (dates, times, durations).',parameters:{activity:{type:'string',description:'activity name or id'},days:{type:'integer'}},required:['activity'],run:a=>{const tax=taxonomy(),id=resolveActivity(tax,a.activity);if(!id)return {error:'No activity matches '+a.activity};const out=[],n=Math.min(Number(a.days)||30,180);
+   for(let k=0;k<n;k++){const d=addDays(today(),-k);for(const r of planOf(log(d)))if(r.entry.activityId===id||topOf(tax,r.entry.activityId)===id)out.push({date:d,time:toTime(r.startMin),minutes:(r.endMin-r.startMin),status:r.entry.pending?'planned':'done'});}return {activity:fullPath(tax,id),occurrences:out.slice(0,60),count:out.length};}},
+  get_patterns:{description:'What the user usually does on a date, with probabilities and the evidence behind them.',parameters:{date:{type:'string'}},run:a=>analyze(dateArg(a.date)).filter(p=>p.n>=2).slice(0,20).map(p=>({time:toTime(p.start),activity:p.path,minutes:p.dur,probability:Math.round(p.p*100)+'%',evidence:p.why,preloadable:p.eligible,...(p.recurring?{coveredByRecurringRule:true}:{}),...(p.muted?{muted:true}:{})}))},
+  read_os_data:{description:'Raw stored OS data by key (taxonomy, goals-v1, budgets-v1, cat-budgets, metrics-tax, mlog:YYYY-MM-DD, places-v1, stays-v1, visits-v1, recur-rules, anchor-rules, daily-focus, expense-tax, settings, watch-list). Truncated.',parameters:{key:{type:'string'}},required:['key'],run:a=>{const key=String(a.key||'');if(!READABLE.test(key))return {error:'That key is not readable.'};const s=JSON.stringify(repo().read(key));return {key,json:s&&s.length>6000?s.slice(0,6000)+'…(truncated)':s};}},
+  search_notes:{description:'Search notes written on entries.',parameters:{query:{type:'string'},days:{type:'integer'}},required:['query'],run:a=>{const q=String(a.query||'').toLowerCase(),tax=taxonomy(),out=[];for(let k=0;k<Math.min(Number(a.days)||120,730)&&out.length<25;k++){const d=addDays(today(),-k);for(const e of log(d)){const text=[e.note,e.longNote].filter(Boolean).join(' ');if(text.toLowerCase().includes(q))out.push({date:d,activity:label(tax,e.activityId),note:text.slice(0,300)});}}return out;}},
+  os_manual:{description:'How a part of Personal OS works. Topics: '+Object.keys(MANUAL).join(', '),parameters:{topic:{type:'string'}},required:['topic'],run:a=>{const t=MANUAL[String(a.topic||'').toLowerCase()]?a.topic.toLowerCase():manualFor(a.topic);return t?{topic:t,text:MANUAL[t]}:{topics:Object.keys(MANUAL)};}},
+  plan_entry:{description:'Add a planned entry to a day (only into free time; it never moves existing entries). Use only when the user asks you to plan something.',parameters:{date:{type:'string'},activity:{type:'string'},start:{type:'string',description:'HH:MM'},minutes:{type:'integer'}},required:['activity','start','minutes'],run:a=>{const tax=taxonomy(),id=resolveActivity(tax,a.activity);if(!id)return {error:'No activity matches '+a.activity+'. Use find_activity.'};
+   const date=dateArg(a.date),start=PersonalOSSchedule.minute(String(a.start),dayStartMin()),dur=Math.max(5,Math.round(Number(a.minutes)||30));const r=insertPlanned(date,{activityId:id,start,dur,key:'chat|'+id+'|'+toTime(start)});
+   if(r.ok){const l=mem.ledger[date]??={at:new Date().toISOString(),planned:[]};l.planned.push({id:r.id,key:'chat|'+id+'|'+toTime(start),activityId:id,start,why:'Asked in chat'});remember();}return r.ok?{planned:fullPath(tax,id)+' '+toTime(start)+' for '+dur+'m on '+date}:{error:'Not planned: '+r.reason};}},
+  draft_for_companion:{description:'Prepare something to send to one of the user\'s companions. It is NOT sent: the user reviews and confirms it in the Send panel.',parameters:{companion:{type:'string',description:'companion name'},kind:{type:'string',enum:['memory','task']},title:{type:'string'},body:{type:'string'}},required:['title','body'],run:a=>{UI.openSend({companion:a.companion,kind:a.kind==='task'?'task':'memory',title:a.title,body:a.body});return {status:'Draft shown to the user for review. It will only be sent if they confirm.'};}}
+ };
+ const toolSchemas=()=>Object.entries(TOOLS).map(([name,t])=>({type:'function',function:{name,description:t.description,parameters:{type:'object',properties:t.parameters,required:t.required||[]}}}));
+ function runTool(name,args){const t=TOOLS[name];if(!t)return {error:'Unknown tool '+name};try{if(typeof args==='string')args=JSON.parse(args||'{}');return t.run(args||{});}catch(e){return {error:e.message};}}
+
+ /* ── runtimes: a model server on your machine, or a model in this browser ── */
+ const Runtime={
+  status:{kind:'none',detail:'Not checked yet'},serverCheckedAt:0,serverInfo:null,engine:null,engineModel:null,loading:null,
+  base(){return settings().serverUrl.replace(/\/+$/,'').replace(/\/v1$/,'');},
+  async fetchJSON(url,init={},ms=4000){const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);try{const r=await fetch(url,{...init,signal:c.signal});const text=await r.text();let data;try{data=JSON.parse(text);}catch{data={raw:text};}if(!r.ok){const e=new Error((data.error?.message||data.error||text||'HTTP '+r.status).toString().slice(0,300));e.status=r.status;throw e;}return data;}finally{clearTimeout(t);}},
+  async probeServer(force=false){if(!force&&this.serverInfo!==null&&Date.now()-this.serverCheckedAt<60000)return this.serverInfo;
+   this.serverCheckedAt=Date.now();const base=this.base();
+   try{const tags=await this.fetchJSON(base+'/api/tags');const models=(tags.models||[]).map(m=>m.name);this.serverInfo={kind:'ollama',models};}
+   catch(e1){try{const list=await this.fetchJSON(base+'/v1/models');this.serverInfo={kind:'openai',models:(list.data||[]).map(m=>m.id)};}
+    catch(e2){this.serverInfo={kind:null,models:[],error:e1.status===403||e2.status===403?'The server refused this page (403). Add this origin to OLLAMA_ORIGINS and restart Ollama.':'Not reachable at '+base+'. Is it running, and allowed for this page (CORS)?'};}}
+   if(this.serverInfo.kind&&!this.serverInfo.models.length)this.serverInfo.error='Connected, but no models are installed. Run: ollama pull qwen3:8b';
+   return this.serverInfo;},
+  pickServerModel(models){const want=settings().serverModel;if(want&&models.includes(want))return want;const prefs=[/qwen3\.5/i,/qwen3/i,/llama3\.[13]/i,/qwen2\.5/i,/mistral|gemma3|gpt-oss/i];for(const re of prefs){const m=models.find(m=>re.test(m)&&!/embed/i.test(m));if(m)return m;}return models.find(m=>!/embed/i.test(m))||null;},
+  defaultBrowserModel(){return settings().browserModel||(isPhone()?'Qwen3-1.7B-q4f16_1-MLC':'Qwen3-4B-q4f16_1-MLC');},
+  async resolve(){const mode=settings().runtime;
+   if(mode==='off')return this.set('none','The model is off. Patterns and preloading still work.');
+   if(mode==='auto'||mode==='server'){const info=await this.probeServer();if(info.kind&&info.models.length){const model=this.pickServerModel(info.models);if(model)return this.set('server',`${info.kind==='ollama'?'Ollama':'Local server'} · ${model}`,{api:info.kind,model});}
+    if(mode==='server')return this.set('none',info.error||'Server unavailable');}
+   if(mode==='auto'||mode==='browser'){if(!('gpu' in navigator))return this.set('none','This browser has no WebGPU, so the in-browser model cannot run here.'+(mode==='auto'&&this.serverInfo?.error?' Server: '+this.serverInfo.error:''));
+    if(this.engine)return this.set('browser','In this browser · '+this.engineModel,{model:this.engineModel});
+    if(settings().browserReady||mode==='browser')return this.set('browser-idle','In-browser model ready to load · '+this.defaultBrowserModel(),{model:this.defaultBrowserModel()});
+    return this.set('none',(this.serverInfo?.error?this.serverInfo.error+' ':'')+'No in-browser model downloaded yet (Settings).');}
+   return this.set('none','No runtime');},
+  set(kind,detail,extra={}){this.status={kind,detail,...extra};UI.renderStatus();return this.status;},
+  async loadBrowser(onProgress){if(this.engine)return this.engine;if(this.loading)return this.loading;const model=this.defaultBrowserModel();
+   this.loading=(async()=>{const webllm=await import(WEBLLM_URL);const engine=await webllm.CreateMLCEngine(model,{initProgressCallback:p=>onProgress?.(p)});this.engine=engine;this.engineModel=model;settings().browserReady=true;remember();await this.resolve();return engine;})();
+   try{return await this.loading;}finally{this.loading=null;}},
+  async chatServer(messages,{tools=true}={}){const s=this.status,base=this.base();
+   if(s.api==='ollama'){const body={model:s.model,messages,stream:false,think:false,options:{temperature:0.3,num_ctx:8192},...(tools?{tools:toolSchemas()}:{})};
+    let data;try{data=await this.fetchJSON(base+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)},180000);}
+    catch(e){if(/think/i.test(e.message)){delete body.think;data=await this.fetchJSON(base+'/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)},180000);}else if(tools&&/tool/i.test(e.message)){return this.chatServer(messages,{tools:false});}else throw e;}
+    const m=data.message||{};return {content:m.content||'',toolCalls:(m.tool_calls||[]).map((c,i)=>({id:'call_'+i,name:c.function?.name,args:c.function?.arguments})),raw:m};}
+   const body={model:s.model,messages,temperature:0.3,...(tools?{tools:toolSchemas()}:{})};
+   const data=await this.fetchJSON(base+'/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)},180000);
+   const m=data.choices?.[0]?.message||{};return {content:m.content||'',toolCalls:(m.tool_calls||[]).map(c=>({id:c.id,name:c.function?.name,args:c.function?.arguments})),raw:m};},
+  async chatBrowser(messages,onToken){const engine=await this.loadBrowser();let text='';
+   const stream=await engine.chat.completions.create({messages,stream:true,temperature:0.3,max_tokens:500,extra_body:{enable_thinking:false}});
+   for await(const chunk of stream){const t=chunk.choices?.[0]?.delta?.content||'';if(t){text+=t;onToken?.(text);}}return text.replace(/<think>[\s\S]*?<\/think>/g,'').trim();}
+ };
+
+ const PERSONA=`You are the Spirit of this person's Personal OS: a quiet presence that lives inside it and runs entirely on their own device. You know their days because you can read the OS. Be brief and concrete, like a perceptive friend who keeps good notes. Use 24-hour times. Ground every fact about their life in the briefing or a tool result; if you do not know, say so and offer to check. Never invent activities or numbers. Do not lecture or moralize. You can plan entries only when asked. You cannot contact Companions yourself: to send anything to a companion, call draft_for_companion and tell the person it is waiting for their confirmation.`;
+ async function ask(question,{onToken,onTool}={}){
+  const status=Runtime.status.kind==='none'||Runtime.status.kind==='browser-idle'?await Runtime.resolve():Runtime.status;
+  if(status.kind==='none')return {text:fallbackAnswer(question),offline:true};
+  const past=mem.chat.slice(-8).map(m=>({role:m.role,content:m.text}));
+  if(status.kind==='server'){
+   const messages=[{role:'system',content:PERSONA+'\n\nManual topics (use os_manual): '+Object.keys(MANUAL).join(', ')+'.\n\nBriefing:\n'+briefing()},...past,{role:'user',content:question}];
+   for(let round=0;round<6;round++){const r=await Runtime.chatServer(messages);
+    if(!r.toolCalls.length)return {text:r.content.replace(/<think>[\s\S]*?<\/think>/g,'').trim()||'(no answer)'};
+    messages.push({role:'assistant',content:r.content||'',tool_calls:r.raw.tool_calls});
+    for(const c of r.toolCalls){onTool?.(c.name);const result=JSON.stringify(runTool(c.name,c.args)).slice(0,7000);messages.push(Runtime.status.api==='ollama'?{role:'tool',content:result,tool_name:c.name}:{role:'tool',tool_call_id:c.id,content:result});}}
+   return {text:'I went in circles looking that up. Try asking more narrowly.'};}
+  /* In-browser model: small context, no tool calling. Pack what matters into the prompt. */
+  const topic=manualFor(question),wantsSend=/\b(send|share|tell|forward)\b.*\b(companion|coach|assistant)\b|\bcompanion\b/i.test(question);
+  const sys=PERSONA+'\n\nBriefing:\n'+briefing()+(topic?'\n\nHow the OS works ('+topic+'): '+MANUAL[topic]:'')+(wantsSend?'\n\nThe person wants to send something to a companion. Write the exact text to send, under the heading "To send:". The app will open a review panel; they confirm before anything leaves.':'');
+  let text;try{text=await Runtime.chatBrowser([{role:'system',content:sys},...past.slice(-4),{role:'user',content:question}],onToken);}
+  catch(e){return {text:fallbackAnswer(question,'The in-browser model could not load ('+String(e.message||e).slice(0,120)+')'),offline:true};}
+  if(wantsSend){const m=text.split(/To send:\s*/i)[1];if(m)UI.openSend({body:m.trim(),title:question.slice(0,80)});}
+  return {text};
+ }
+ function fallbackAnswer(question,why='No model is connected'){const q=question.toLowerCase(),topic=manualFor(question);
+  if(/\b(usual|usually|pattern|habit|normally|tend)/.test(q)||/what.*(today|tomorrow)/.test(q)&&!/how (do|does)/.test(q)){const ps=analyze(today()).filter(p=>p.n>=2).slice(0,8);return (ps.length?'What you usually do today:\n'+ps.map(p=>`• ${toTime(p.start)} ${p.label} (${Math.round(p.p*100)}%, ${p.why})`).join('\n'):'I have not seen enough logged days to know your patterns yet.')+'\n\n('+why+'; open Settings to connect one.)';}
+  if(topic)return MANUAL[topic]+'\n\n('+why+', so this is straight from my manual.)';
+  return why+' right now, so I can only report patterns and the manual. Open Settings to connect Ollama or download the in-browser model.';}
+ async function morningBrief(){const date=today(),l=mem.ledger[date],added=(l?.planned||[]).filter(p=>!p.outcome),tax=taxonomy();
+  if(mem.briefs[date]&&mem.briefs[date].n===added.length)return mem.briefs[date];
+  let text=added.length?`I preloaded ${added.length} ${added.length===1?'thing':'things'} for today: `+added.sort((a,b)=>a.start-b.start).map(p=>`${label(tax,p.activityId)} at ${toTime(p.start)}`).join(', ')+'.':'Nothing to preload today; I have not seen a stable pattern for the rest of the day yet.';
+  const ns=nudges().filter(n=>n.kind!=='usual');if(ns.length)text+=' '+ns[0].text;
+  mem.briefs[date]={text,at:new Date().toISOString(),by:'patterns',n:added.length};remember();
+  if(Runtime.status.kind==='server')ask('Write my morning brief in 3 short sentences: what is planned or usual today, one thing worth noticing from the last week, and anything that needs my attention. No greetings.').then(r=>{if(r.text&&!r.offline){mem.briefs[date]={text:r.text,at:new Date().toISOString(),by:'model',n:added.length};remember();if(stage2Workspaces.isActive('spirit'))UI.render();}}).catch(()=>{});
+  return mem.briefs[date];}
+
+ /* ── sending to companions (explicit, previewed, confirmed) ─────────────── */
+ const Companions={
+  list:null,
+  async load(){if(!stage2Sync?.transport?.session)throw Error('Sign in through Cloud sync to reach your companions.');const client=new CompanionClient(stage2Sync.transport);this.list=await client.list();return this.list;},
+  match(name){if(!this.list||!name)return null;const q=name.toLowerCase();return this.list.find(c=>c.config.name.toLowerCase()===q)||this.list.find(c=>c.config.name.toLowerCase().includes(q))||null;},
+  async send({companionId,kind,title,body,category}){const client=new CompanionClient(stage2Sync.transport);
+   const source='Sent from the Personal OS spirit on this device, '+new Date().toISOString().slice(0,16).replace('T',' ');
+   const payload=kind==='task'?{title,body,status:'open',priority:'normal',dueDate:'',dateKind:'target',source:''}:{title,body,status:'current',category:category||'fact',source};
+   await client.call(CompanionClient.operation('save_record',{companionId,id:crypto.randomUUID(),kind,matterId:null,expectedRevision:0,payload}));
+   mem.sent.push({at:new Date().toISOString(),companionId,name:this.list?.find(c=>c.id===companionId)?.config.name,kind,title});remember();}
+ };
+
+ /* ── interface ───────────────────────────────────────────────────────────── */
+ const UI={host:null,view:'today',draft:null,busy:false,orb:null,launcher:null,
+  icon(){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.7');svg.setAttribute('stroke-linecap','round');
+   const p=document.createElementNS(svg.namespaceURI,'path');p.setAttribute('d','M12 3c3.5 3 5 5.6 5 8.5A5 5 0 0 1 12 17a5 5 0 0 1-5-5.5C7 8.6 8.5 6 12 3Zm0 14v4m-4 0h8');svg.append(p);return svg;},
+  install(){const nav=document.querySelector('.pos-launchers');if(nav&&!this.launcher){this.launcher=stage2Workspaces.utility(nav,'Spirit','spirit',()=>this.open());this.launcher.classList.add('pos-launcher','sp-launcher');this.launcher.querySelector('svg')?.replaceWith(this.icon());this.launcher.append(h('i',{class:'sp-dot',hidden:true}));}
+   if(!this.orb){this.orb=h('button',{type:'button',class:'sp-orb','aria-label':'Open the spirit',onclick:()=>this.open()},this.icon());document.body.append(this.orb);}
+   this.orb.hidden=!settings().showOrb;
+   if(!stage2Workspaces.__spiritHooked){const update=stage2Workspaces.update.bind(stage2Workspaces);stage2Workspaces.update=(...args)=>{update(...args);if(this.orb)this.orb.hidden=!settings().showOrb||stage2Workspaces.isActive('spirit');};stage2Workspaces.__spiritHooked=true;}
+   this.signal();},
+  signal(){const fresh=!!mem.briefs[today()]&&!mem.briefs[today()].seen,pending=nudges().some(n=>n.kind==='graduate');const on=fresh||pending;this.orb?.classList.toggle('sp-glow',on);const dot=this.launcher?.querySelector('.sp-dot');if(dot)dot.hidden=!on;},
+  open(view){if(view)this.view=view;if(!this.host){this.host=h('div',{class:'sp-shell'});}
+   if(!stage2Workspaces.has('spirit'))stage2Workspaces.mount('spirit',this.host,{label:'Spirit',close:()=>stage2Workspaces.remove('spirit')});else stage2Workspaces.select('spirit');
+   const b=mem.briefs[today()];if(b&&!b.seen){b.seen=true;remember();}this.render();this.signal();},
+  openSend(prefill){this.draft={kind:'memory',category:'fact',...this.draft,...prefill};this.open('send');},
+  renderStatus(){const el=this.host?.querySelector('.sp-runtime');if(el){el.textContent=Runtime.status.detail;el.dataset.kind=Runtime.status.kind;}},
+  render(){if(!this.host)return;const tabs=[['today','Today'],['ask','Ask'],['send','Send to companion'],['settings','Settings']];
+   this.host.replaceChildren(h('header',{class:'sp-head'},h('div',{class:'sp-title'},this.icon(),h('strong',{text:'Spirit'}),h('span',{class:'sp-runtime','data-kind':Runtime.status.kind,text:Runtime.status.detail})),
+    h('nav',{class:'sp-tabs'},tabs.map(([id,t])=>h('button',{type:'button','aria-current':String(this.view===id),onclick:()=>{this.view=id;this.render();}},t)))),
+    h('div',{class:'sp-body'},this['view_'+this.view]()));
+   if(this.view==='ask')this.host.querySelector('.sp-log')?.scrollTo(0,1e9);},
+  view_today(){const date=today(),tax=taxonomy(),brief=mem.briefs[date],l=mem.ledger[date],rows=log(date);const wrap=h('div');
+   wrap.append(h('section',{class:'sp-card sp-brief'},h('p',{text:brief?.text||'I have not looked at today yet.'}),h('small',{class:'sp-muted',text:brief?(brief.by==='model'?'Written by your local model':'From your patterns')+' · '+new Date(brief.at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}):''})));
+   const planned=(l?.planned||[]).map(p=>({...p,row:rows.find(e=>e.id===p.id)})).filter(p=>p.row&&p.row.pending);
+   const sec=h('section',{class:'sp-card'},h('h4',{text:'Preloaded today'}));
+   if(!planned.length)sec.append(h('p',{class:'sp-muted',text:settings().autoPlan?'Nothing preloaded for the rest of today.':'Auto-planning is off on this device. Turn it on in Settings.'}));
+   for(const p of planned.sort((a,b)=>a.start-b.start))sec.append(h('div',{class:'sp-item'},h('div',{},h('b',{text:toTime(p.start)+' '+label(tax,p.activityId)}),h('small',{class:'sp-muted',text:p.why+(p.p?` · ${Math.round(p.p*100)}%`:'')})),
+    h('button',{type:'button',title:'Remove (counts as "not today")',onclick:()=>{removeSpiritEntry(date,p.id);this.render();}},'Not today')));
+   sec.append(h('div',{class:'sp-actions'},h('button',{type:'button',onclick:()=>{const r=planDay(date,{force:true});this.toast(r.added.length?`Added ${r.added.length}.`:'Nothing new fits in your free time.');this.render();}},'Plan the rest of today again'),
+    planned.length?h('button',{type:'button',onclick:()=>{const n=undoPlan(date);this.toast(`Removed ${n}.`);this.render();}},'Undo today\'s preload'):null));
+   wrap.append(sec);
+   const ns=nudges();if(ns.length){const n=h('section',{class:'sp-card'},h('h4',{text:'Worth knowing'}));for(const x of ns)n.append(h('div',{class:'sp-item'},h('p',{text:x.text}),x.grad?h('button',{type:'button',class:'sp-primary',onclick:()=>{graduate(x.grad);this.toast('Recurring rule created. Find it under ↻ Recurring.');this.render();this.signal();}},'Make recurring'):null));wrap.append(n);}
+   const pats=analyze(date).filter(p=>p.n>=2).slice(0,14),ps=h('section',{class:'sp-card'},h('h4',{text:'What you usually do on '+WEEKDAYS[weekday(date)]+'s'}));
+   if(!pats.length)ps.append(h('p',{class:'sp-muted',text:'Not enough logged days yet. Patterns appear after about three weeks of logging.'}));
+   for(const p of pats)ps.append(h('div',{class:'sp-item sp-pattern','data-eligible':String(p.eligible)},h('div',{},h('b',{text:toTime(p.start)+' '+p.label}),h('small',{class:'sp-muted',text:p.why})),
+    h('span',{class:'sp-pill',title:p.recurring?'Already covered by a recurring rule':p.muted?'Muted after repeated "not today"':p.eligible?'Will be preloaded':'Below your threshold'},p.recurring?'↻':p.muted?'muted':Math.round(p.p*100)+'%'),
+    p.muted?h('button',{type:'button',onclick:()=>{mem.unmuted[p.key]=true;remember();this.render();}},'Unmute'):null));
+   wrap.append(ps);return wrap;},
+  view_ask(){const wrap=h('div',{class:'sp-chat'}),logEl=h('div',{class:'sp-log'});
+   if(!mem.chat.length)logEl.append(h('p',{class:'sp-muted',text:'Ask about your days, your patterns or how any part of the OS works. Examples: "How much did I sleep this week?", "What do I usually do on Fridays?", "How do locked entries work?", "Send Coach a summary of my training this week."'}));
+   for(const m of mem.chat)logEl.append(this.bubble(m));
+   const input=h('textarea',{rows:2,placeholder:'Ask the spirit…','aria-label':'Message to the spirit'}),send=h('button',{type:'submit',class:'sp-primary'},'Ask');
+   const form=h('form',{class:'sp-compose',onsubmit:async e=>{e.preventDefault();const q=input.value.trim();if(!q||this.busy)return;this.busy=true;send.disabled=true;input.value='';
+    mem.chat.push({role:'user',text:q,at:Date.now()});remember();logEl.append(this.bubble(mem.chat.at(-1)));const live=h('div',{class:'sp-msg sp-assistant sp-thinking',text:'…'});logEl.append(live);logEl.scrollTo(0,1e9);
+    try{const r=await ask(q,{onToken:t=>{live.textContent=t;logEl.scrollTo(0,1e9);},onTool:name=>{live.textContent='Looking at '+name.replace(/_/g,' ')+'…';}});mem.chat.push({role:'assistant',text:r.text,at:Date.now()});}
+    catch(err){mem.chat.push({role:'assistant',text:'Something went wrong talking to the model: '+err.message,at:Date.now(),error:true});}
+    remember();this.busy=false;this.render();}},input,send);
+   input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();form.requestSubmit();}});
+   wrap.append(logEl,form,h('div',{class:'sp-actions'},mem.chat.length?h('button',{type:'button',onclick:()=>{mem.chat=[];remember();this.render();}},'Clear conversation'):null));setTimeout(()=>input.focus(),0);return wrap;},
+  bubble(m){const b=h('div',{class:'sp-msg sp-'+m.role+(m.error?' sp-error':'')},h('div',{text:m.text}));
+   if(m.role==='assistant'&&!m.error)b.append(h('button',{type:'button',class:'sp-mini',onclick:()=>this.openSend({body:m.text,title:''})},'Send to a companion…'));return b;},
+  view_send(){const d=this.draft||={kind:'memory',category:'fact',title:'',body:''},wrap=h('div');
+   wrap.append(h('p',{class:'sp-muted',text:'This is the only way anything leaves this device. You pick the companion, see exactly what will be sent, and confirm.'}));
+   const status=h('p',{class:'sp-muted',role:'status'}),select=h('select',{'aria-label':'Companion'},h('option',{value:''},'Loading companions…'));
+   Companions.load().then(list=>{select.replaceChildren(...list.map(c=>h('option',{value:c.id},c.config.name)));const m=Companions.match(d.companion);if(m)select.value=m.id;else if(d.companionId)select.value=d.companionId;if(!list.length)status.textContent='You have no companions yet.';})
+    .catch(e=>{select.replaceChildren(h('option',{value:''},'Unavailable'));status.textContent=e.message;});
+   const kind=h('select',{'aria-label':'Send as'},h('option',{value:'memory'},'Information (saved to its memory)'),h('option',{value:'task'},'Request (added as a task)'));kind.value=d.kind;
+   const category=h('select',{'aria-label':'Memory category'},['fact','preference','assumption','decision'].map(c=>h('option',{value:c},c)));category.value=d.category||'fact';
+   const title=h('input',{maxlength:200,required:true,value:d.title||''}),body=h('textarea',{rows:9});body.value=d.body||'';
+   const sync=()=>{Object.assign(d,{companionId:select.value,kind:kind.value,category:category.value,title:title.value,body:body.value});catWrap.hidden=kind.value!=='memory';};
+   const field=(l,input)=>h('label',{class:'sp-field'},h('span',{text:l}),input);const catWrap=field('Memory category',category);
+   for(const el of [select,kind,category,title,body])el.addEventListener('input',sync);
+   const go=h('button',{type:'submit',class:'sp-primary'},'Review and send');
+   const form=h('form',{class:'sp-card',onsubmit:async e=>{e.preventDefault();sync();if(!d.companionId){status.textContent='Choose a companion.';return;}if(!d.title.trim()||!d.body.trim()){status.textContent='Add a title and the text to send.';return;}
+    const name=select.selectedOptions[0]?.textContent;if(!confirm(`Send this to ${name} as ${d.kind==='task'?'a task':'a memory'}?\n\n${d.title}\n\n${d.body.slice(0,600)}${d.body.length>600?'…':''}`))return;
+    go.disabled=true;status.textContent='Sending…';try{await Companions.send({companionId:d.companionId,kind:d.kind,title:d.title.trim(),body:d.body.trim(),category:d.category});this.draft=null;this.toast('Sent to '+name+'.');this.render();}
+    catch(err){status.textContent='Not sent: '+err.message;go.disabled=false;}}},
+    field('Companion',select),field('Send as',kind),catWrap,field('Title',title),field('What to send',body),h('div',{class:'sp-actions'},go,h('button',{type:'button',onclick:()=>{this.draft=null;this.render();}},'Discard')),status);
+   sync();wrap.append(form);
+   if(mem.sent.length)wrap.append(h('section',{class:'sp-card'},h('h4',{text:'Recently sent'}),mem.sent.slice(-6).reverse().map(s=>h('div',{class:'sp-item'},h('small',{text:new Date(s.at).toLocaleString()+' · '+(s.name||'companion')+' · '+s.kind+' · '+s.title})))));
+   return wrap;},
+  view_settings(){const st=settings(),wrap=h('div'),origin=location.origin==='null'?'*':location.origin;
+   const save=(k,v)=>{st[k]=v;remember();};
+   const runtime=h('select',{onchange:async e=>{save('runtime',e.target.value);await Runtime.resolve();this.render();}},[['auto','Automatic: my computer first, this browser as fallback'],['server','Only the model server on my computer'],['browser','Only the in-browser model'],['off','No model (patterns and preloading only)']].map(([v,t])=>h('option',{value:v},t)));runtime.value=st.runtime;
+   const url=h('input',{value:st.serverUrl,spellcheck:'false',onchange:e=>{save('serverUrl',e.target.value.trim()||DEFAULTS.serverUrl);Runtime.serverInfo=null;}});
+   const modelSel=h('select',{onchange:e=>{save('serverModel',e.target.value);Runtime.resolve();}},h('option',{value:''},'Automatic'));
+   const diag=h('p',{class:'sp-muted',role:'status'});
+   const test=async()=>{diag.textContent='Checking…';const info=await Runtime.probeServer(true);modelSel.replaceChildren(h('option',{value:''},'Automatic'),...info.models.map(m=>h('option',{value:m},m)));modelSel.value=st.serverModel;diag.textContent=info.kind?`Connected (${info.kind==='ollama'?'Ollama':'OpenAI-compatible'}): ${info.models.length} model${info.models.length===1?'':'s'}.`+(info.error?' '+info.error:''):info.error;await Runtime.resolve();};
+   const progress=h('progress',{max:1,value:0,hidden:true}),bstat=h('p',{class:'sp-muted',text:'gpu' in navigator?`Model: ${Runtime.defaultBrowserModel()} (about ${isPhone()?'2':'3.5'} GB, downloaded once and cached).`:'This browser does not support WebGPU, so the in-browser model is unavailable here.'});
+   const loadBtn=h('button',{type:'button',disabled:!('gpu' in navigator),onclick:async()=>{loadBtn.disabled=true;progress.hidden=false;try{await Runtime.loadBrowser(p=>{progress.value=p.progress||0;bstat.textContent=p.text;});bstat.textContent='Loaded and ready.';}catch(e){bstat.textContent='Could not load: '+e.message;loadBtn.disabled=false;}}},Runtime.engine?'Loaded':st.browserReady?'Load now':'Download in-browser model');
+   const bsel=h('select',{onchange:e=>{save('browserModel',e.target.value);this.render();}},[['','Recommended for this device'],['Qwen3-1.7B-q4f16_1-MLC','Qwen3 1.7B · ~2 GB · phones'],['Qwen3.5-2B-q4f16_1-MLC','Qwen3.5 2B · ~2.2 GB'],['Qwen3-4B-q4f16_1-MLC','Qwen3 4B · ~3.4 GB · laptops'],['Qwen3.5-4B-q4f16_1-MLC','Qwen3.5 4B · ~3.9 GB · laptops']].map(([v,t])=>h('option',{value:v},t)));bsel.value=st.browserModel;
+   const num=(k,min,max,step)=>{const i=h('input',{type:'number',min,max,step,value:st[k],onchange:e=>{const v=Number(e.target.value);if(Number.isFinite(v)&&v>=min&&v<=max)save(k,v);}});return i;};
+   const check=(k,text)=>h('label',{class:'sp-check'},h('input',{type:'checkbox',checked:!!st[k],onchange:e=>{save(k,e.target.checked);if(k==='showOrb')this.install();}}),h('span',{text}));
+   const field=(l,input,hint)=>h('label',{class:'sp-field'},h('span',{text:l}),input,hint?h('small',{class:'sp-muted',text:hint}):null);
+   wrap.append(
+    h('section',{class:'sp-card'},h('h4',{text:'Model'}),field('Use',runtime),field('Model server address',url,'Ollama is usually http://localhost:11434, LM Studio http://localhost:1234. On your phone, use the https address that Tailscale gives your computer.'),field('Server model',modelSel),h('div',{class:'sp-actions'},h('button',{type:'button',onclick:test},'Test connection')),diag,
+     h('details',{},h('summary',{text:'Set up Ollama for this page'}),h('pre',{text:
+`# 1. Install Ollama (ollama.com), then pull a model that can use tools:
+ollama pull qwen3:8b
+
+# 2. Allow this page to talk to it (then quit and reopen Ollama):
+#    macOS app:
+launchctl setenv OLLAMA_ORIGINS "${origin}"
+#    Windows (PowerShell, then restart Ollama from the tray):
+setx OLLAMA_ORIGINS "${origin}"
+#    Linux (systemd): sudo systemctl edit ollama, add under [Service]:
+Environment="OLLAMA_ORIGINS=${origin}"
+
+# 3. Phone access (optional), on the computer:
+#    Ollama must accept the forwarded host name, so bind it beyond loopback
+launchctl setenv OLLAMA_HOST "0.0.0.0"     # or setx / systemd as above
+tailscale serve --bg 11434
+#    Then on the phone, set the server address to https://<computer>.<tailnet>.ts.net
+#    Keep port 11434 closed to your local network in the firewall.`}))),
+    h('section',{class:'sp-card'},h('h4',{text:'In-browser model (fallback)'}),bstat,field('Model',bsel),progress,h('div',{class:'sp-actions'},loadBtn)),
+    h('section',{class:'sp-card'},h('h4',{text:'Preloading'}),check('autoPlan','This device preloads my days (adds planned entries each morning)'),
+     field('Preload when I do it at least this often',num('threshold',0.3,0.95,0.05),'0.6 means about 3 of every 5 matching days, recent weeks counting more.'),
+     field('Needs at least this many occurrences',num('minOccurrences',2,10,1)),field('Look back (days)',num('lookbackDays',14,180,7)),field('Recent weeks count more: half-life (days)',num('halfLifeDays',7,90,7))),
+    h('section',{class:'sp-card'},h('h4',{text:'Presence'}),check('showOrb','Show the spirit orb in the corner'),
+     h('div',{class:'sp-actions'},h('button',{type:'button',onclick:()=>{if(confirm('Forget the spirit\'s memory on this device (conversation, dismissals, ledger)? Your OS data is not touched.')){localStorage.removeItem(Memory.key());mem=Memory.load();remember();this.render();}}},'Forget spirit memory on this device'))));
+   if(Runtime.serverInfo)setTimeout(()=>{modelSel.replaceChildren(h('option',{value:''},'Automatic'),...(Runtime.serverInfo.models||[]).map(m=>h('option',{value:m},m)));modelSel.value=st.serverModel;},0);
+   return wrap;},
+  toast(text){stage2Workspaces.message(text);setTimeout(()=>stage2Workspaces.message(''),4000);}
+ };
+
+ /* ── life cycle ─────────────────────────────────────────────────────────── */
+ let lastDay=null;
+ async function tick(){if(!ready())return;try{const date=today(),fresh=date!==lastDay;lastDay=date;let changed=fresh;
+   if(!mem.ledger[date]){const r=planDay(date);if(r.added?.length){changed=true;console.info('Spirit preloaded',r.added.length,'entries for',date);}}
+   if(changed){await morningBrief();UI.signal();if(stage2Workspaces.isActive('spirit'))UI.render();}}catch(e){console.warn('Spirit tick failed',e);}}
+ async function start(){for(let i=0;i<240&&!(ready()&&document.querySelector('.pos-launchers'));i++)await new Promise(r=>setTimeout(r,500));if(!ready())return;
+  try{mem=Memory.load();UI.install();Runtime.resolve().catch(()=>{});
+   /* Give ↻ recurring entries a moment to materialize before preloading around them. */
+   setTimeout(tick,6000);setInterval(tick,10*60*1000);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')tick();});
+   let workspace=repo().info().id;repo().subscribe(()=>{dataVersion++;try{const id=repo().info().id;if(id!==workspace){workspace=id;mem=Memory.load();lastDay=null;tick();}UI.signal();}catch{}});}
+  catch(e){console.warn('Spirit could not start',e);}}
+ start();
+ return {analyze:(d)=>analyze(d),planDay,undoPlan,nudges,briefing,ask,runTool,graduationCandidates,graduate,open:v=>UI.open(v),Runtime,get memory(){return mem;}};
+})();
+window.PersonalOSSpirit=PersonalOSSpirit;
+

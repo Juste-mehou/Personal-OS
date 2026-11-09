@@ -1,0 +1,129 @@
+/* Rich writing belongs to one logged activity, alongside its quick note. */
+class ActivityNotes {
+  static locate(repository,id){
+    const matches=[];for(const [key,rows] of Object.entries(repository.snapshot()))if(key.startsWith('log:')&&Array.isArray(rows))for(const [index,row] of rows.entries())if(row.id===id)matches.push({key,index,row});
+    if(matches.length!==1)throw Error(matches.length?'This activity identity is ambiguous. Reopen the activity before writing.':'This activity was deleted. Download your draft to keep it.');
+    return matches[0];
+  }
+  static history(repository,current){
+    const history=[];
+    for(const [key,rows] of Object.entries(repository.snapshot())){
+      if(!key.startsWith('log:')||key>current.key||!Array.isArray(rows))continue;
+      for(const [index,row] of rows.entries()){
+        if(row.id===current.row.id||row.activityId!==current.row.activityId||(key===current.key&&index>=current.index))continue;
+        if(row.note?.trim()||row.longNote?.text?.trim()||row.longNote?.html)history.push({key,index,row});
+      }
+    }
+    return history.sort((a,b)=>b.key.localeCompare(a.key)||b.index-a.index);
+  }
+  static save(repository,id,html,expected){
+    const current=this.locate(repository,id),previous=current.row.longNote||null;
+    if(!GraphCodec.equal(previous,expected))throw Error('These long notes changed elsewhere. Your draft is still here. Download it, then load the saved version before continuing.');
+    const safe=reviewSafeHTML(html),text=reviewPlain(safe);
+    if(safe===(previous?.html||'')&&text===(previous?.text||''))return previous;
+    const now=new Date().toISOString(),next={html:safe,text,createdAt:previous?.createdAt||now,updatedAt:now};
+    const rows=structuredClone(repository.read(current.key));rows[current.index]={...current.row,longNote:next,updatedAt:now};
+    repository.commit({[current.key]:rows});return next;
+  }
+}
+function reviewWritingToolbar(owner){
+  const toolbar=reviewElement('div',{class:'pr-toolbar',role:'toolbar','aria-label':'Writing format'});
+  for(const [label,command,value] of [['Bold','bold'],['Italic','italic'],['Heading','formatBlock','h2'],['Quote','formatBlock','blockquote'],['Paragraph','formatBlock','p'],['Bullets','insertUnorderedList'],['Numbered list','insertOrderedList'],['Indent','indent'],['Outdent','outdent'],['Undo','undo'],['Redo','redo']]){const button=owner.button(label,()=>owner.exec(command,value));button.onmousedown=event=>event.preventDefault();toolbar.append(button);}
+  const link=owner.button('Link',()=>{const url=prompt('Paste an https:// or http:// link');if(url){if(!/^https?:\/\//i.test(url))throw Error('Use a complete http:// or https:// link.');owner.exec('createLink',url);}});link.onmousedown=event=>event.preventDefault();toolbar.append(link);return toolbar;
+}
+class ActivityNoteEditor {
+  constructor(id){this.id=id;this.repository=stage2Repository;this.workspace=this.repository.info().id;this.dirty=false;this.closed=false;this.range=null;}
+  button(label,action,attrs={}){return reviewElement('button',{type:'button',text:label,onClick:()=>this.attempt(action),...attrs});}
+  attempt(action){try{const result=action();if(result?.catch)result.catch(error=>this.error(error));return result;}catch(error){this.error(error);}}
+  error(error){this.notice.textContent=error.message||String(error);this.notice.dataset.error='true';this.status();}
+  sameWorkspace(){if(this.repository.info().id!==this.workspace)throw Error('The workspace changed. Download this draft before closing.');}
+  open(){
+    this.sameWorkspace();const current=ActivityNotes.locate(this.repository,this.id),{key,row}=current;this.expected=structuredClone(row.longNote||null);
+    window.dispatchEvent(new CustomEvent('pos:remote-applied'));
+    const node=PeriodReview.taxonomy(this.repository.snapshot()).map.get(row.activityId),label=node?.path.join(' › ')||row.activityId;
+    this.dialog=reviewElement('dialog',{class:'period-review activity-note-editor','aria-label':'Activity notes editor'});
+    const header=reviewElement('div',{class:'pr-title'},reviewElement('div',{},reviewElement('h2',{text:'Activity notes'}),reviewElement('p',{text:label+' · '+key.slice(4)+(row.startTime?' · '+row.startTime:'')})),this.button('Close',()=>this.close(),{'aria-label':'Close activity editor'}));
+    this.notice=reviewElement('p',{class:'pr-notice',role:'status'});this.saveState=reviewElement('span',{class:'pr-save',role:'status'});
+    this.retry=this.button('Retry local save',async()=>{await this.repository.retry();this.save();await this.repository.flush();this.notice.textContent='';this.status();},{hidden:true});
+    this.loadSaved=this.button('Load saved version',()=>{if(this.dirty&&!confirm('Replace this editor draft with the saved long notes? Download the draft first if you want to keep it.'))return;this.sameWorkspace();this.load(ActivityNotes.locate(this.repository,this.id).row.longNote||null);this.notice.textContent='';},{hidden:true});
+    this.discard=this.button('Close without saving',()=>{if(confirm('Close and discard this unsaved editor draft? Download notes first if you want to keep it.'))this.dispose();},{hidden:true});
+    const actions=reviewElement('div',{class:'an-actions'},this.button('Download notes',()=>this.download()),this.retry,this.loadSaved,this.discard);
+    const body=reviewElement('div',{class:'an-body'});
+    if(row.note)body.append(reviewElement('details',{class:'an-quick'},reviewElement('summary',{text:'Quick note'}),reviewElement('p',{class:'pr-source-text',text:row.note})));
+    this.editor=reviewElement('div',{class:'pr-editor',contenteditable:'true',role:'textbox','aria-label':'Activity long notes','aria-multiline':'true',spellcheck:'true'});
+    this.load(this.expected);this.editor.oninput=()=>this.changed();
+    this.editor.onpaste=event=>{event.preventDefault();const html=event.clipboardData?.getData('text/html'),text=event.clipboardData?.getData('text/plain')||'';this.exec('insertHTML',html?reviewSafeHTML(html):text.split(/\r?\n/).map(line=>'<p>'+reviewEscape(line||' ')+'</p>').join(''));};
+    this.editor.onkeydown=event=>{if(event.key==='Tab'){event.preventDefault();this.exec(event.shiftKey?'outdent':'indent');}if((event.ctrlKey||event.metaKey)&&event.key==='s'){event.preventDefault();this.attempt(()=>this.save());}};
+    body.append(this.editor,this.historyPanel());this.dialog.append(header,this.notice,this.saveState,actions,reviewWritingToolbar(this),body);document.body.append(this.dialog);this.dialog.showModal();
+    this.dialog.oncancel=event=>{event.preventDefault();this.attempt(()=>this.close());};
+    this.selectListener=()=>{const selection=window.getSelection();if(selection?.rangeCount&&this.editor.contains(selection.anchorNode)&&this.editor.contains(selection.focusNode))this.range=selection.getRangeAt(0).cloneRange();};document.addEventListener('selectionchange',this.selectListener);
+    this.unloadListener=event=>{this.attempt(()=>this.save());if(this.dirty||this.repository.pending){event.preventDefault();event.returnValue='';}};window.addEventListener('beforeunload',this.unloadListener);
+    this.visibilityListener=()=>{if(document.visibilityState==='hidden')this.attempt(()=>this.save());};document.addEventListener('visibilitychange',this.visibilityListener);
+    this.unsubscribe=this.repository.subscribe(()=>this.status());this.unsubscribeSync=stage2Sync?.subscribe(()=>this.status());this.status();this.editor.focus();
+  }
+  historyPanel(){
+    const list=reviewElement('div',{class:'an-history-list'});
+    const panel=reviewElement('details',{class:'an-history'},reviewElement('summary',{text:'Past notes for this activity'}),list);
+    panel.addEventListener('toggle',()=>{
+      if(!panel.open)return;
+      this.attempt(()=>{
+        this.sameWorkspace();const rows=ActivityNotes.history(this.repository,ActivityNotes.locate(this.repository,this.id));
+        list.replaceChildren();
+        if(!rows.length){list.append(reviewElement('p',{text:'No earlier notes for this activity.'}));return;}
+        let index=0;
+        const more=this.button('Show more past notes',()=>append());
+        const append=()=>{
+          more.remove();
+          for(const {key,row} of rows.slice(index,index+15)){
+            const item=reviewElement('article',{class:'an-history-entry'},reviewElement('h3',{text:key.slice(4)+(row.startTime?' · '+row.startTime:'')}));
+            if(row.note?.trim())item.append(reviewElement('p',{class:'pr-source-text',text:row.note}));
+            if(row.longNote){
+              const writing=reviewElement('div',{class:'pr-source-text'});
+              if(row.longNote.html)writing.innerHTML=reviewSafeHTML(row.longNote.html);else writing.textContent=row.longNote.text||'';
+              item.append(writing);
+            }
+            list.append(item);
+          }
+          index+=15;if(index<rows.length)list.append(more);
+        };
+        append();
+      });
+    });
+    return panel;
+  }
+  load(doc){this.expected=structuredClone(doc);this.editor.innerHTML=reviewSafeHTML(doc?.html||(doc?.text?'<p>'+reviewEscape(doc.text).replace(/\n/g,'<br>')+'</p>':'<p><br></p>'));this.dirty=false;this.range=null;clearTimeout(this.timer);}
+  changed(){this.dirty=true;stage2Session?.rememberActivity(this);clearTimeout(this.timer);this.timer=setTimeout(()=>this.attempt(()=>this.save()),500);this.status();}
+  save(){
+    if(!this.dirty)return;this.sameWorkspace();clearTimeout(this.timer);
+    // Commits emit synchronously. Suppress incoming-note detection until the new baseline is set.
+    this.saving=true;try{this.expected=ActivityNotes.save(this.repository,this.id,this.editor.innerHTML,this.expected);this.dirty=false;this.notice.textContent='';delete this.notice.dataset.error;}finally{this.saving=false;this.status();}
+  }
+  status(){
+    if(this.closed||!this.saveState)return;
+    this.saveState.textContent=this.repository.error?'Not saved · '+this.repository.error.message:this.dirty?'Unsaved writing…':this.repository.pending?'Saving locally…':'Saved locally · '+(stage2Sync?.status||'Not connected');
+    this.saveState.dataset.error=!!this.repository.error;this.retry.hidden=!this.repository.error;
+    this.discard.hidden=!this.dirty&&!this.repository.error;
+    if(this.saving)return;
+    try{this.sameWorkspace();const latest=ActivityNotes.locate(this.repository,this.id).row.longNote||null;if(!GraphCodec.equal(latest,this.expected)){
+      if(this.dirty){this.notice.textContent='These long notes changed elsewhere. Your draft is still here. Download it, then load the saved version.';this.notice.dataset.error='true';this.loadSaved.hidden=false;}
+      else{this.load(latest);this.notice.textContent='Loaded updated notes from this activity.';this.loadSaved.hidden=true;}
+    }else this.loadSaved.hidden=true;}catch(error){this.notice.textContent=error.message;this.notice.dataset.error='true';}
+  }
+  exec(command,value=null){
+    const scroller=this.editor.closest('.an-body'),scroll=scroller.scrollTop,target=this.range&&this.editor.contains(this.range.commonAncestorContainer)?this.range.cloneRange():null;
+    this.editor.focus({preventScroll:true});const selection=window.getSelection();if(target){selection.removeAllRanges();selection.addRange(target);}else if(!selection.rangeCount||!this.editor.contains(selection.anchorNode)){const range=document.createRange();range.selectNodeContents(this.editor);range.collapse(false);selection.removeAllRanges();selection.addRange(range);}
+    document.execCommand(command,false,value);this.selectListener();this.changed();scroller.scrollTop=scroll;
+  }
+  download(){reviewDownload('activity-notes-'+this.id.replace(/[^a-z0-9_-]/gi,'_')+'.html','<!doctype html><meta charset="utf-8"><title>Activity notes</title><article>'+reviewSafeHTML(this.editor.innerHTML)+'</article>','text/html');}
+  async close(){
+    this.save();if(this.dirty)throw Error('Save or download your draft before closing.');await this.repository.flush();
+    this.dispose();
+  }
+  dispose(){
+    this.closed=true;stage2Session?.set('activity',null);clearTimeout(this.timer);this.unsubscribe?.();this.unsubscribeSync?.();document.removeEventListener('selectionchange',this.selectListener);document.removeEventListener('visibilitychange',this.visibilityListener);window.removeEventListener('beforeunload',this.unloadListener);this.dialog.close();this.dialog.remove();activityNoteOpen=null;
+    window.dispatchEvent(new CustomEvent('pos:remote-applied'));if(periodReviewOpen)periodReviewOpen.renderSupport();
+  }
+}
+let activityNoteOpen=null;
+function stage2OpenActivityNotes(id){if(activityNoteOpen){activityNoteOpen.editor.focus();return;}const editor=new ActivityNoteEditor(id);try{editor.open();activityNoteOpen=editor;if(!stage2Session?.restoring)stage2Session?.rememberActivity(editor);}catch(error){editor.dialog?.remove();alert(error.message);}}
+function Stage2ActivityNoteButton({entry,label}){return g.createElement('button',{type:'button',className:'pos-activity-notes',title:'Open long notes for '+label,onClick:event=>{event.stopPropagation();stage2OpenActivityNotes(entry.id);}},entry.longNote?.text?'Open editor · notes':'Open editor');}
