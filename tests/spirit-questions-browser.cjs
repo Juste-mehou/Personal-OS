@@ -1,0 +1,85 @@
+// Spirit and companions' questions (v0.9.35), in the built app with the clock fixed on Tuesday
+// 2026-11-10 08:00 New York, a stand-in backend (companion list, plan_get, plan_save) and a stand-in
+// local model: waiting questions show in the Questions tab (blocking first) and in today's pill;
+// Spirit drafts only from cited sources (your entries, other companions' work), says so when nothing
+// answers it, and sends nothing until Share; the answer is written into that question only, with the
+// version check (retrying once after a conflicting save), recorded as validated by the owner, with
+// the cited excerpts only when chosen; the answer can be taken back from Activity.
+const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');
+const node=(id,label,bucket,level,...children)=>({id,label,bucket,color:'#378ADD',level,archived:false,children});
+const taxonomy=[node('legal','Legal','work',0,node('imm','Immigration','work',1)),node('rel','Relationships','rel',0,node('fam','Family','rel',1))];
+const plans=()=>({
+ 'c-legal':{revision:7,document:{goals:[{id:'g1',title:'Evidence ledger complete',level:'monthly'}],activities:[{id:'a1',title:'Evidence ledger',categoryId:null,date:'2026-11-10'}],
+  questions:[{id:'q2',title:'Which slide colour palette do you prefer?',kind:'owner',status:'open',blocking:false},
+   {id:'q1',title:'When was the I-140 petition filed, and what is its receipt number?',kind:'owner',status:'open',blocking:true,activityIds:['a1'],goalIds:[]},
+   {id:'q0',title:'Old question',status:'validated',answer:'done'}]}},
+ 'c-coach':{revision:3,document:{goals:[],activities:[{id:'b1',title:'Weekly review',note:'The I-140 receipt notice arrived in April; the priority date is confirmed.'}],questions:[]}}});
+(async()=>{
+ const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--disable-gpu','--disable-dev-shm-usage']});
+ try{for(const phone of [false,true]){
+  const ctx=await browser.newContext({viewport:phone?{width:390,height:844}:{width:1280,height:900},timezoneId:'America/New_York'});
+  const page=await ctx.newPage(),errors=[],saves=[],chats=[];let store=plans(),conflictOnce=true;page.on('pageerror',x=>errors.push(x.message));
+  await page.route('https://proj.supabase.co/**',async r=>{const u=r.request().url();
+   if(u.endsWith('/rpc/pos_companion_v1'))return r.fulfill({json:{protocolVersion:1,configSchemaVersion:2,companions:[{id:'c-legal',config:{name:'Legal'}},{id:'c-coach',config:{name:'Coach'}}]}});
+   if(u.endsWith('/rpc/pos_companion_plan_v1')){const q=r.request().postDataJSON().p_request;
+    if(q.action==='plan_get')return r.fulfill({json:structuredClone(store[q.companionId])});
+    if(q.action==='plan_save'){saves.push(q);if(conflictOnce){conflictOnce=false;store[q.companionId].revision++;return r.fulfill({status:400,json:{message:'Planning changed on another device. Your draft is retained; reload the saved plan.'}});}
+     if(q.expectedRevision!==store[q.companionId].revision)return r.fulfill({status:400,json:{message:'Planning changed on another device.'}});
+     store[q.companionId]={revision:q.expectedRevision+1,document:q.document};return r.fulfill({json:store[q.companionId]});}}
+   return r.fulfill({status:503,json:{message:'offline in test'}});});
+  await page.route('http://localhost:11434/api/tags',r=>r.fulfill({json:{models:[{name:'qwen3.5:4b'}]}}));
+  await page.route('http://localhost:11434/api/chat',async r=>{const b=r.request().postDataJSON();chats.push(b);await r.fulfill({json:{message:{role:'assistant',content:'The I-140 petition was filed on 2026-03-14, receipt IOE0912345678 [1]; the receipt notice arrived in April [2].'}}});});
+  await page.clock.install({time:new Date('2026-11-10T08:00:00-05:00')});
+  await page.goto('file://'+path.resolve(__dirname,'../dist/test.html'));await page.waitForFunction(()=>window.PersonalOSSpirit?.memory);
+  await page.evaluate(async taxonomy=>{const app=stage2Test.app();app.set('taxonomy',taxonomy);
+   app.set('log:2026-03-14',[{id:'e1',activityId:'imm',startTime:'10:00',durationMin:60,requestedDurationMin:60,locked:false,pending:false,cost:null,loggedAt:'2026-03-14T15:00:00.000Z',note:'Filed the I-140 petition today. Receipt number IOE0912345678.'}]);
+   app.set('log:2026-03-20',[{id:'e2',activityId:'fam',startTime:'19:00',durationMin:60,requestedDurationMin:60,locked:false,pending:false,cost:null,loggedAt:'2026-03-20T23:00:00.000Z',note:'Dinner with my sister, talked about her new job.'}]);
+   app.set('log-index',['2026-03-14','2026-03-20']);await stage2Test.repository.flush();
+   const t=stage2Test.sync.transport;t.config={url:'https://proj.supabase.co',key:'sb_publishable_test'};t.session={access_token:'token-1',refresh_token:'r',expires_at:Date.now()/1000+3600,user:{id:'u'}};await PersonalOSSpirit.Runtime.resolve();},taxonomy);
+
+  // Waiting questions: in the Questions tab, blocking first; in today's pill.
+  await page.evaluate(()=>PersonalOSSpirit.open('questions'));const shell=page.locator('.sp-shell');
+  await shell.locator('.sp-question').nth(1).waitFor();
+  assert.deepEqual(await shell.locator('.sp-question h4').allTextContents(),['When was the I-140 petition filed, and what is its receipt number?','Which slide colour palette do you prefer?']);
+  assert.match(await shell.locator('.sp-tabs').textContent(),/Questions · 2/);
+  const q1=shell.locator('.sp-question').first();await q1.getByText('Waiting on it: Evidence ledger').waitFor();await q1.getByText('blocking work').waitFor();
+  assert.equal(await page.evaluate(()=>PersonalOSSpirit.dayInfo('2026-11-10').notices.find(n=>n.kind==='questions')?.text),'2 questions from your companions are waiting for you (1 blocking work).');
+  assert.equal(saves.length,0,'nothing sent by reading');
+
+  // A question with no evidence gets no draft (and no model call).
+  const q2=shell.locator('.sp-question').nth(1);await q2.getByRole('button',{name:'Draft with Spirit'}).click();
+  await shell.locator('.sp-question').nth(1).getByText('Nothing reliable in your records answers this. Answer it yourself.').waitFor();assert.equal(chats.length,0);
+
+  // A draft from cited sources: your entry (not visible to Legal) and Coach's work; the family note is not used.
+  await shell.locator('.sp-question').first().getByRole('button',{name:'Draft with Spirit'}).click();
+  const card=shell.locator('.sp-question').first();await card.getByText('Drafted by Spirit from the sources below. Check it before sharing.').waitFor();
+  assert.match(await card.getByRole('textbox').inputValue(),/filed on 2026-03-14, receipt IOE0912345678 \[1\]/);
+  const src=await card.locator('.sp-q-source b').allTextContents();
+  assert.equal(src[0],'[1] Your entry 2026-03-14 10:00 · Legal › Immigration');assert(src.some(s=>/Coach's entry "Weekly review"/.test(s)),src.join(' | '));assert(!src.some(s=>/Family/.test(s)),'unrelated notes are not used');
+  await card.getByText('not visible to Legal').first().waitFor();await card.getByText('Sharing with sources would show Legal: your own entries and material from other companions.').waitFor();
+  assert.match(chats[0].messages[1].content,/\[1\] Your entry 2026-03-14 .*IOE0912345678/);assert(!chats[0].tools,'no tools');
+  assert.equal(saves.length,0,'still nothing sent');
+
+  // Edit, then share with sources: written into that question only, after one version conflict.
+  await card.getByRole('textbox').fill('Filed on 2026-03-14, receipt IOE0912345678 [1]. The receipt notice came in April [2].');
+  await card.getByRole('button',{name:'Share answer and sources'}).click();await page.getByText('Answer sent to Legal.').waitFor();
+  assert.equal(saves.length,2,'retried once after the conflict');assert.equal(saves[1].expectedRevision,8);
+  const doc=store['c-legal'].document,a=doc.questions.find(q=>q.id==='q1');
+  assert.equal(a.status,'validated');assert.equal(a.answer,'Filed on 2026-03-14, receipt IOE0912345678 [1]. The receipt notice came in April [2].');
+  assert.match(a.basis,/^Answered and validated by the owner \(drafted by Spirit from: Your entry 2026-03-14/);assert.match(a.basis,/Sources shared for this answer:\n\[1\] Your entry .*IOE0912345678/);
+  assert.equal(doc.questions.find(q=>q.id==='q2').status,'open','other questions untouched');assert.deepEqual(doc.activities,plans()['c-legal'].document.activities,'nothing else changed');
+  assert.equal(await shell.locator('.sp-question').count(),1);
+
+  // Taken back from Activity.
+  await shell.getByRole('button',{name:'Activity'}).click();await shell.getByText('Sent your answer to Legal: "When was the I-140 petition filed, and what is its receipt number?" with 2 sources').waitFor();
+  await shell.locator('.sp-act',{hasText:'Sent your answer to Legal'}).getByRole('button',{name:'Undo'}).click();await page.getByText('Answer taken back.').waitFor();
+  const back=store['c-legal'].document.questions.find(q=>q.id==='q1');assert.equal(back.status,'open');assert.equal(back.answer??null,null);
+  // The model exchange is viewable under its line.
+  await shell.locator('.sp-act',{hasText:'Drafted an answer for Legal'}).locator('.sp-exchange summary').click();
+  await shell.locator('.sp-act',{hasText:'Drafted an answer for Legal'}).getByText('Use ONLY the numbered sources',{exact:false}).waitFor();
+  assert.equal(errors.length,0,errors.join('\n'));
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no sideways scrolling');
+  console.log(`PASS ${phone?'phone':'desktop'} companions' questions: listed (blocking first) and counted in the pill; drafts only from cited sources, none without evidence; nothing sent until Share; written into that question only with the version check; sources only when chosen; taken back from Activity`);
+  await ctx.close();
+ }}finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exit(1);});
