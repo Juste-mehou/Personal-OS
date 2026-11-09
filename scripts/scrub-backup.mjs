@@ -11,23 +11,8 @@
 // dates, times, numbers (durations, amounts, metric values), colors and short lowercase codes.
 // Calendar addresses and emails become placeholders; credentials and device-only settings are
 // dropped. Writes a JSON file to import through Data & migration, and a report beside it.
-import fs from 'node:fs';import path from 'node:path';import zlib from 'node:zlib';import {createHmac,randomBytes} from 'node:crypto';
-
-// ---- Reading the backup ZIP (stored or deflated entries, as the app writes them) ----
-export function readZip(buffer){
- let end=-1;for(let i=buffer.length-22;i>=Math.max(0,buffer.length-65557);i--)if(buffer.readUInt32LE(i)===0x06054b50){end=i;break;}
- if(end<0)throw Error('This is not a ZIP file.');
- const count=buffer.readUInt16LE(end+10);let at=buffer.readUInt32LE(end+16);const files={};
- for(let n=0;n<count;n++){
-  if(buffer.readUInt32LE(at)!==0x02014b50)throw Error('Damaged ZIP directory.');
-  const method=buffer.readUInt16LE(at+10),size=buffer.readUInt32LE(at+20),nameLen=buffer.readUInt16LE(at+28),extra=buffer.readUInt16LE(at+30),comment=buffer.readUInt16LE(at+32),local=buffer.readUInt32LE(at+42);
-  const name=buffer.toString('utf8',at+46,at+46+nameLen);
-  const start=local+30+buffer.readUInt16LE(local+26)+buffer.readUInt16LE(local+28),data=buffer.subarray(start,start+size);
-  files[name]=method===0?Buffer.from(data):method===8?zlib.inflateRawSync(data):(()=>{throw Error('Unsupported compression in '+name);})();
-  at+=46+nameLen+extra+comment;
- }
- return files;
-}
+import fs from 'node:fs';import path from 'node:path';import {fileURLToPath} from 'node:url';import {createHmac,randomBytes} from 'node:crypto';
+import {readZip} from './lib/backup-zip.mjs';
 
 // ---- Deciding what is personal ----
 const TEXT_PARTS=new Set('title name label note desc description text content body summary comment reflection question answer reason why detail memo message prompt query location address lesson intention focus caption subject instruction purpose outcome draft reply tag keyword alias person people contact headline story journal'.split(' '));
@@ -107,7 +92,8 @@ function report(r,input,output){
   `Also kept: IDs, dates, times, colors and every number (durations, amounts, metric values).`].join('\n');
 }
 
-if(import.meta.url===`file://${process.argv[1]}`||process.argv[1]?.endsWith('scrub-backup.mjs')){
+const same=(a,b)=>process.platform==="win32"?a.toLowerCase()===b.toLowerCase():a===b;
+if(process.argv[1]&&same(path.resolve(process.argv[1]),fileURLToPath(import.meta.url))){
  const [input,outArg]=process.argv.slice(2);
  if(!input){console.error('Usage: npm run scrub -- <backup.zip> [output.json]');process.exit(1);}
  try{
