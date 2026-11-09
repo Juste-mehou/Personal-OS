@@ -1,7 +1,7 @@
 // npm run build            -> dist/Personal_OS_Stage2B.html and dist/site/ (what gets hosted)
 // npm run build -- --test  -> dist/test.html with the stage2Test hook used by tests/
 // npm run check            -> build, then verify against tests/fixtures/v<VERSION>.sha256
-import { mkdirSync, writeFileSync, readFileSync, copyFileSync, existsSync, readdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, cpSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { ROOT, assemble, writeFunctionDashboards } from './assemble.mjs';
@@ -21,8 +21,9 @@ if (!test) {
   mkdirSync(path.join(site, 'icons'), { recursive: true });
   writeFileSync(path.join(site, 'index.html'), html);
   writeFileSync(path.join(site, 'release.json'), JSON.stringify({ app: 'personal-os', version, build }, null, 2) + '\n');
-  for (const file of ['manifest.webmanifest', 'companion-service-worker.js']) copyFileSync(path.join(ROOT, 'static', file), path.join(site, file));
-  for (const icon of readdirSync(path.join(ROOT, 'static/icons'))) copyFileSync(path.join(ROOT, 'static/icons', icon), path.join(site, 'icons', icon));
+  // Everything in static/ is published next to the app: manifest, icons, notification worker,
+  // response headers (_headers) and robots.txt.
+  cpSync(path.join(ROOT, 'static'), site, { recursive: true });
 }
 console.log(name, version, build, Buffer.byteLength(html), 'bytes');
 
