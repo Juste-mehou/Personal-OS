@@ -1,4 +1,4 @@
-/* One activity identity in taxonomy; dated entries record its use of time. */
+/* One activity identity in taxonomy; dated entries record its use of time. Day rules: kernel/time.js. */
 const CompanionLife={
  label(doc,id){return doc.roots.find(r=>r.id===id)?.name||doc.categories.find(c=>c.id===id)?.title||'';},
  bucket(doc,id){const root=doc.roots.find(r=>r.id===id)?.id||doc.categories.find(c=>c.id===id)?.root;return root==='relationships'?'rel':root;},
@@ -7,19 +7,16 @@ const CompanionLife={
  reflections(doc,rows,goalId=''){const goals=new Set(rows.flatMap(a=>[...this.ancestors(doc,a.goalId)]));if(goalId)for(const id of this.ancestors(doc,goalId))goals.add(id);const ids=new Set(rows.map(a=>a.id));return(doc.reflections||[]).filter(r=>!(r.goalId||r.activityId)||goals.has(r.goalId)||ids.has(r.activityId)).sort((a,b)=>(a.to||a.date||a.from||'').localeCompare(b.to||b.date||b.from||''));},
  ancestors(doc,id){const seen=new Set();while(id&&!seen.has(id)){seen.add(id);id=doc.goals.find(g=>g.id===id)?.parentId;}return seen;},
  blockers(doc,a){const goals=this.ancestors(doc,a.goalId);return(doc.questions||[]).filter(q=>q.blocking&&q.status!=='validated'&&((q.activityIds||[]).includes(a.id)||(q.goalIds||[]).some(id=>goals.has(id))));},
- offsetDay(day,offset){const d=new Date(day+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+offset);return d.toISOString().slice(0,10);},
- dayFor(date,start,cutoff='00:00'){return start<cutoff?this.offsetDay(date,-1):date;},
- today(zone,cutoff='00:00',now=new Date()){
-  const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now).map(p=>[p.type,p.value]));
-  return this.dayFor(parts.year+'-'+parts.month+'-'+parts.day,parts.hour+':'+parts.minute,cutoff);
- },
+ offsetDay(day,offset){return PersonalOSKernel.addDays(day,offset);},
+ dayFor(date,start,cutoff='00:00'){return PersonalOSKernel.logicalDay(date,start,cutoff);},
+ today(zone,cutoff='00:00',now=new Date()){return PersonalOSKernel.logicalToday(zone,cutoff,now);},
  activitiesFor(doc,day,cutoff='00:00'){return doc.activities.filter(a=>this.dayFor(a.date,a.start,cutoff)===day).sort((a,b)=>a.date.localeCompare(b.date));},
  next(doc,day,cutoff='00:00'){const rows=this.activitiesFor(doc,day,cutoff).filter(a=>['planned','doing'].includes(a.status));const independent=rows.filter(a=>!this.blockers(doc,a).length);if(independent.length)return{activity:independent[0],provisional:false};const fallback=rows.find(a=>a.reversible===true&&this.blockers(doc,a).length&&this.blockers(doc,a).every(q=>q.kind==='investigable'&&q.status==='proposed'&&q.proposedAnswer?.trim()));return{activity:fallback||null,provisional:!!fallback};},
  approveTomorrow(doc,run,items,reflection,{autoRun=false}={}){
   if([...doc.activities,...doc.reflections].some(row=>row.sourcePlanningRunId===run.id))throw Error('This draft has already been added to the plan.');
   const date=run.draftDay;if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||items.length>8)throw Error('Invalid draft date or activity count.');
   const cutoff=run.draftDayStart||'00:00',reviewDay=this.offsetDay(date,-1),nextDay=this.offsetDay(date,1);
-  const mins=s=>Number(s.slice(0,2))*60+Number(s.slice(3,5)),occupied=[];
+  const mins=PersonalOSKernel.parseTime,occupied=[];
   for(const a of doc.activities)if(a.status!=='cancelled'&&[date,reviewDay,nextDay].includes(a.date)){
    const start=mins(a.start)+(a.date===reviewDay?-1440:a.date===nextDay?1440:0);occupied.push([start,start+a.duration]);
   }

@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.12, November 9, 2026 (6.11 plus the staging project in use, and Appendix A explaining the setup in plain terms)
+**Revision:** 6.16, November 9, 2026 (phase 1 begun: step 1.1 slice 1, the time kernel; 1.1's done-when restated because the executor's rules live in SQL, not in the worker)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -548,13 +548,13 @@ Each step names what it changes, the principle it serves, and the evidence that 
 
 ### Phase 1. Foundations
 
-| # | Step | Principle | Done when |
-|---|---|---|---|
-| 1.1 | Kernel package: day start and logical day, schedule planner (personal shortening rule and companion overrun rule), taxonomy, pattern engine, derivations | 1, 10 | The app and the executor import the same kernel; the duplicated logic in the worker is deleted |
-| 1.2 | Kernel property tests (time, DST, locks, overnight, coverage) | 6 | Tests run on every push and pass |
-| 1.3 | Schema package for all record types and API messages; validators generated for app and workers | 1, 8 | An invalid record from any origin is rejected with a clear error in tests |
-| 1.4 | Design tokens and base components; convert Spirit and one companion screen | 13 | Lint passes with no raw colors or sizes in converted code; screenshots on laptop and phone reviewed by the owner |
-| 1.5 | Replace polling timers with events | 13 | No timer under 10 seconds remains except the visible clock |
+| # | Step | Principle | Done when | Status |
+|---|---|---|---|---|
+| 1.1 | Kernel package: day start and logical day, schedule planner (personal shortening rule and companion overrun rule), taxonomy, pattern engine, derivations | 1, 10 | Every module of the app uses the kernel's rules, with no private copies; the executor's rules, which live in SQL (the worker itself only calls models), are proven identical to the kernel by tests | **In progress.** *Slice 1, v0.9.24 (pull request pending):* `src/kernel/time.js` (parse and format times, logical day, day arithmetic, today in a time zone or on the device, review due) and `src/kernel/schedule.js` (the personal planner) as real ES modules, wrapped by the build into `PersonalOSKernel`; the personal schedule, Spirit and the companion planner now use them. `tests/kernel-time.mjs`: the kernel gives the same plans as v0.9.23 on 5,000 random days and the same answers as SQL `logical_day` and `review_due` on 2,000 random inputs, plus anchor, ordering, calendar and time zone properties. One correction: the companion planner compared times as text, which was right only for zero-padded times; it now compares them as times. *Next slices:* taxonomy, the companion overrun and automatic-window rules (with SQL parity), Spirit's pattern engine, derivations |
+| 1.2 | Kernel property tests (time, DST, locks, overnight, coverage) | 6 | Tests run on every push and pass |  |
+| 1.3 | Schema package for all record types and API messages; validators generated for app and workers | 1, 8 | An invalid record from any origin is rejected with a clear error in tests |  |
+| 1.4 | Design tokens and base components; convert Spirit and one companion screen | 13 | Lint passes with no raw colors or sizes in converted code; screenshots on laptop and phone reviewed by the owner |  |
+| 1.5 | Replace polling timers with events | 13 | No timer under 10 seconds remains except the visible clock |  |
 
 ### Phase 2. One record substrate
 

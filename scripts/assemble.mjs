@@ -1,5 +1,5 @@
 // Assembles Personal OS from source. Shared by `npm run build` and the dev server.
-// Order and format match the earlier Python build exactly, so releases are byte-identical.
+// Order and format match the earlier Python build exactly, so a rebuild of a release is byte-identical.
 import { readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +12,9 @@ export const MODULES = ['storage.js', 'graph.js', 'sync-store.js', 'sync.js', 's
   'duplicate-entry.js', 'notifications.js', 'session.js', 'goals-workspace.js', 'update-backups.js',
   'expenses.js', 'schedule.js', 'workspaces.js', 'companion-life.js', 'companion-goals.js', 'document-reader.js',
   'companion-plan.js', 'companion.js', 'integration.js', 'spirit.js'];
+// The kernel: shared rules written as real ES modules (tests import them directly). For the
+// browser they are wrapped, in this order, into one frozen object, PersonalOSKernel.
+export const KERNEL = ['time.js', 'schedule.js'];
 export const STYLES = ['review.css', 'companion.css', 'spirit.css', 'stage2-base.css', 'workspaces.css'];
 // Files the dev server watches; a change to any of them rebuilds the page.
 export const WATCH = ['src', 'legacy', 'config', 'VERSION'];
@@ -26,7 +29,23 @@ function pyJson(v) {
   return JSON.stringify(v);
 }
 
-const TEST_HOOK = 'globalThis.stage2Test={get repository(){return stage2Repository},get session(){return stage2Session},get updateBackups(){return stage2UpdateBackups},CompanionLife,CompanionPlan,DocumentReader,ExpenseItems,PersonalOSSchedule,unzip:It,decodeText:kt,hooks:stage2Hooks,Store:Stage2BStore,Codec:GraphCodec,Coordinator:SyncCoordinator,Transport:SupabaseTransport,Review:PeriodReview,ActivityNotes,RelationshipEntryNotes,reviewSafeHTML,CompanionClient,get sync(){return stage2Sync},app:()=>ne(),parse:Yt,export:Jt,plan:qt,canonical:Gt,validate:Xt,migration:()=>new Stage2Migration(stage2Repository)};';
+const TEST_HOOK = 'globalThis.stage2Test={Kernel:PersonalOSKernel,get repository(){return stage2Repository},get session(){return stage2Session},get updateBackups(){return stage2UpdateBackups},CompanionLife,CompanionPlan,DocumentReader,ExpenseItems,PersonalOSSchedule,unzip:It,decodeText:kt,hooks:stage2Hooks,Store:Stage2BStore,Codec:GraphCodec,Coordinator:SyncCoordinator,Transport:SupabaseTransport,Review:PeriodReview,ActivityNotes,RelationshipEntryNotes,reviewSafeHTML,CompanionClient,get sync(){return stage2Sync},app:()=>ne(),parse:Yt,export:Jt,plan:qt,canonical:Gt,validate:Xt,migration:()=>new Stage2Migration(stage2Repository)};';
+
+export function kernelSource(root = ROOT) {
+  const exported = [];
+  const body = KERNEL.map(file => {
+    let text = read(root, 'src/kernel/' + file);
+    for (const m of text.matchAll(/^import \{([^}]*)\} from '\.\/([a-z-]+\.js)';$/gm)) {
+      if (!KERNEL.slice(0, KERNEL.indexOf(file)).includes(m[2])) throw new Error(`kernel/${file} imports ${m[2]}, which must come earlier in KERNEL.`);
+      for (const name of m[1].split(',').map(n => n.trim()).filter(Boolean)) if (!exported.includes(name)) throw new Error(`kernel/${file} imports ${name}, which ${m[2]} does not export.`);
+    }
+    text = text.replace(/^import [^\n]*\n/gm, '').replace(/^export (function|const) ([A-Za-z_$][\w$]*)/gm, (_, kind, name) => { exported.push(name); return kind + ' ' + name; });
+    if (/^\s*(export|import)\b/m.test(text)) throw new Error(`kernel/${file}: only "export function", "export const" and named relative imports are supported.`);
+    return '// kernel/' + file + '\n' + text;
+  }).join('\n');
+  if (new Set(exported).size !== exported.length) throw new Error('Two kernel modules export the same name.');
+  return 'const PersonalOSKernel=(()=>{\n' + body + '\nreturn Object.freeze({' + exported.join(',') + '});\n})();\n';
+}
 
 export function assemble({ root = ROOT, test = false } = {}) {
   const version = read(root, 'VERSION').trim();
@@ -34,6 +53,7 @@ export function assemble({ root = ROOT, test = false } = {}) {
   const defaults = pyJson(JSON.parse(read(root, 'config/companion-templates.json')));
   let module = read(root, 'legacy/stage1-patched-before.js')
     + 'const companionDefaults=' + defaults + ';\n'
+    + kernelSource(root)
     + MODULES.map(name => read(root, 'src/' + name)).join('\n')
     + '\n' + read(root, 'legacy/stage1-patched-after.js');
   if (test) {
