@@ -63,6 +63,7 @@ function readDuration(s) {
 }
 
 /** activities: [{ id, label, path: [..labels] }]. Returns the best match by name, or null. */
+export function matchActivity(text, activities) { return readActivity(String(text || '').toLowerCase().replace(/[’']/g, ''), activities); }
 function readActivity(s, activities) {
   let best = null, score = 0;
   for (const a of activities || []) {

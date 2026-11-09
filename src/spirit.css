@@ -96,3 +96,10 @@ section.sp-day.sp-placed[data-side~=up] .sp-day-body{top:auto;bottom:calc(100% +
 .sp-now-item{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:4px 8px;border-radius:var(--rad);background:color-mix(in srgb,#7b4fbd 8%,var(--bg))}
 .sp-now-item[data-kind=background]{background:var(--bg2)}
 .sp-now-item .sp-mini{margin-left:auto}
+.sp-day-activity{margin-top:4px;font:12px var(--font);max-width:100%;padding:3px 6px;border:1px solid var(--border2);border-radius:var(--rad);background:var(--bg);color:var(--text)}
+.sp-day-actions button:disabled{opacity:.5;cursor:default}
+.sp-day-grip{display:flex;align-items:center;gap:6px;margin:-2px -2px 2px;padding:4px 8px;border-radius:8px;font-size:11px;color:var(--text3);cursor:grab;user-select:none;background:var(--bg2)}
+.sp-day-grip:active,.sp-dragging .sp-day-grip{cursor:grabbing}
+.sp-day-calendar{flex-wrap:wrap}.sp-day-overlap{flex-basis:100%;display:grid;gap:4px;padding-top:6px;border-top:1px dashed var(--border)}
+.sp-day-overlap small{color:var(--warn-tc)}.sp-day-overlap .sp-day-actions{justify-content:flex-start}
+.sp-day-time{display:inline-flex;gap:4px;align-items:center}.sp-day-time input{font:12px var(--font);padding:2px 4px;border:1px solid var(--border2);border-radius:var(--rad)}

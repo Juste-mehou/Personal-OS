@@ -66,9 +66,8 @@ export function ruleProblems(rule) {
   const problems = [];
   if (!rule || typeof rule !== 'object') return ['Not a rule.'];
   if (rule.kind === 'judgment') return problems;
-  if (rule.kind === 'calendar') {   // a calendar feed: its events become proposals (see Spirit)
+  if (rule.kind === 'calendar') {   // a calendar feed: its events become proposals (see Spirit); the activity is chosen per event
     if (!/^https:\/\//.test(rule.ics || '') && !/^webcal:\/\//.test(rule.ics || '')) problems.push('Give the calendar\'s private iCal address (https or webcal).');
-    if (!rule.activityId) problems.push('Choose the activity its events go under.');
     return problems;
   }
   if (!rule.activityId) problems.push('Choose an activity.');
