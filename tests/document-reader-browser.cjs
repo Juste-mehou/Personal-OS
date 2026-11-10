@@ -34,7 +34,7 @@ const text=doc.toString('utf8');
     chatServer:async(messages,opts)=>({content:reply(messages)}),chatBrowser:async messages=>reply(messages)}};
    p.attachments(h,p.doc.activities[0]);
   });
-  const sources=page.locator('details').filter({has:page.locator('summary').getByText('Sources & outputs',{exact:true})});
+  const sources=page.locator('details').filter({has:page.locator('summary').getByText('Files & links',{exact:true})});
   await sources.locator('summary').click();
   await sources.locator('input[type=file]').setInputFiles({name:'architecture-5.0.md',mimeType:'text/markdown',buffer:doc});
   await sources.getByText('File attached.',{exact:true}).waitFor();

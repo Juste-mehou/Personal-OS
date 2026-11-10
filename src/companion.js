@@ -48,14 +48,17 @@ function stage2OpenCompanions(link=null){
  const button=(label,fn,parent,cls)=>{const b=el('button',label,cls);b.type='button';b.onclick=fn;parent?.append(b);return b;};
  const header=el('header',undefined,'cp-header'),heading=el('div');heading.append(el('h2','Companions'));header.append(heading);const backToDay=button('Return to day',()=>{mode='plan';render();},header);backToDay.hidden=true;
  const close=heading;close.tabIndex=-1;shell.append(header);
- const notice=el('p','Stage C · Background work and owner notifications can be enabled separately. Connected sources and web research come later.','cp-stage');shell.append(notice);
- const tools=el('div',undefined,'cp-tools'),picker=el('select');picker.setAttribute('aria-label','Choose companion');tools.append(picker);button('New companion',()=>navigate(()=>editConfig()),tools);button('Refresh companions',()=>navigate(()=>load(selected)),tools);shell.append(tools);
+ /* One header: the companion (a menu when there are several), the way back to the day, and one menu
+    for everything that is not daily work. Connection messages appear only when something is wrong. */
+ const notice=el('p');const tools=el('div');const picker=el('select','','cp-picker');picker.setAttribute('aria-label','Choose companion');heading.append(picker);picker.hidden=true;
  const status=el('p','Connecting…','cp-status');status.setAttribute('role','status');shell.append(status);
- const legacy=el('details',undefined,'cp-other-tools');legacy.append(el('summary','Other tools'));shell.append(legacy);const tabs=el('nav',undefined,'cp-tabs');tabs.setAttribute('aria-label','Companion tools');legacy.append(tabs);
+ const legacy=el('details',undefined,'cp-menu');const menuSummary=el('summary','⋯ Menu');menuSummary.setAttribute('aria-label','Companion menu');legacy.append(menuSummary);header.append(legacy);
+ const tabs=el('nav',undefined,'cp-menu-list');tabs.setAttribute('aria-label','Companion tools');legacy.append(tabs);const planMenu=el('div',undefined,'cp-plan-menu');tabs.append(planMenu);
  const content=el('div',undefined,'cp-content');shell.append(content);
- const names={plan:'Day & goals',desk:'Overview',matter:'Legacy goals',task:'Legacy assignments',question:'Legacy questions',memory:'Legacy memory',work:'Work routine',runs:'Execution history',notifications:'Notifications',settings:'Instructions',history:'Change history'};
- const oldRecords=el('details');oldRecords.append(el('summary','Legacy records (migration)'));tabs.append(oldRecords);for(const [key,label] of Object.entries(names).filter(([key])=>!['plan','desk'].includes(key)))button(label,()=>navigate(async()=>{mode=key;if(key==='history'){historyBefore=null;historyEvents=[];await loadHistory();}else render();}),['matter','task','question','memory'].includes(key)?oldRecords:tabs);
- function message(text,error=false){status.textContent=text;status.dataset.error=String(error);stage2Workspaces.update();}
+ const names={plan:'Day & goals',desk:'Overview',matter:'Legacy goals',task:'Legacy assignments',question:'Legacy questions',memory:'Legacy memory',work:'Work routine',runs:'Work history',notifications:'Notifications',settings:'Instructions',history:'Change history'};
+ for(const key of ['settings','work','notifications','runs','history'])button(names[key],()=>{legacy.removeAttribute('open');navigate(async()=>{mode=key;if(key==='history'){historyBefore=null;historyEvents=[];await loadHistory();}else render();});},tabs);
+ button('New companion',()=>{legacy.removeAttribute('open');navigate(()=>editConfig());},tabs);
+ function message(text,error=false){status.textContent=text;status.dataset.error=String(error);status.hidden=!error&&!/^Loading|^Connecting|^Saving|^Wait/.test(text);stage2Workspaces.update();}
  function keepDraft(){return !dirty||confirm('Discard this unsaved companion draft?');}
  async function navigate(fn){if(busy){message('Wait for the current request to finish.');return;}if(!keepDraft())return;dirty=false;pending=null;try{await fn();}catch(e){fail(e);}}
  function finish(force=false){if(!force&&(busy||!keepDraft())){if(busy)message('Wait for the current request to finish.');return;}closed=true;generation++;clearInterval(authWatch);clearInterval(workWatch);window.removeEventListener('beforeunload',unload);backdrop.remove();stage2Workspaces.remove(workspaceId);}
@@ -63,12 +66,12 @@ function stage2OpenCompanions(link=null){
  const workWatch=setInterval(async()=>{if(!stage2Workspaces.isActive(workspaceId)||closed||dirty||busy||!selected||!['desk','runs','notifications'].includes(mode))return;try{const next=await client.call({action:'work_status',companionId:selected});if(stage2Workspaces.isActive(workspaceId)&&!closed&&!dirty&&!busy&&JSON.stringify(next)!==JSON.stringify(workData)){workData=next;await load(selected);}}catch{}},15000);
  const authWatch=setInterval(()=>{if(client.key()!==client.identity){content.replaceChildren();snapshot=null;companions=[];finish(true);}},500);
  function fail(e){const missing=/pos_companion_v1|schema cache|PGRST202/.test(e.message);message(missing?'Companion setup is needed. Run 005_companions_stage_a.sql in your existing Supabase SQL Editor, then refresh.':e.message,true);}
- function setBusy(value){busy=value;stage2Workspaces.update();picker.disabled=value;shell.querySelectorAll('.cp-tools button,.cp-tabs button').forEach(b=>b.disabled=value);}
+ function setBusy(value){busy=value;stage2Workspaces.update();picker.disabled=value;shell.querySelectorAll('.cp-menu-list button').forEach(b=>b.disabled=value);}
  async function load(id){
   const seq=++generation;setBusy(true);message('Loading companions…');
   try{const list=await client.list();if(closed||seq!==generation)return;companions=list;selected=list.some(c=>c.id===id)?id:list[0]?.id||null;
    const next=selected?await client.snapshot(selected):null;if(closed||seq!==generation)return;snapshot=next;workData=null;noticeData=null;if(selected){try{workData=await client.call({action:'work_status',companionId:selected});}catch{}}if(closed||seq!==generation)return;
-   picker.replaceChildren();for(const c of list){const option=el('option',c.config.name);option.value=c.id;picker.append(option);}picker.value=selected||'';
+   picker.replaceChildren();for(const c of list){const option=el('option',c.config.name);option.value=c.id;picker.append(option);}picker.value=selected||'';picker.hidden=list.length<2;
    if(selected){try{noticeData=await client.call({action:'notify_status',companionId:selected});}catch{}}if(closed||seq!==generation)return;
    message('Loaded from your private backend · '+(client.transport.session?.user?.email||'Signed-in account'));render();return true;
   }catch(e){if(!closed){content.replaceChildren(el('p','Use Cloud sync to configure and sign in to your existing backend. Companion records require an internet connection.'));fail(e);}return false;}
@@ -78,7 +81,7 @@ function stage2OpenCompanions(link=null){
  function render(){
   content.replaceChildren();backToDay.hidden=mode==='plan';tabs.querySelectorAll('button').forEach(b=>b.setAttribute('aria-current',String(b.textContent===names[mode])));
   if(!snapshot){content.append(el('h3','Your first companion'),el('p','Create the Legal companion and record its responsibilities. AI work stays disabled until you configure and enable its work routine.'));button('Create Legal companion',()=>editConfig(null,'legal'),content,'cp-primary');return;}
-  const c=snapshot.companion;heading.querySelector('h2').textContent=c.config.name;tools.hidden=true;notice.hidden=true;
+  const c=snapshot.companion;heading.querySelector('h2').textContent=c.config.name;heading.querySelector('h2').hidden=!picker.hidden;
   if(mode==='plan'){const dayStart=(workData?.settings?.day_start||'00:00').slice(0,5);if(!planning||planning.id!==selected)planning=new CompanionPlan(client,selected,snapshot.records,content,c.config.timezone,dayStart);else if(workData?.dayStartSupported){if(planning.day===CompanionLife.today(planning.timezone,planning.dayStart))planning.day=CompanionLife.today(c.config.timezone,dayStart);planning.dayStart=dayStart;planning.timezone=c.config.timezone;}planning.host=content;planning.openGoals=()=>stage2OpenCompanionGoals(planning,c.config.name);planning.doc?planning.render():planning.open();return;}
   if(mode==='notifications'){renderNotifications();return;}if(mode==='briefing'){renderFocusedRun();return;}if(mode==='work'){editWork();return;}if(mode==='runs'){renderRuns();return;}
   if(mode==='settings'){editConfig(c);return;}

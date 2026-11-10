@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.27, November 9, 2026 (first version of Spirit answering companions' questions, step 4.8; v0.9.35)
+**Revision:** 6.28, November 9, 2026 (companion workspace simplified; Spirit brings every companion need to the owner; v0.9.36)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -437,6 +437,18 @@ The owner adds external calendars (school, work, family) and sometimes forgets t
 
   Other options: Not now (hidden for 20 hours) and Decline.
 - *Still to do from the plan.* Share grants (4.5), the manifest and context builder (4.4), an in-app restore of earlier plan versions, companions in the backup, and reading companions' files (phase 5).
+
+**v0.9.36: Spirit as the owner's way into the companions.** The owner rarely opens a companion, so Spirit brings what they need.
+- *Companions tab* (was Questions) gathers:
+  - **To review:** a drafted plan for tomorrow or later, or a weekly review and priorities. A drafted plan counts as reviewed once an activity or reflection carries its run id. AI versions proposed for entries in a critique or revision stage are also listed. **Review** opens the companion and its review dialog, and **Not now** hides an item for 20 hours.
+  - **Questions:** shown in full, with the title, the body, and what the companion knows so far (its basis). The basis is also used to find evidence.
+- *Background drafting.* On the regular check, a minute after the owner last used Spirit and only with the model server, waiting questions without a recent draft are drafted at background priority. Nothing is sent.
+- *The companion workspace*, simplified like the daily schedule:
+  - **Header:** the name (a picker when there are several) and one menu holding taxonomy, the planning drafts, Refresh AI results, Instructions, Work routine, Notifications, Work history, Change history and New companion.
+  - **Views:** Today, Upcoming, Calendar and Goals, plus a Questions link into Spirit.
+  - **Rows:** ordered by time from the day start. Each opens to its activity, date, start, minutes, locked, status, goal, note, result, files and links, and More (duplicate, delete).
+  - **One AI button:** the work product's next step (start it, critique the current version, revise from its critique), then "Review the AI's critique or revision".
+  - **Removed from the screen:** the backend line (shown only on problems), the Stage notice, Refresh companions, the legacy records, Run AI on this entry, Activity history, Move up and down, the long-notes editor and Link GitHub version (Read with AI stays inside Files & links, since it is how a file reaches the companion's AI). The data stays on the server.
 
 ### 11.2 Handoffs: Spirit as your delegate
 
