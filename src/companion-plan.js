@@ -235,6 +235,7 @@ class CompanionPlan {
     const lock=this.node('label',undefined,compact);lock.className='cp-check';const check=this.node('input',undefined,lock);check.type='checkbox';check.checked=!!a.locked;check.onchange=()=>{a.locked=check.checked;this.changed();};this.node('span','Locked',lock);
     const line=this.node('div',undefined,inner);line.className='cp-entry-fields';this.field(line,'Status',a,'status','text',['planned','doing','completed','blocked','cancelled'].map(v=>[v,v]));this.field(line,'Goal',a,'goalId','text',[['','No linked goal'],...this.doc.goals.map(g=>[g.id,g.title])]);
     this.field(inner,'Note',a,'note','textarea');this.field(inner,'Result',a,'result','textarea');
+    if(String(a.result||'').trim()){const read=this.node('div',undefined,inner);read.className='cp-entry-actions';this.button('Read the result',()=>stage2OpenReader({title:(choices.find(([id])=>id===a.categoryId)?.[1]||'Result').split(' / ').at(-1)+' · '+a.date,text:a.result,share:(name,text)=>stage2CompanionShareLink(this.client,{companionId:this.id,activityId:a.id},name,text)}),read);}
     if(blocked.length){const w=this.node('p',undefined,inner);w.className='cp-entry-waiting';w.append('Waiting on you: '+blocked.map(q=>q.title).join('; ')+' ');const go=this.button('Answer in Spirit',()=>window.PersonalOSSpirit?.open?.('questions'),w);go.className='cp-link';}
     const actions=this.node('div',undefined,inner);actions.className='cp-entry-actions';this.aiStep(actions,a);
     this.attachments(inner,a);
@@ -376,6 +377,7 @@ class CompanionPlan {
    if(v.baseVersionId)this.node('p','Based on '+versionLabel(list.find(b=>b.id===v.baseVersionId),list),item);
    if(v.critiqueVersionId)this.node('p','Addresses '+versionLabel(list.find(b=>b.id===v.critiqueVersionId),list),item);
    this.node('pre',v.content,item).className='cp-prose';
+   this.button('Read',()=>stage2OpenReader({title:current.title+' · '+versionLabel(v,list),text:v.content,share:(name,text)=>stage2CompanionShareLink(this.client,{companionId:this.id,activityId:a.id,versionId:v.id},name,text)}),item);
    if(v.changes)this.node('p','Changes / findings: '+v.changes,item);
    if(v.openIssues)this.node('p','Open issues: '+v.openIssues,item);
    this.privateFiles(item,a.id,v.id);
