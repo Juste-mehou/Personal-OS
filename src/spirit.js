@@ -592,6 +592,14 @@ ${list}`;
    let text=null;if(TEXT_FILE.test(file.name)){try{const t=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());if(t.trim()&&!t.includes('\0')&&t.length<=12000)text=t;}catch{}}
    out.push({id:saved.path.split('/')[2],filename:file.name,sha256,text});}
   return {activityId,files:out};}
+ /* Puts readable attached files in the entry's AI context and returns the lines that list what was attached. */
+ function attachToEntry(doc,up,links,what){const att=[up?.files.length?'Documents attached to "'+((doc.activities||[]).find(a=>a.id===up.activityId)?.title||'the linked entry')+'": '+up.files.map(f=>f.filename+(f.text?'':' (kept for you; its text is not readable by the AI yet)')).join(', '):null,links.length?'Links: '+links.join(' '):null].filter(Boolean);
+  if(up){const entry=(doc.activities||[]).find(a=>a.id===up.activityId);const readable=up.files.filter(f=>f.text);
+   if(entry&&readable.length){const now=new Date().toISOString(),sources=(entry.aiSources||[]).filter(s=>!readable.some(f=>f.id===s.id));
+    for(const f of readable)sources.push({id:f.id,filename:f.filename,sha256:f.sha256,versionId:'',text:f.text,selection:'the whole file, attached to '+what,selectedAt:now});
+    while(sources.length>4||sources.reduce((k,x)=>k+x.text.length,0)>16000)sources.shift();entry.aiSources=sources;}}
+  return att;}
+ const cleanLinks=links=>(links||[]).map(l=>{try{const u=new URL(String(l).trim());return u.protocol==='https:'||u.protocol==='http:'?u.href:null;}catch{return null;}}).filter(Boolean);
  async function answerQuestion(item,text,{withSources=false,decline=false,files=[],links=[]}={}){const client=companionClient();if(!client)return {ok:false,reason:'Sign in through Settings › Cloud sync first.'};
   links=(links||[]).map(l=>{try{const u=new URL(String(l).trim());return u.protocol==='https:'||u.protocol==='http:'?u.href:null;}catch{return null;}}).filter(Boolean);
   let up=null;if(!decline&&files.length){try{up=await uploadForAnswer(client,item,files);}catch(e){return {ok:false,reason:e.message};}}
@@ -602,11 +610,7 @@ ${list}`;
    if(!OPEN_Q.includes(q.status)||q.title!==item.q.title)return {ok:false,changed:true,reason:'The question changed since you read it. It has been reloaded; check it again.'};
    const before={status:q.status,answer:q.answer??null,basis:q.basis??null};
    if(decline){q.status='declined';q.basis=[q.basis,'Declined by the owner.'].filter(Boolean).join('\n\n');}
-   else{const att=[up?.files.length?'Documents attached to "'+((doc.activities||[]).find(a=>a.id===up.activityId)?.title||'the linked entry')+'": '+up.files.map(f=>f.filename+(f.text?'':' (kept for you; its text is not readable by the AI yet)')).join(', '):null,links.length?'Links: '+links.join(' '):null].filter(Boolean);
-    if(up){const entry=(doc.activities||[]).find(a=>a.id===up.activityId);const readable=up.files.filter(f=>f.text);
-     if(entry&&readable.length){const now=new Date().toISOString(),sources=(entry.aiSources||[]).filter(s=>!readable.some(f=>f.id===s.id));
-      for(const f of readable)sources.push({id:f.id,filename:f.filename,sha256:f.sha256,versionId:'',text:f.text,selection:'the whole file, attached to your answer to "'+q.title+'"',selectedAt:now});
-      while(sources.length>4||sources.reduce((k,x)=>k+x.text.length,0)>16000)sources.shift();entry.aiSources=sources;}}
+   else{const att=attachToEntry(doc,up,links,'your answer to "'+q.title+'"');
     q.answer=[text,...att].join('\n\n');q.status='validated';
     q.basis=['Answered and validated by the owner'+(d?.text?' (drafted by Spirit'+(used.length?' from: '+used.map(s=>s.label).join('; '):'')+')':'')+'.',
      withSources&&used.length?'Sources shared for this answer:\n'+used.map(s=>`[${s.n}] ${s.label}: ${s.excerpt}`).join('\n'):null].filter(Boolean).join('\n\n');}
@@ -711,14 +715,16 @@ ${list}`;
   return {state:'active',label:'Active',title:`Worked in the last ${idleMinutes()} minutes or has an entry under way.`+(blocking?` ${blocking} blocking ${blocking===1?'question':'questions'} waiting on you.`:'')};}
  /* A run that ended waiting on you: your reply is written into the companion's plan as an answered
     question linked to that entry, so the companion reads it on its next run. Not blocking. */
- async function replyToRun(n,text){const client=companionClient();if(!client)return {ok:false,reason:'Sign in through Settings › Cloud sync first.'};text=String(text||'').trim();if(!text)return {ok:false,reason:'Write your reply first.'};
+ async function replyToRun(n,text,{files=[],links=[]}={}){const client=companionClient();if(!client)return {ok:false,reason:'Sign in through Settings › Cloud sync first.'};text=String(text||'').trim();if(!text)return {ok:false,reason:'Write your reply first.'};
+  links=cleanLinks(links);let up=null;if(files.length){try{up=await uploadForAnswer(client,{companionId:n.companionId,q:{activityIds:[n.activityId]}},files);}catch(e){return {ok:false,reason:e.message};}}
   for(let attempt=0;attempt<2;attempt++){const saved=await client.call({action:'plan_get',companionId:n.companionId}),doc=planDoc(saved.document);
    if(!(doc.activities||[]).some(a=>a.id===n.activityId))return {ok:false,reason:'That entry is no longer in the plan.'};
    const ask=(String(n.handover||n.summary).split('\n').map(x=>x.trim()).find(Boolean)||'What do you need from me?').slice(0,180);
-   doc.questions=[...(doc.questions||[]),{id:crypto.randomUUID(),title:'About '+n.what.slice(0,120)+': '+ask,kind:'owner',status:'validated',blocking:false,activityIds:[n.activityId],goalIds:[],proposedAnswer:'',answer:text,basis:`Asked through AI run ${n.runId}, which ended waiting for the owner. Answered and validated by the owner through Spirit.`}];
+   const att=attachToEntry(doc,up,links,'your reply about '+n.what);
+   doc.questions=[...(doc.questions||[]),{id:crypto.randomUUID(),title:('About '+n.what.slice(0,120)+': '+ask).slice(0,200),kind:'owner',status:'validated',blocking:false,activityIds:[n.activityId],goalIds:[],proposedAnswer:'',answer:[text,...att].join('\n\n'),basis:`Asked through AI run ${n.runId}, which ended waiting for the owner. Answered and validated by the owner through Spirit.`}];
    try{await client.call({action:'plan_save',companionId:n.companionId,requestId:crypto.randomUUID(),expectedRevision:saved.revision,document:CompanionLife.normalize(doc)});}
    catch(e){if(attempt===0&&/changed on another device|revision/i.test(e.message))continue;return {ok:false,reason:e.message};}
-   (mem.later??={})['seen:'+n.runId]=Date.now()+30*864e5;remember();journal('action',`Replied to ${n.companion} about ${n.what}`);
+   (mem.later??={})['seen:'+n.runId]=Date.now()+30*864e5;remember();journal('action',`Replied to ${n.companion} about ${n.what}${up?.files.length?`, ${up.files.length} ${up.files.length===1?'document':'documents'}`:''}${links.length?`, ${links.length} ${links.length===1?'link':'links'}`:''}`);
    companionQ.needs=companionQ.needs.filter(x=>x!==n);dataVersion++;UI.signal();return {ok:true};}
   return {ok:false,reason:'The plan kept changing; try again.'};}
  function markSeen(r){(mem.later??={})['seen:'+r.runId]=Date.now()+30*864e5;remember();companionQ.results=companionQ.results.filter(x=>x!==r);companionQ.needs=companionQ.needs.filter(x=>x!==r);dataVersion++;UI.signal();}
@@ -1208,6 +1214,15 @@ ${list}`;
     h('button',{type:'button',onclick:()=>{for(const [b] of boxes)b.checked=true;}},'Tick all'),h('button',{type:'button',onclick:()=>{for(const [b] of boxes)b.checked=false;}},'Untick all')),status);
    return wrap;},
   /* Companions' questions: Spirit's draft (from cited sources only), the owner's answer, and what sharing reveals. */
+  /* Attach a document / Add link, with the chosen items shown as removable chips. */
+  attachControls(key,status){const att=(this.qAttach??={})[key]??={files:[],links:[]},chips=h('div',{class:'sp-q-attached'});
+   const showChips=()=>{chips.replaceChildren(...att.files.map((f,i)=>h('span',{class:'sp-chip'},'📄 '+f.name,h('button',{type:'button','aria-label':'Remove '+f.name,onclick:()=>{att.files.splice(i,1);showChips();}},'✕'))),
+    ...att.links.map((l,i)=>h('span',{class:'sp-chip'},'🔗 '+l,h('button',{type:'button','aria-label':'Remove '+l,onclick:()=>{att.links.splice(i,1);showChips();}},'✕'))));};showChips();
+   const pick=h('input',{type:'file',multiple:'',hidden:'','aria-label':'Attach documents to your answer',onchange:e=>{att.files.push(...e.target.files);e.target.value='';showChips();}});
+   const linkIn=h('input',{type:'url',placeholder:'https://…','aria-label':'Link to give with your answer'});
+   const addLink=()=>{try{const u=new URL(linkIn.value.trim());if(!/^https?:$/.test(u.protocol))throw 0;att.links.push(u.href);linkIn.value='';showChips();}catch{status.textContent='Enter a full web address, starting with https://';}};
+   linkIn.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addLink();}});
+   return [h('div',{class:'sp-q-attach'},h('button',{type:'button',class:'sp-mini',onclick:()=>pick.click()},'Attach a document'),pick,linkIn,h('button',{type:'button',class:'sp-mini',onclick:addLink},'Add link')),chips,att];},
   view_questions(){const wrap=h('div');if(!this.qLoaded){this.qLoaded=true;refreshQuestions({force:true}).then(()=>{if(this.view==='questions')this.render();});}
    wrap.append(h('div',{class:'sp-row sp-q-head'},h('p',{class:'sp-muted',text:'Questions your companions are waiting on. Spirit drafts from your own records and cites them; nothing is sent until you press Share.'}),
     h('button',{type:'button',class:'sp-mini',onclick:async ev=>{ev.target.disabled=true;await refreshQuestions({force:true});this.render();}},companionQ.loading?'Checking…':'Check now')));
@@ -1223,10 +1238,11 @@ ${list}`;
     wrap.append(sec);}
    if(companionQ.needs.length){const sec=h('section',{class:'sp-card sp-needs'},h('h4',{text:'Waiting on you'}));
     for(const n of companionQ.needs){const box=h('textarea',{rows:3,'aria-label':'Your reply to '+n.companion,placeholder:'Your reply…'}),st=h('small',{class:'sp-muted',role:'status'});
+     const [attachRow,chips,att]=this.attachControls('run:'+n.runId,st);
      const doc=PersonalOSMarkdown.render(n.handover||n.summary);doc.classList.add('sp-run-text');
      sec.append(h('div',{class:'sp-item sp-need'},h('div',{},h('b',{text:`${n.companion} stopped on ${n.what} and needs you`}),doc,
-      h('div',{class:'sp-row'},h('button',{type:'button',class:'sp-mini',onclick:()=>readRun(n)},'Read everything it wrote')),box,st,
-      h('div',{class:'sp-row'},h('button',{type:'button',class:'sp-primary',onclick:async ev=>{ev.target.disabled=true;st.textContent='Sending…';const r=await replyToRun(n,box.value).catch(e=>({ok:false,reason:e.message}));if(r.ok){this.toast('Reply sent to '+n.companion+'.');this.render();}else{st.textContent=r.reason;ev.target.disabled=false;}}},'Send reply'),
+      h('div',{class:'sp-row'},h('button',{type:'button',class:'sp-mini',onclick:()=>readRun(n)},'Read everything it wrote')),box,attachRow,chips,st,
+      h('div',{class:'sp-row'},h('button',{type:'button',class:'sp-primary',onclick:async ev=>{ev.target.disabled=true;st.textContent='Sending…';st.textContent=att.files.length?'Uploading and sending…':'Sending…';const r=await replyToRun(n,box.value,{files:att.files,links:att.links}).catch(e=>({ok:false,reason:e.message}));if(r.ok){delete this.qAttach?.['run:'+n.runId];this.toast('Reply sent to '+n.companion+'.');this.render();}else{st.textContent=r.reason;ev.target.disabled=false;}}},'Send reply'),
        h('button',{type:'button',onclick:()=>{markSeen(n);this.render();}},'Nothing to add')))));}
     wrap.append(sec);}
    if(companionQ.results.length){const sec=h('section',{class:'sp-card sp-results'},h('h4',{text:'New results'}));
@@ -1243,14 +1259,7 @@ ${list}`;
     const box=h('textarea',{rows:5,'aria-label':'Your answer to '+q.title,placeholder:'Your answer…'});box.value=this.qText?.[key]??d?.text??'';box.addEventListener('input',()=>{(this.qText??={})[key]=box.value;});
     const status=h('p',{class:'sp-muted',role:'status'});
     /* Documents and links that go with the answer. */
-    const att=(this.qAttach??={})[key]??={files:[],links:[]},chips=h('div',{class:'sp-q-attached'});
-    const showChips=()=>{chips.replaceChildren(...att.files.map((f,i)=>h('span',{class:'sp-chip'},'📄 '+f.name,h('button',{type:'button','aria-label':'Remove '+f.name,onclick:()=>{att.files.splice(i,1);showChips();}},'✕'))),
-     ...att.links.map((l,i)=>h('span',{class:'sp-chip'},'🔗 '+l,h('button',{type:'button','aria-label':'Remove '+l,onclick:()=>{att.links.splice(i,1);showChips();}},'✕'))));};showChips();
-    const pick=h('input',{type:'file',multiple:'',hidden:'','aria-label':'Attach documents to your answer',onchange:e=>{att.files.push(...e.target.files);e.target.value='';showChips();}});
-    const linkIn=h('input',{type:'url',placeholder:'https://…','aria-label':'Link to give with your answer'});
-    const addLink=()=>{try{const u=new URL(linkIn.value.trim());if(!/^https?:$/.test(u.protocol))throw 0;att.links.push(u.href);linkIn.value='';showChips();}catch{status.textContent='Enter a full web address, starting with https://';}};
-    linkIn.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addLink();}});
-    const attachRow=h('div',{class:'sp-q-attach'},h('button',{type:'button',class:'sp-mini',onclick:()=>pick.click()},'Attach a document'),pick,linkIn,h('button',{type:'button',class:'sp-mini',onclick:addLink},'Add link'));
+    const [attachRow,chips,att]=this.attachControls(key,status);
     const send=async(opts)=>{status.textContent=att.files.length?'Uploading and sending…':'Sending…';opts={...opts,files:att.files,links:att.links};const r=await answerQuestion(item,box.value,opts).catch(e=>({ok:false,reason:e.message}));if(r.ok){delete this.qText?.[key];delete this.qAttach?.[key];this.toast(opts.decline?'Question declined.':'Answer sent to '+item.companion+'.');this.render();}else{status.textContent=r.reason;if(r.changed){await refreshQuestions({force:true});this.render();}}};
     const sources=d?.sources||[],others=sources.filter(s=>s.origin!=='same');
     const reveal=others.length?`Sharing with sources would show ${item.companion}: `+[...new Set(others.map(s=>s.origin==='personal'?'your own '+({entry:'entries',goal:'goals',reflection:'reflections',note:'notes',answer:'answers'}[s.where]||s.where):'material from other companions'))].join(' and ')+'.':'';

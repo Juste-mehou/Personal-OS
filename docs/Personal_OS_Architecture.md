@@ -541,6 +541,7 @@ Opening the menu or a companion asks Spirit for a fresh check (at most every 5 m
   - the document as a `draft` version of the work product with that title (made if needed, made current), linked to the entry when it has no product.
 
   Both are marked with the run (`sourceRunId`) so they are added once, and journaled. Questions then appear in Spirit › Companions like any other, documents under New results ("Read the document").
+- *Replies carry attachments* (v0.9.47). A reply to a run waiting on you takes documents and links the same way as an answer: uploaded to the entry, text files put in its AI context, and listed in the reply.
 - *Splitting by sessions.* When a Spirit session splits an entry, both parts now keep the note and longer notes, and the cost stays on the first part only (`carveSession`).
 
 ### 11.2 Handoffs: Spirit as your delegate
