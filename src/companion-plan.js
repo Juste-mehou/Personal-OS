@@ -525,7 +525,7 @@ class CompanionPlan {
   },controls);
   picker.onchange=async()=>{
    const file=picker.files[0];picker.value='';if(!file||busy)return;
-   busy=true;choose.disabled=gitButton&&(gitButton.disabled=true);
+   busy=true;choose.disabled=true;
    try{
     if(!file.size||file.size>6291456)throw Error('Choose a nonempty file up to 6 MB.');
     await this.requireSavedPlan();
@@ -539,7 +539,7 @@ class CompanionPlan {
     if(verified.size!==file.size||await this.fileDigest(verified)!==sha256)throw Error('Upload could not be verified. Keep your original file.');
     await load();status.textContent='File attached.';
    }catch(e){message(e);}
-   finally{busy=false;choose.disabled=gitButton&&(gitButton.disabled=false);}
+   finally{busy=false;choose.disabled=false;}
   };
  }
  safeLink(value){try{const url=new URL(value);return url.protocol==='https:'?url.href:null;}catch{return null;}}

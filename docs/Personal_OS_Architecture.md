@@ -465,6 +465,12 @@ The owner adds external calendars (school, work, family) and sometimes forgets t
 - *In Chat.* "Add 2 of my writing between 7pm and 9pm, 20 minutes each" (or "tomorrow") places slots in that window for the oldest notes waiting, without the model.
 - *Companions' needs* now show in the pill on today and the days either side, including how many answers are drafted and waiting for review.
 
+**v0.9.38: documents and links with an answer.**
+- *Documents.* Uploaded on Share, before the plan is written, to the companion's private files (`files_register` and the private bucket, verified by size and SHA-256) on the first entry the question is linked to. A question with no linked entry refuses documents and offers links instead.
+- *Reading.* TXT, Markdown, CSV and JSON files of up to 12,000 characters also go into that entry's `aiSources` (whole file, provenance noted), within the existing limit of four sources and 16,000 characters, oldest dropped first. That is how the companion's AI reads them on its next run. Other files are kept and marked "not readable by the AI yet" until PDF and spreadsheet extraction (phase 5).
+- *Links.* Given in the answer text. The companion can open them once web lookup exists.
+- *Recording.* The answer lists the documents and links, and the journal line counts them.
+
 ### 11.2 Handoffs: Spirit as your delegate
 
 Companions work while the owner is away. Spirit lets the owner's own tasks reach them without the owner having to assemble everything.
