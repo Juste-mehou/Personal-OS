@@ -2,7 +2,9 @@
 // Paste this complete file into the Supabase companion-worker editor.
 /* Portable worker core: Node testable, Deno deployable. No browser secrets. */
 export const OUTPUT_TOKENS=1600;
-export const WORKER_VERSION='follow-ups-1';
+export const WORKER_VERSION='follow-ups-2';
+/* The app reads this generation from the worker's status line to know what the deployed worker can do (51+: follow-ups and drafted tasks). */
+export const WORKER_GENERATION=55;
 function outputLimit(value){const n=value??OUTPUT_TOKENS;if(!Number.isInteger(n)||n<128||n>16000)throw Error('INVALID_OUTPUT_TOKEN_CONFIGURATION');return n;}
 function modelProblem(code,diagnostic){const error=Error(code);error.diagnostic=diagnostic;return error;}
 function responseDiagnostic(c,data,limit,text){
@@ -157,7 +159,7 @@ export function createWorker(env,fetcher=fetch){
   let profiles;try{profiles=profileRegistry(env);}catch(e){await rpc({action:'dispatch',ready:false,model:'',profiles:{},error:e.message});return {ready:false,workerVersion:WORKER_VERSION};}
   const catalog=Object.fromEntries(Object.entries(profiles).map(([id,p])=>[id,{provider:p.provider,model:p.model,reservationCents:p.reservationCents,activityRuns:true,planningDrafts:true,automaticActivities:true,weeklyDrafts:true,...(p.webCalls?{webSearch:p.webCalls}:{})}]));
   const legacy=profiles['cloud.openai'];
-  await rpc({action:'dispatch',ready:true,model:'Provider profiles',profiles:catalog,error:null});
+  await rpc({action:'dispatch',ready:true,model:`Provider profiles · ${WORKER_VERSION} · g${WORKER_GENERATION}`,profiles:catalog,error:null});
   const {job}=await rpc({action:'claim',profiles:catalog,...(legacy?{reservationCents:legacy.reservationCents,model:legacy.model}:{})});if(!job)return {workerVersion:WORKER_VERSION,ready:true,processed:false};
   if(job.phase==='commit'){await rpc({action:'commit',runId:job.id,lease:job.lease});return {workerVersion:WORKER_VERSION,ready:true,processed:'commit'};}
   try{
