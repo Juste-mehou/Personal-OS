@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.44, November 10, 2026 (Spirit's tasks queue one after the other; the companion's view shows what Spirit adds; v0.9.52)
+**Revision:** 6.45, November 10, 2026 (Coming up: Spirit's jobs in the owner's order, taking turns; v0.9.53)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -574,6 +574,11 @@ Opening the menu or a companion asks Spirit for a fresh check (at most every 5 m
 - *Why entries did not show.* The companion's view read its plan once per page load and kept it, so entries Spirit added afterwards (tasks to draft, follow-ups) stayed hidden until a reload. An older unsaved local draft could also replace the newer cloud plan when the view opened.
 - *Now.* Opening the view reads the cloud plan again. Any plan read or saved in the app (Spirit's included) updates an open view, unless the owner has unsaved edits in it (those save first and meet the version check). A local draft older than the cloud plan is set aside (kept on the device) and the cloud plan is shown.
 - *One queue.* Tasks given through Spirit and follow-ups it adds (`spiritQueued`, `taskDraft`, `followUpOf`; planned, no result) form one queue. Each new one goes right after the last of them, or at the first free time from now, never on top of another entry. When an approved draft gets a longer duration, the ones after it move later so none overlap.
+
+**v0.9.53: Coming up, and jobs that take turns.**
+- *Why the companions were starved.* Spirit's background work ran as one sequence every 10 minutes, and a run did not start while the previous one was still going. Drafting answers with the local model could take many minutes, so checking the companions, reading calendars and the rest waited behind it.
+- *Now.* Each job has its own period. Jobs that do not use the model (check the companions, read calendars, apply rules, writing slots, no clock running) run as soon as they are due, each on its own, so they never wait on the model. Jobs that use the model (draft answers, weigh "keep in mind" rules, morning brief) share one line and run one at a time, taking turns: of the due ones, the one that has waited longest since its last turn goes first, and the owner's order settles ties. Once a job has run, every other due job runs before it runs again. Drafting answers does 3 questions per turn. Checking the companions no longer waits for the app to be in view.
+- *Coming up* (a Spirit tab) lists the jobs in the owner's order: what each does, whether it is running, its place in the line or its next time, and how its last run went. ↑ ↓ reorder; each can be turned off and on, run now, and given its own period (synced in Spirit's settings). Below, the companion entries of today and tomorrow that Spirit will check 2 minutes after their start; each check can be skipped.
 
 ### 11.2 Handoffs: Spirit as your delegate
 

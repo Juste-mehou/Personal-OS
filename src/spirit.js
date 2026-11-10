@@ -634,9 +634,9 @@ ${list}`;
  /* Spirit keeps busy: questions without a draft are drafted in the background (the owner's own
     requests go first), so a draft is usually waiting when the owner opens Questions. Only with the
     model server; the in-browser model is kept for the owner. */
- async function draftWaiting(){if(Runtime.status.kind!=='server')return 0;let n=0;
+ async function draftWaiting(limit=Infinity){if(Runtime.status.kind!=='server')return 0;let n=0;if(companionQ.loading)await Promise.resolve(companionQ.loading).catch(()=>{});
   for(const item of companionQ.items.slice()){if(ModelQueue.ownerBusy())break;const d=mem.qdrafts[item.companionId+':'+item.q.id];if(d&&d.at>Date.now()-864e5)continue;
-   try{await draftAnswer(item,{background:true});n++;}catch(e){if(e?.name==='AbortError')break;}}
+   if(n>=limit)break;try{await draftAnswer(item,{background:true});n++;}catch(e){if(e?.name==='AbortError')break;}}
   if(n){dataVersion++;UI.signal();if(stage2Workspaces.isActive('spirit')&&UI.view==='questions')UI.render();}return n;}
  function openReview(r){const run=v=>{if(r.kind==='open')return;if(r.kind==='draft')v.tomorrowDraft(true);else if(r.kind==='tomorrow')v.tomorrowDraft(false);else if(r.kind==='week')v.tomorrowDraft(false,true);else{const a=v.doc?.activities?.find(x=>x.id===r.activityId);if(a)v.reviewVersionProposal(a);}};
   for(const st of companionPlanningState.values())for(const v of st.views||[])if(v.id===r.companionId&&v.doc&&v.host?.isConnected){stage2Workspaces.select('companion-'+r.companionId);run(v);return;}
@@ -749,6 +749,7 @@ ${list}`;
   /* An entry whose time has come: fine for its first 2 minutes (the worker checks every minute);
      after that, if no run of it started, say exactly why it did not. */
   const due=(doc.activities||[]).filter(a=>open(a)&&a.date===now.date&&hm(a.start||'00:00')<=nowMin&&end(a)>nowMin).sort((x,y)=>hm(x.start)-hm(y.start))[0];
+  if(due&&mem?.later?.['due:'+c.id+':'+due.id]>Date.now())return null;
   if(due){const started=runs.some(r=>r.activityId===due.id&&Date.parse(r.created_at||r.updated_at||0)>=Date.now()-(nowMin-hm(due.start)+1)*60000);
    if(started||nowMin-hm(due.start)<2)return null;
    const s0=status?.settings||{},cats0=new Set([...(doc.roots||[]).map(r=>r.id),...(doc.categories||[]).filter(x=>!x.archived).map(x=>x.id)]),n=String(due.note||'').split('\n').map(x=>x.trim()).find(Boolean)||'';
@@ -1170,7 +1171,7 @@ ${list}`;
  const UI={host:null,view:'ask',editing:null,draft:null,busy:false,orb:null,launcher:null,
   icon(){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.7');svg.setAttribute('stroke-linecap','round');
    const p=document.createElementNS(svg.namespaceURI,'path');p.setAttribute('d','M12 3c3.5 3 5 5.6 5 8.5A5 5 0 0 1 12 17a5 5 0 0 1-5-5.5C7 8.6 8.5 6 12 3Zm0 14v4m-4 0h8');svg.append(p);return svg;},
-  install(){if(!this.nowHooked){this.nowHooked=true;addEventListener('pos-spirit-work',()=>this.renderNow());}const nav=document.querySelector('.pos-launchers');if(nav&&!this.launcher){this.launcher=stage2Workspaces.utility(nav,'Spirit','spirit',()=>this.open());this.launcher.classList.add('pos-launcher','sp-launcher');this.launcher.querySelector('svg')?.replaceWith(this.icon());this.launcher.append(h('i',{class:'sp-dot',hidden:true}));}
+  install(){if(!this.nowHooked){this.nowHooked=true;addEventListener('pos-spirit-work',()=>{this.renderNow();if(this.view==='agenda'&&stage2Workspaces.isActive('spirit')&&!(this.host?.querySelector('.sp-agenda')?.contains(document.activeElement)&&/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName))){clearTimeout(this.agendaTimer);this.agendaTimer=setTimeout(()=>this.render(),150);}});}const nav=document.querySelector('.pos-launchers');if(nav&&!this.launcher){this.launcher=stage2Workspaces.utility(nav,'Spirit','spirit',()=>this.open());this.launcher.classList.add('pos-launcher','sp-launcher');this.launcher.querySelector('svg')?.replaceWith(this.icon());this.launcher.append(h('i',{class:'sp-dot',hidden:true}));}
    /* The corner orb was removed at the owner's request (v0.9.29): Spirit lives in its tab and the day pill. */
    if(!stage2Workspaces.__spiritHooked){const update=stage2Workspaces.update.bind(stage2Workspaces);stage2Workspaces.update=(...args)=>{const was=stage2Workspaces.isActive('spirit');update(...args);if(this.orb)this.orb.hidden=!settings().showOrb||stage2Workspaces.isActive('spirit');if(was&&!stage2Workspaces.isActive('spirit')&&session)touchSession('heartbeat');else if(!was&&stage2Workspaces.isActive('spirit'))touchSession('input');};stage2Workspaces.__spiritHooked=true;}
    this.signal();},
@@ -1188,12 +1189,36 @@ ${list}`;
    el.replaceChildren(rows.length?h('ul',{class:'sp-now-list','aria-label':'What Spirit is doing'},rows):h('span',{class:'sp-muted',text:'Idle: nothing running or waiting.'}));
    clearTimeout(this.nowTimer);if(rows.length&&stage2Workspaces.isActive('spirit'))this.nowTimer=setTimeout(()=>this.renderNow(),1000);},
   renderStatus(){const el=this.host?.querySelector('.sp-runtime');if(el){el.textContent=Runtime.status.detail;el.dataset.kind=Runtime.status.kind;}},
-  render(){if(!this.host)return;if(!this['view_'+this.view])this.view='ask';const nq=companionQ.items.length+companionQ.reviews.length+companionQ.idle.length+companionQ.needs.length+companionQ.results.length+companionQ.drafts.filter(d=>d.draft).length+(companionQ.notes||[]).length,tabs=[['ask','Chat'],['questions','Companions'+(nq?' · '+nq:'')],['rules','Rules'],['activity','Activity'],['settings','Settings']];
+  render(){if(!this.host)return;if(!this['view_'+this.view])this.view='ask';const nq=companionQ.items.length+companionQ.reviews.length+companionQ.idle.length+companionQ.needs.length+companionQ.results.length+companionQ.drafts.filter(d=>d.draft).length+(companionQ.notes||[]).length,tabs=[['ask','Chat'],['questions','Companions'+(nq?' · '+nq:'')],['agenda','Coming up'],['rules','Rules'],['activity','Activity'],['settings','Settings']];
    this.host.replaceChildren(h('header',{class:'sp-head'},h('div',{class:'sp-title'},this.icon(),h('strong',{text:'Spirit'}),h('span',{class:'sp-runtime','data-kind':Runtime.status.kind,text:Runtime.status.detail})),
     h('div',{class:'sp-now',role:'status','aria-live':'polite'}),
     h('nav',{class:'sp-tabs'},tabs.map(([id,t])=>h('button',{type:'button','aria-current':String(this.view===id||id==='ask'&&this.view==='send'||id==='activity'&&this.view==='reconcile'),onclick:()=>{this.view=id;this.render();}},t)))),
     h('div',{class:'sp-body'},this['view_'+this.view]()));
    if(this.view==='ask')this.host.querySelector('.sp-log')?.scrollTo(0,1e9);this.renderNow();},
+  /* Coming up: Spirit's jobs in the owner's order, what each does, when it runs next, and the line
+     the model jobs wait in; plus the companion entries Spirit will check. */
+  view_agenda(){const wrap=h('div',{class:'sp-agenda'}),now=Date.now(),line=Agenda.line(now),clock=t=>new Date(t).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}),dur=ms=>ms<1000?'under a second':ms<60000?Math.round(ms/1000)+' s':Math.round(ms/60000)+' min';
+   clearTimeout(this.agendaTick);this.agendaTick=setTimeout(()=>{if(this.view==='agenda'&&stage2Workspaces.isActive('spirit')&&!(wrap.contains(document.activeElement)&&document.activeElement.tagName==='INPUT'))this.render();},15000);
+   wrap.append(h('p',{class:'sp-muted',text:leader?'Jobs that use your local model take turns, one at a time: once one has run, every other job that is due runs before it runs again. This order settles who goes first; ↑ ↓ change it. The other jobs run on their own as soon as they are due, so they never wait.':'Another tab of the app is doing Spirit\'s background work; this tab only shows the list.'}));
+   const jobs=Agenda.jobs(),list=h('ol',{class:'sp-jobs','aria-label':'Spirit\'s jobs, in order'});
+   jobs.forEach((j,i)=>{const s=Agenda.st(j),why=Agenda.why(j),pos=line.indexOf(j);
+    const status=why==='off'?'Off':why==='other-tab'?'Done by another tab':s.running?`Running for ${dur(now-s.running)}`:why==='hidden'?'Waits until the app is in view':
+     s.dueAt<=now?(j.model?(Agenda.lane?`Due, waiting its turn (${pos+1} in line)`:'Due, starting'):'Due, starting'):`Next at ${clock(s.dueAt)}`;
+    const last=s.last?(s.last.ok?`Last: ${clock(s.last.at)}, took ${dur(s.last.ms)}`:`Last: ${clock(s.last.at)}, failed: ${s.last.error}`):'Not run yet on this device';
+    const every=h('input',{type:'number',min:'1',max:'1440',value:String(Agenda.every(j)),'aria-label':'Every how many minutes: '+j.label});every.onchange=()=>{if(!Agenda.setEvery(j.id,every.value)){every.value=String(Agenda.every(j));this.toast('Between 1 and 1440 minutes.');}};
+    list.append(h('li',{class:'sp-job'+(why==='off'?' sp-job-off':''),'data-job':j.id},
+     h('div',{class:'sp-job-order'},h('button',{type:'button',class:'sp-mini','aria-label':'Move up: '+j.label,disabled:i===0,onclick:()=>Agenda.move(j.id,-1)},'↑'),h('button',{type:'button',class:'sp-mini','aria-label':'Move down: '+j.label,disabled:i===jobs.length-1,onclick:()=>Agenda.move(j.id,1)},'↓')),
+     h('div',{class:'sp-job-body'},h('b',{text:j.label+(j.model?' · model':'')}),h('small',{class:'sp-muted',text:j.what}),h('small',{class:'sp-job-status',text:status+' · '+last}),
+      h('div',{class:'sp-row'},h('label',{},h('span',{text:'Every '}),every,h('span',{text:' min'})),
+       why==='off'?h('button',{type:'button',onclick:()=>Agenda.toggle(j.id,true)},'Turn on'):h('button',{type:'button',onclick:()=>Agenda.toggle(j.id,false)},'Turn off'),
+       why===''&&!s.running?h('button',{type:'button',onclick:()=>Agenda.runNow(j.id)},'Run now'):null))));});
+   wrap.append(h('section',{class:'sp-card'},h('h4',{text:'Spirit\'s jobs'}),list));
+   const checks=Agenda.companionChecks();
+   if(checks.length){const sec=h('section',{class:'sp-card sp-checks'},h('h4',{text:'Companion entries Spirit will check'}),h('small',{class:'sp-muted',text:'2 minutes after each start, Spirit checks that it began and tells you why if not.'}));
+    for(const it of checks.slice(0,30))sec.append(h('div',{class:'sp-item sp-check'+(it.skipped?' sp-job-off':'')},h('div',{},h('b',{text:`${it.companion} · ${it.today?'today':it.date} ${it.start}, ${it.duration} min`}),h('small',{class:'sp-muted',text:(it.what||'(no note)')+(it.autoRun?' · runs on its own':' · does not run on its own')+(it.spirit?' · added by Spirit':'')})),
+     h('button',{type:'button',class:'sp-mini',onclick:()=>Agenda.skipCheck(it,!it.skipped)},it.skipped?'Check it':'Skip the check')));
+    wrap.append(sec);}
+   return wrap;},
   view_rules(){const wrap=h('div'),tax=taxonomy();
    if(this.editing){wrap.append(this.editing.kind==='calendar'?this.calendarForm(this.editing):this.ruleForm(this.editing));return wrap;}
    /* Each section and each rule folds away; what is open is remembered while the app is open. */
@@ -1515,22 +1540,69 @@ tailscale serve --bg 11434
     background part (copying recurring events, reading calendars, the brief, weighing rules) only in
     this device's leader tab: browsers grant one tab an exclusive lock, and another tab takes over
     when it closes. Every tab still shows the pill and answers the owner. */
+
+ /* ── agenda ─────────────────────────────────────────────────────────────────
+    Spirit's background jobs, each with its own period (minutes). Jobs that do not use the model run
+    as soon as they are due, each on its own, so none waits on another. Jobs that use the model share
+    one line and run one at a time, taking turns: of the jobs that are due, the one that has waited
+    longest since its last turn goes first, and the owner's order settles ties (on opening the app,
+    when none has run yet, it is the whole order). So once a job has had its turn, every other due
+    job gets its turn before it runs again: a job every 2 minutes cannot keep the others waiting,
+    however slow or frequent it is. Order, periods and
+    which jobs are off are settings; the Coming up tab shows them. */
+ const JOBS=[
+  {id:'companions',label:'Check the companions',what:'Questions, plans to review, idle companions, finished work, follow-ups and drafted tasks.',every:10,run:()=>refreshQuestions({force:true})},
+  {id:'answers',label:'Draft answers to companion questions',what:'With your local model, 3 per turn; nothing is sent until you Share.',every:10,model:true,visible:true,run:()=>draftWaiting(3)},
+  {id:'calendars',label:'Read calendars',what:'New, moved and cancelled events become proposals.',every:10,visible:true,run:()=>refreshCalendars()},
+  {id:'rules',label:'Apply rules',what:'Recurring events, and rules that add entries without asking.',every:10,run:()=>{importRecurring();retireRecurring();autoAdd();}},
+  {id:'writing',label:'Writing slots',what:'Slots for notes marked [to be continued], and moving what you wrote.',every:10,run:()=>{settleWriting();scheduleWriting();}},
+  {id:'judge',label:'Weigh "keep in mind" rules',what:'Today and tomorrow, with your local model.',every:10,model:true,visible:true,run:async()=>{if(!judgmentRules().length)return;if(Runtime.status.kind==='none')await Runtime.resolve().catch(()=>{});const d=today();for(const x of [d,addDays(d,1)])await judgeDay(x);}},
+  {id:'brief',label:'Morning brief',what:'Once a day, with your local model.',every:10,model:true,run:()=>morningBrief()},
+  {id:'clock',label:'No clock running',what:'Asks whether it is on purpose.',every:1,all:true,run:()=>checkClock()}];
+ const Agenda={state:new Map(),lane:null,
+  conf(){const a=(mem.settings.agenda??={});a.order=[...new Set([...(a.order||[]).filter(id=>JOBS.some(j=>j.id===id)),...JOBS.map(j=>j.id)])];a.off??={};a.every??={};return a;},
+  jobs(){return this.conf().order.map(id=>JOBS.find(j=>j.id===id));},
+  every(j){const v=+this.conf().every[j.id];return Number.isFinite(v)&&v>=1&&v<=1440?v:j.every;},
+  st(j){let s=this.state.get(j.id);if(!s){s={dueAt:0,lastStart:0,running:0,last:null};this.state.set(j.id,s);}return s;},
+  off(j){return !!this.conf().off[j.id];},
+  why(j){if(this.off(j))return 'off';if(!j.all&&!leader)return 'other-tab';if(j.visible&&document.visibilityState!=='visible')return 'hidden';return '';},
+  changed(){try{dispatchEvent(new Event('pos-spirit-work'));}catch{}},
+  start(j){const s=this.st(j),t=Date.now();s.running=t;s.lastStart=t;s.dueAt=t+this.every(j)*60000;this.changed();
+   return Promise.resolve().then(()=>j.run()).then(()=>{s.last={at:Date.now(),ms:Date.now()-t,ok:true};},e=>{s.last={at:Date.now(),ms:Date.now()-t,ok:false,error:e?.message||String(e)};}).finally(()=>{s.running=0;this.changed();});},
+  /* The model line, in the order it would run now: longest since its last turn first, then the owner's order. */
+  line(now=Date.now()){const order=this.jobs();return order.filter(j=>j.model&&!this.why(j)&&!this.st(j).running&&this.st(j).dueAt<=now).sort((x,y)=>this.st(x).lastStart-this.st(y).lastStart||order.indexOf(x)-order.indexOf(y));},
+  pump(){if(!mem||!ready())return;const now=Date.now();
+   for(const j of this.jobs())if(!j.model&&!this.why(j)&&!this.st(j).running&&this.st(j).dueAt<=now)this.start(j);
+   if(!this.lane&&!ModelQueue.ownerBusy()){const j=this.line(now)[0];if(j)this.lane=this.start(j).finally(()=>{this.lane=null;setTimeout(()=>this.pump(),0);});}},
+  /* Everything due or not, now, in order (on opening the app and coming back to it). */
+  async runAll(){const jobs=this.jobs().filter(j=>!this.why(j)),plain=jobs.filter(j=>!j.model&&!this.st(j).running).map(j=>this.start(j));
+   for(const j of jobs.filter(j=>j.model).sort((x,y)=>this.st(x).lastStart-this.st(y).lastStart||jobs.indexOf(x)-jobs.indexOf(y))){if(ModelQueue.ownerBusy())break;while(this.lane)await this.lane;if(this.st(j).running)continue;this.lane=this.start(j);await this.lane;this.lane=null;}
+   await Promise.all(plain);},
+  runNow(id){const j=JOBS.find(x=>x.id===id);if(!j)return;this.st(j).dueAt=0;if(j.model)this.st(j).lastStart=0;this.pump();},
+  move(id,by){const a=this.conf(),i=a.order.indexOf(id),k=i+by;if(i<0||k<0||k>=a.order.length)return;[a.order[i],a.order[k]]=[a.order[k],a.order[i]];remember();this.changed();},
+  toggle(id,on){const a=this.conf();if(on)delete a.off[id];else a.off[id]=true;remember();if(on)this.runNow(id);this.changed();},
+  setEvery(id,v){const a=this.conf(),j=JOBS.find(x=>x.id===id),n=Math.round(+v);if(!j||!(n>=1&&n<=1440))return false;if(n===j.every)delete a.every[id];else a.every[id]=n;const s=this.st(j);if(s.lastStart)s.dueAt=s.lastStart+n*60000;remember();this.pump();this.changed();return true;},
+  /* Companion entries coming up today and tomorrow: Spirit checks 2 minutes after each start that it began. */
+  companionChecks(){const out=[];for(const c of companionQ.list||[]){const plan=companionQ.docs?.get(c.id);if(!plan)continue;const ds=companionQ.dayStarts?.get?.(c.id)||'00:00',now=zoneNow(c.config?.timezone,ds),until=addDays(now.date,1);
+    for(const a of plan.doc.activities||[]){if(a.status!=='planned'||String(a.result||'').trim()||a.taskDraft||a.date<now.date||a.date>until)continue;if(a.date===now.date&&hm(a.start||'00:00')+2<=hm(now.time))continue;
+     const n=String(a.note||'').split('\n').map(x=>x.trim()).find(Boolean)||'';out.push({companionId:c.id,companion:c.config?.name||'Companion',id:a.id,date:a.date,start:a.start,duration:a.duration,what:n,autoRun:a.autoRun===true,spirit:!!(a.spiritAdded||a.spiritQueued),skipped:mem.later?.['due:'+c.id+':'+a.id]>Date.now(),today:a.date===now.date});}}
+   return out.sort((x,y)=>x.date.localeCompare(y.date)||String(x.start).localeCompare(String(y.start)));},
+  skipCheck(it,skip){(mem.later??={})['due:'+it.companionId+':'+it.id]=skip?Date.now()+2*864e5:0;remember();this.changed();}};
  let ticking=false,leader=!navigator.locks;
  function claimLeadership(){if(!navigator.locks)return;navigator.locks.request('pos-spirit-leader:'+repo().info().id,{mode:'exclusive'},()=>{leader=true;tick();return new Promise(()=>{});}).catch(()=>{leader=true;});}
- async function tick(){if(!ready()||ticking)return;ticking=true;try{const date=today(),fresh=date!==lastDay;lastDay=date;let changed=fresh;
-   if(leader){importRecurring();retireRecurring();autoAdd();settleWriting();scheduleWriting();if(document.visibilityState==='visible'){await refreshQuestions().catch(()=>{});await draftWaiting().catch(()=>{});}if(document.visibilityState==='visible')await refreshCalendars().catch(e=>console.info('Spirit calendars',e.message));await morningBrief();
-    if(document.visibilityState==='visible'&&judgmentRules().length&&!ModelQueue.ownerBusy()){if(Runtime.status.kind==='none')await Runtime.resolve().catch(()=>{});for(const d of [date,addDays(date,1)])await judgeDay(d);}}
+ async function tick(){if(!ready()||ticking)return;ticking=true;try{const date=today(),changed=date!==lastDay;lastDay=date;await Agenda.runAll();
    UI.signal();if(changed&&stage2Workspaces.isActive('spirit'))UI.render();}catch(e){console.warn('Spirit tick failed',e);}finally{ticking=false;}}
+ function pump(){try{if(ready()&&mem&&today()!==lastDay){tick();return;}Agenda.pump();}catch(e){console.warn('Spirit agenda',e);}}
  async function start(){for(let i=0;i<240&&!(ready()&&document.querySelector('.pos-launchers'));i++)await new Promise(r=>setTimeout(r,500));if(!ready())return;
   try{mem=Memory.load();Memory.save(mem);/* copies memory kept only on this device by earlier versions into synced records */if(leader)importRecurring();UI.install();listenForSessions();claimLeadership();announce();Runtime.resolve().catch(()=>{});
    /* Give ↻ recurring entries a moment to materialize before evaluating rules around them. */
-   setTimeout(tick,6000);setInterval(tick,10*60*1000);setInterval(checkClock,60000);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')tick();});
+   setTimeout(tick,6000);setInterval(pump,15000);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')tick();});
    let workspace=repo().info().id;repo().subscribe(()=>{dataVersion++;briefSoon();try{const id=repo().info().id;if(id!==workspace){workspace=id;mem=Memory.load();Memory.save(mem);lastDay=null;tick();}else if(mem&&Memory.refresh(mem)&&stage2Workspaces.isActive('spirit'))UI.render();UI.signal();}catch{}});}
   catch(e){console.warn('Spirit could not start',e);}}
  start();
  return {analyze:(d)=>analyze(d),planDay,undoPlan,nudges,briefing,ask,runTool,graduationCandidates,graduate,open:v=>UI.open(v),Runtime,get memory(){return mem;},
   rules:()=>rulesList(),applyRunOutputs,draftTask,reviewDraft,companionSlot,companionClient,replyToRun,readRun,companionState:id=>companionQ.states.get(id)||null,startClock,clockOnPurpose,clockNotice,checkClock,startNow,idleOf,openNotes,scheduleWriting,settleWriting,writingIntent,writingInWindow,refreshQuestions,openReview,draftAnswer,draftWaiting,answerQuestion,companionQuestions:()=>companionQ,evidence,resolveRuleConflict,linkRuleEntry,importRecurring,retireRecurring,autoAdd,exchanges:()=>mem.exchanges.slice(),refreshCalendars,acceptCalendarEvent,linkCalendarEvent,activities:()=>activityList().sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))),applyCalendarChange,rejectCalendarEvent,calendarProposals:d=>calendarProposals(d,taxonomy()),reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
-  logSession,endSession,withSpiritId,get leader(){return leader;},ModelQueue,tick,get session(){return session;},
+  logSession,endSession,withSpiritId,get leader(){return leader;},ModelQueue,Agenda,JOBS,pump,tick,get session(){return session;},
   judgeDay,dismissNote,dismissComment,now:()=>({...ModelQueue.list(),calendar:calendarReading}),openStrip:date=>{stripRequest=date;},takeStripRequest:date=>{if(stripRequest!==date)return false;stripRequest=null;return true;},
   discussNotice:(text)=>{mem.chat.push({role:'assistant',text,at:Date.now()});remember();UI.open('ask');}};
 })();
