@@ -63,6 +63,8 @@ const seed=today=>{const repo=stage2Test.repository,pad=n=>String(n).padStart(2,
    localStorage.setItem(key,JSON.stringify({settings:{threshold:0.7},ledger:{'2026-11-01':{at:'2026-11-01T11:00:00Z',planned:[{id:'old-1',key:'gym|dow0|07',activityId:'gym',start:420,outcome:'dismissed'}]}},dismissed:{'gym|dow0|07':['2026-11-01']},unmuted:{'run|dow6|10':true},chat:[{role:'user',text:'private question',at:Date.now()}],briefs:{},sent:[]}));
    return key;});
   await c.reload();await ready(c);
+  // The move into synced records happens just after start; wait for it rather than racing it.
+  await c.waitForFunction(()=>{const r=stage2Test.repository.read('spirit-v1');return !!r?.['dismissed:'+stage2Test.repository.deviceId];},null,{timeout:20000});
   const moved=await c.evaluate(()=>({synced:stage2Test.repository.read('spirit-v1'),device:stage2Test.repository.deviceId,chat:PersonalOSSpirit.memory.chat.length}));
   assert.deepEqual(moved.synced['dismissed:'+moved.device],{'gym|dow0|07':['2026-11-01']});
   assert.deepEqual(moved.synced['unmuted:'+moved.device],{'run|dow6|10':true});
