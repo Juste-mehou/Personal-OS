@@ -538,6 +538,10 @@ ${list}`;
      for(const a of (doc.activities||[]).filter(a=>['critique','revision'].includes(a.productStage)).slice(0,6)){let r=null;try{r=await client.call({action:'plan_product_proposals',companionId:c.id,activityId:a.id});}catch{continue;}
       const p=(r?.proposals||[]).find(p=>p.stage===a.productStage&&p.baseVersionId===a.baseVersionId&&!(a.dismissedProposalRunIds||[]).includes(p.runId)&&!(doc.productVersions||[]).some(v=>v.sourceRunId===p.runId)&&!(mem.later?.['run:'+p.runId]>Date.now()));
       if(p){const prod=(doc.products||[]).find(x=>x.id===a.productId);reviews.push({companionId:c.id,companion:name,kind:'version',runId:p.runId,activityId:a.id,title:`${name}'s AI wrote a ${p.stage} of "${prod?.title||'a work product'}"`,detail:String(p.proposal?.changes||'').slice(0,300)});}}}
+    /* Check again 2 minutes after the next entry's time, so a start that did not happen is caught. */
+    try{clearTimeout(companionQ.dueTimer);let soonest=Infinity;for(const c of list){const plan=docs.get(c.id),st=statuses.get(c.id);if(!plan)continue;const nw=zoneNow(c.config?.timezone,st?.settings?.day_start||'00:00');
+      for(const a of plan.doc.activities||[])if(a.status==='planned'&&a.date===nw.date){const m=hm(a.start||'00:00')+2-hm(nw.time);if(m>0&&m<soonest)soonest=m;}}
+     if(soonest<180)companionQ.dueTimer=setTimeout(()=>refreshQuestions({force:true}).catch(()=>{}),soonest*60000+15000);}catch{}
     results.sort((a,b)=>b.at-a.at);Object.assign(companionQ,{items,reviews,idle,needs,results:results.slice(0,12),list,states,docs,at:Date.now(),error:null});try{dispatchEvent(new Event('pos-companion-status'));}catch{}}
    catch(e){companionQ.error='Could not read your companions: '+e.message;}finally{companionQ.loading=null;dataVersion++;UI.signal();}return companionQ;})();
   return companionQ.loading;}
@@ -673,7 +677,19 @@ ${list}`;
   const end=(a)=>{const [h,m]=String(a.start||'00:00').split(':').map(Number);return h*60+m+(+a.duration||0);},nowMin=hm(now.time);
   if(runs.some(r=>['queued','generating'].includes(r.state)))return null;
   const open=a=>a.status==='planned'&&!String(a.result||'').trim();
-  if((doc.activities||[]).some(a=>open(a)&&a.date===now.date&&hm(a.start||'00:00')<=nowMin&&end(a)>nowMin))return null;
+  /* An entry whose time has come: fine for its first 2 minutes (the worker checks every minute);
+     after that, if no run of it started, say exactly why it did not. */
+  const due=(doc.activities||[]).filter(a=>open(a)&&a.date===now.date&&hm(a.start||'00:00')<=nowMin&&end(a)>nowMin).sort((x,y)=>hm(x.start)-hm(y.start))[0];
+  if(due){const started=runs.some(r=>r.activityId===due.id&&Date.parse(r.created_at||r.updated_at||0)>=Date.now()-(nowMin-hm(due.start)+1)*60000);
+   if(started||nowMin-hm(due.start)<2)return null;
+   const s0=status?.settings||{},cats0=new Set([...(doc.roots||[]).map(r=>r.id),...(doc.categories||[]).filter(x=>!x.archived).map(x=>x.id)]),n=String(due.note||'').split('\n').map(x=>x.trim()).find(Boolean)||'';
+   const label0=`"${due.title}"${n?` (${n.length>80?n.slice(0,79)+'…':n})`:''} at ${due.start}`;
+   const why=runs.some(r=>r.state==='checkpointed')?'another run of it finished and is not saved yet':!status?.worker?.ready||Date.now()-Date.parse(status.worker.last_seen||0)>10*60000?'the companion worker is offline':c.config?.status==='paused'?'it is paused':s0.enabled===false?'its work routine is off':(s0.daily_cents!=null&&+status?.todayCents>=+s0.daily_cents)?"today's spending limit is reached":
+    CompanionLife.blockers(doc,due).length?'a blocking question is open on it':!cats0.has(due.categoryId)?'it has no activity from the taxonomy':!n?'it has no note telling the companion what to do':due.autoRun!==true?'it is not set to run on its own':null;
+   const base0={kind:'idle',companionId:c.id,companion:c.config?.name||'Companion',since:`Due at ${due.start}`,reason:'due',entry:{id:due.id,title:due.title,date:due.date,start:due.start,duration:due.duration},due:true};
+   if(why==='it is not set to run on its own')return {...base0,text:`${label0} has not started: ${why}.`,action:'start',fix:'autorun'};
+   if(why)return {...base0,text:`${label0} has not started: ${why}.`,action:['it has no activity from the taxonomy','it has no note telling the companion what to do','it is paused','its work routine is off',"today's spending limit is reached",'another run of it finished and is not saved yet'].includes(why)?'open':why.startsWith('a blocking')?'answer':null};
+   return {...base0,text:`${label0} should have started by now; nothing explains why. Start it, or check Work history.`,action:'start'};}
   const last=Math.max(0,...runs.map(r=>Date.parse(r.updated_at||r.created_at)||0));if(last&&Date.now()-last<idleMinutes()*60000)return null;
   const since=last?`Idle since ${new Date(last).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'})}`:'Has not worked yet';
   const base={kind:'idle',companionId:c.id,companion:name,since},s=status?.settings||{};
@@ -702,12 +718,13 @@ ${list}`;
   const saved=await client.call({action:'plan_get',companionId:item.companionId}),doc=planDoc(saved.document),a=(doc.activities||[]).find(x=>x.id===item.entry.id);
   if(!a||a.status!=='planned'||String(a.result||'').trim())return {ok:false,reason:'That entry changed; check again.'};
   const status=await client.call({action:'work_status',companionId:item.companionId}).catch(()=>null),c=companionQ.list?.find(x=>x.id===item.companionId),now=zoneNow(c?.config?.timezone,status?.settings?.day_start||'00:00');
-  const before={date:a.date,start:a.start},start=hhmm(Math.ceil((hm(now.time)+1)/5)*5);a.date=now.date;a.start=start;
-  const r=await client.call({action:'plan_save',companionId:item.companionId,requestId:crypto.randomUUID(),expectedRevision:saved.revision,document:doc});
+  const before={date:a.date,start:a.start},start=item.due?a.start:hhmm(Math.ceil((hm(now.time)+1)/5)*5);if(!item.due){a.date=now.date;a.start=start;}
+  if(item.fix==='autorun')a.autoRun=true;
+  const r=item.due&&item.fix!=='autorun'?{revision:saved.revision}:await client.call({action:'plan_save',companionId:item.companionId,requestId:crypto.randomUUID(),expectedRevision:saved.revision,document:doc});
   try{await client.call({action:'work_run',companionId:item.companionId,activityId:a.id,planningRevision:r.revision,requestId:crypto.randomUUID()});}
   catch(e){let back='';try{const cur=await client.call({action:'plan_get',companionId:item.companionId}),d2=planDoc(cur.document),x=(d2.activities||[]).find(y=>y.id===a.id);if(x&&x.date===a.date&&x.start===start){x.date=before.date;x.start=before.start;await client.call({action:'plan_save',companionId:item.companionId,requestId:crypto.randomUUID(),expectedRevision:cur.revision,document:d2});back=' It was put back at its time.';}}catch{}
    journal('action',`Could not start "${a.title}" of ${item.companion} now: ${e.message}.${back}`);return {ok:false,reason:`${item.companion} could not start it: ${e.message}.${back}`};}
-  journal('action',`Moved "${a.title}" of ${item.companion} from ${before.date} ${before.start} to now (${a.date} ${start}) and started it`);
+  journal('action',item.due?`Started "${a.title}" of ${item.companion} (due at ${a.start})${item.fix==='autorun'?' and set it to run on its own from now on':''}`:`Moved "${a.title}" of ${item.companion} from ${before.date} ${before.start} to now (${a.date} ${start}) and started it`);
   companionQ.idle=companionQ.idle.filter(x=>x!==item);dataVersion++;UI.signal();return {ok:true};}
  /* The sign each companion carries: working, idle (and why), waiting on you, or about to work. */
  function companionState(c,doc,status,idle,questions){const runs=status?.runs||[],run=runs.find(r=>['queued','generating'].includes(r.state));
@@ -1233,7 +1250,7 @@ ${list}`;
    if(companionQ.error)wrap.append(h('p',{class:'sp-warn',text:companionQ.error}));
    if(companionQ.idle.length){const sec=h('section',{class:'sp-card sp-idle'},h('h4',{text:'Idle'}));
     for(const r of companionQ.idle){const st=h('small',{class:'sp-muted',role:'status'});
-     const act=r.action==='start'?h('button',{type:'button',class:'sp-primary',onclick:async ev=>{ev.target.disabled=true;st.textContent='Moving it to now and starting…';const x=await startNow(r).catch(e=>({ok:false,reason:e.message}));if(x.ok){this.toast(`Started "${r.entry.title}" now.`);this.render();}else{st.textContent=x.reason;ev.target.disabled=false;}}},'Start it now')
+     const act=r.action==='start'?h('button',{type:'button',class:'sp-primary',onclick:async ev=>{ev.target.disabled=true;st.textContent=r.due?'Starting…':'Moving it to now and starting…';const x=await startNow(r).catch(e=>({ok:false,reason:e.message}));if(x.ok){this.toast(`Started "${r.entry.title}" now.`);this.render();}else{st.textContent=x.reason;ev.target.disabled=false;}}},r.fix==='autorun'?'Start it, and let it run on its own':'Start it now')
       :r.action==='answer'?h('button',{type:'button',class:'sp-primary',onclick:()=>{document.querySelector('.sp-q-section')?.scrollIntoView({block:'start'});}},'See the questions')
       :r.action==='draft'?h('button',{type:'button',class:'sp-primary',onclick:()=>openReview({...r,kind:'draft'})},'Ask it to draft its plan')
       :r.action==='open'?h('button',{type:'button',class:'sp-primary',onclick:()=>openReview({...r,kind:'open'})},'Open '+r.companion):null;

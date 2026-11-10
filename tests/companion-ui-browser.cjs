@@ -38,6 +38,7 @@ const doc=()=>({roots:[{id:'work',name:'Work'},{id:'relationships',name:'Relatio
   // An entry opens to its fields; one AI button: no work product yet → start one.
   await first.locator(':scope > summary').click();await first.getByLabel('Note').waitFor();
   await first.getByRole('button',{name:'Start a work product'}).waitFor();
+  assert.equal(await first.getByRole('checkbox',{name:'Runs on its own'}).isChecked(),false,'existing entries keep their setting');
   for(const gone of ['Run AI on this entry','Activity history','Open editor','Link GitHub version','Choose a version to critique'])assert.equal(await first.getByText(gone,{exact:true}).count(),0,gone);
   await first.getByRole('button',{name:'Answer in Spirit'}).click();await page.locator('.sp-shell').getByRole('button',{name:/^Companions/}).waitFor();
   assert.equal(await page.evaluate(()=>PersonalOSSpirit.companionQuestions?.()?!!document.querySelector('.sp-shell'):false),true);
@@ -48,6 +49,8 @@ const doc=()=>({roots:[{id:'work',name:'Work'},{id:'relationships',name:'Relatio
   await page.waitForFunction(()=>true);await page.waitForTimeout(500);
   const entry=saved.document.activities.find(a=>a.id==='a2');assert.equal(entry.productStage,'revision');assert.equal(entry.critiqueVersionId,'v2');assert(calls.includes('work_run'),'the AI was asked');
   await shell.locator('.cp-activity-row').nth(1).getByRole('button',{name:'Review the AI\'s revision'}).waitFor();
+  await shell.getByRole('button',{name:'Add activity'}).click();
+  assert.equal(await page.evaluate(()=>[...document.querySelectorAll('.cp-shell .cp-activity-row[open]')].some(r=>r.querySelector('input[type=checkbox]')?.checked)),true,'new entries run on their own by default');
   assert.equal(errors.length,0,errors.join('\n'));
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no sideways scrolling');
   console.log(`PASS ${phone?'phone':'desktop'} companion workspace: one header and menu, the schedule's views, time-ordered rows, one AI button (start, critique or revise, then review); questions go to Spirit`);
