@@ -551,6 +551,20 @@ Opening the menu or a companion asks Spirit for a fresh check (at most every 5 m
   - Attachments to answers and replies in Spirit: the text goes into the entry's AI context, up to 12,000 characters, the length noted.
   - Read with AI on a companion's files, alongside TXT, Markdown, CSV and JSON.
 
+**v0.9.50: entries that should have started.**
+- *Migration 029.* `pos_companion.automatic_window` no longer requires `sourcePlanningRunId`. Any entry ticked **Runs on its own** starts in its window. That tick now sits next to Locked, and new entries have it on by default. The other conditions are unchanged: planned, a note, no result yet, its activity in the taxonomy, no blocking question, the routine on, within the limits, one run at a time. The worker's dispatcher still checks every minute.
+- *Due entries.* When a planned entry's time has come and no run of it has started within 2 minutes, Spirit names the first reason that applies:
+  - a finished run not yet saved;
+  - the worker offline;
+  - paused, or the routine off;
+  - the spending limit reached;
+  - a blocking question;
+  - no activity from the taxonomy;
+  - no note;
+  - not set to run on its own.
+
+  It offers the matching action: **Start it, and let it run on its own** (ticks it and starts it, without moving it), **Start it now**, open the companion, or see the questions. The check runs again 2 minutes after each of today's entries, not only every 10 minutes. These come before the idle threshold, so they are not held back by it.
+
 ### 11.2 Handoffs: Spirit as your delegate
 
 Companions work while the owner is away. Spirit lets the owner's own tasks reach them without the owner having to assemble everything.

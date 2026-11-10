@@ -215,7 +215,7 @@ class CompanionPlan {
   const move=offset=>{const d=new Date(this.day+'T12:00:00');d.setDate(d.getDate()+offset*(this.view==='week'?7:1));this.day=fmt(d);this.render();};
   this.button('←',()=>move(-1),dateBar).setAttribute('aria-label','Previous day');const date=this.node('input',undefined,dateBar);date.type='date';date.value=this.day;date.setAttribute('aria-label','Companion date');date.onchange=()=>{if(date.value){this.day=date.value;this.render();}};
   this.button('→',()=>move(1),dateBar).setAttribute('aria-label','Next day');this.button('Back to today',()=>{this.day=CompanionLife.today(this.timezone,this.dayStart);this.render();},dateBar);
-  const add=this.button('Add activity',()=>{this.doc.activities.push({id:crypto.randomUUID(),title:'New activity',date:this.day,start:this.dayStart>'09:00'?this.dayStart:'09:00',duration:30,categoryId:'',status:'planned',note:'',writing:'',result:'',locked:false,goalId:'',recordId:''});this.openActivities.add(this.doc.activities.at(-1).id);this.changed();this.render();},dateBar);add.classList.add('cp-day-add');
+  const add=this.button('Add activity',()=>{this.doc.activities.push({id:crypto.randomUUID(),title:'New activity',date:this.day,start:this.dayStart>'09:00'?this.dayStart:'09:00',duration:30,categoryId:'',status:'planned',note:'',writing:'',result:'',locked:false,autoRun:true,goalId:'',recordId:''});this.openActivities.add(this.doc.activities.at(-1).id);this.changed();this.render();},dateBar);add.classList.add('cp-day-add');
   const days=[this.day];if(this.view==='week'){const d=new Date(this.day+'T12:00:00');for(let i=1;i<7;i++){d.setDate(d.getDate()+1);days.push(fmt(d));}}
   const tree=this.tree(),choices=this.choices();
   const mins=t=>{const [h,m]=String(t||'00:00').split(':').map(Number),[sh,sm]=String(this.dayStart||'00:00').split(':').map(Number);return ((h*60+m)-(sh*60+sm)+1440)%1440;};
@@ -232,6 +232,8 @@ class CompanionPlan {
     card.addEventListener('input',()=>{meta.textContent=a.start+'–'+this.end(a)+' · '+a.duration+'m'+(a.locked?' · 🔒':'');when.textContent=a.start;});
     const inner=this.node('div',undefined,card);inner.className='cp-entry-body';
     const compact=this.node('div',undefined,inner);compact.className='cp-entry-fields';this.categoryField(compact,a);this.field(compact,'Date',a,'date','date');this.field(compact,'Start',a,'start','time');this.field(compact,'Minutes',a,'duration','number');
+    /* Any entry may run on its own at its time (since migration 029). */
+    const auto=this.node('label',undefined,compact);auto.className='cp-check';const autoBox=this.node('input',undefined,auto);autoBox.type='checkbox';autoBox.checked=a.autoRun===true;autoBox.onchange=()=>{a.autoRun=autoBox.checked;this.changed();};this.node('span','Runs on its own',auto);auto.title='The companion starts this entry by itself at its time.';
     const lock=this.node('label',undefined,compact);lock.className='cp-check';const check=this.node('input',undefined,lock);check.type='checkbox';check.checked=!!a.locked;check.onchange=()=>{a.locked=check.checked;this.changed();};this.node('span','Locked',lock);
     const line=this.node('div',undefined,inner);line.className='cp-entry-fields';this.field(line,'Status',a,'status','text',['planned','doing','completed','blocked','cancelled'].map(v=>[v,v]));this.field(line,'Goal',a,'goalId','text',[['','No linked goal'],...this.doc.goals.map(g=>[g.id,g.title])]);
     this.field(inner,'Note',a,'note','textarea');this.field(inner,'Result',a,'result','textarea');
@@ -240,7 +242,6 @@ class CompanionPlan {
     const actions=this.node('div',undefined,inner);actions.className='cp-entry-actions';this.aiStep(actions,a);
     this.attachments(inner,a);
     const more=this.node('details',undefined,inner);more.className='cp-entry-options';this.node('summary','More',more);
-    if(a.sourcePlanningRunId){const label=this.node('label',' Run automatically at the scheduled time ',more),c=this.node('input',undefined,label);c.type='checkbox';c.checked=a.autoRun===true;c.onchange=()=>{a.autoRun=c.checked;this.changed();};}
     this.button('Duplicate',()=>{const copy=structuredClone(a);copy.id=crypto.randomUUID();copy.status='planned';copy.result='';copy.attachments=[];copy.autoRun=false;for(const k of ['sourcePlanningRunId','productId','baseVersionId','critiqueVersionId','productStage','productResultBaseline','dismissedProposalRunIds','aiSources'])delete copy[k];this.doc.activities.splice(this.doc.activities.indexOf(a)+1,0,copy);this.openActivities.add(copy.id);this.changed();this.render();},more);
     this.button('Delete',async()=>{if((this.doc.questions||[]).some(q=>(q.activityIds||[]).includes(a.id))){this.setStatus('This entry has linked questions. Resolve them before deleting it.');return;}
      try{const files=await this.client.call({action:'files_list',companionId:this.id,activityId:a.id});if(files.activityHasFiles){this.setStatus('This activity has attached files. You can cancel it instead.');return;}}
