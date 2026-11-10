@@ -589,11 +589,13 @@ ${list}`;
    const sha256=await digest(file),ref={action:'files_register',companionId:item.companionId,activityId,versionId:'',filename:file.name,bytes:file.size,sha256};
    let saved=await client.call(ref);if(!saved.available){try{await client.fileObject(saved.path,file);}catch(e){saved=await client.call(ref);if(!saved.available)throw e;}}
    const back=await client.fileObject(saved.path);if(back.size!==file.size||await digest(back)!==sha256)throw Error(`${file.name}: the upload could not be verified.`);
-   let text=null;if(TEXT_FILE.test(file.name)){try{const t=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());if(t.trim()&&!t.includes('\0')&&t.length<=12000)text=t;}catch{}}
-   out.push({id:saved.path.split('/')[2],filename:file.name,sha256,text});}
+   let text=null,note='';
+   if(PersonalOSPdf.isPdf(file)){try{const r=await PersonalOSPdf.text(file);if(r.scanned)note='a scan with no text layer; the AI cannot read it yet';else{text=r.text.slice(0,12000);if(r.text.length>12000)note=`the AI reads the first 12,000 of ${r.text.length.toLocaleString('en-US')} characters`;}}catch(e){note='its text could not be read: '+e.message;}}
+   else if(TEXT_FILE.test(file.name)){try{const t=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());if(t.trim()&&!t.includes('\0')){text=t.slice(0,12000);if(t.length>12000)note=`the AI reads the first 12,000 of ${t.length.toLocaleString('en-US')} characters`;}}catch{}}
+   out.push({id:saved.path.split('/')[2],filename:file.name,sha256,text,note});}
   return {activityId,files:out};}
  /* Puts readable attached files in the entry's AI context and returns the lines that list what was attached. */
- function attachToEntry(doc,up,links,what){const att=[up?.files.length?'Documents attached to "'+((doc.activities||[]).find(a=>a.id===up.activityId)?.title||'the linked entry')+'": '+up.files.map(f=>f.filename+(f.text?'':' (kept for you; its text is not readable by the AI yet)')).join(', '):null,links.length?'Links: '+links.join(' '):null].filter(Boolean);
+ function attachToEntry(doc,up,links,what){const att=[up?.files.length?'Documents attached to "'+((doc.activities||[]).find(a=>a.id===up.activityId)?.title||'the linked entry')+'": '+up.files.map(f=>f.filename+(f.note?` (${f.note})`:f.text?'':' (kept for you; its text is not readable by the AI yet)')).join(', '):null,links.length?'Links: '+links.join(' '):null].filter(Boolean);
   if(up){const entry=(doc.activities||[]).find(a=>a.id===up.activityId);const readable=up.files.filter(f=>f.text);
    if(entry&&readable.length){const now=new Date().toISOString(),sources=(entry.aiSources||[]).filter(s=>!readable.some(f=>f.id===s.id));
     for(const f of readable)sources.push({id:f.id,filename:f.filename,sha256:f.sha256,versionId:'',text:f.text,selection:'the whole file, attached to '+what,selectedAt:now});

@@ -30,7 +30,7 @@ const plan=()=>({revision:4,document:{roots:[],categories:[],goals:[],activities
   await card.getByRole('button',{name:'Share answer',exact:true}).click();await page.getByText('Answer sent to Legal.').waitFor();
   assert.deepEqual(registered.map(r=>[r.activityId,r.filename]),[[A,'receipt-notes.md'],[A,'notice.pdf']]);assert.equal(objects.size,2,'both uploaded');
   const q=saved.document.questions.find(x=>x.id==='q1');assert.equal(q.status,'validated');
-  assert.equal(q.answer,'The receipt notice and my notes are attached.\n\nDocuments attached to "Evidence ledger": receipt-notes.md, notice.pdf (kept for you; its text is not readable by the AI yet)\n\nLinks: https://egov.uscis.gov/casestatus');
+  assert.equal(q.answer,'The receipt notice and my notes are attached.\n\nDocuments attached to "Evidence ledger": receipt-notes.md, notice.pdf (its text could not be read: PDF reading works in the hosted app, not in a downloaded copy of it.)\n\nLinks: https://egov.uscis.gov/casestatus');
   const src=saved.document.activities[0].aiSources;assert.equal(src.length,1);assert.equal(src[0].filename,'receipt-notes.md');assert.match(src[0].text,/IOE0912345678/);assert.match(src[0].selection,/attached to your answer/);
   // A question with no linked entry cannot take a document.
   const other=shell.locator('.sp-question',{hasText:'Any preference for the cover page?'});

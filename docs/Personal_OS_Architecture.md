@@ -544,6 +544,13 @@ Opening the menu or a companion asks Spirit for a fresh check (at most every 5 m
 - *Replies carry attachments* (v0.9.47). A reply to a run waiting on you takes documents and links the same way as an answer: uploaded to the entry, text files put in its AI context, and listed in the reply.
 - *Splitting by sessions.* When a Spirit session splits an entry, both parts now keep the note and longer notes, and the cost stays on the first part only (`carveSession`).
 
+**v0.9.48: PDFs are read.**
+- *How.* pdf.js (`pdfjs-dist`, a development dependency) is copied at build time to `vendor/pdfjs/` next to the app, both in the hosted site and in `dist/` for the tests. It is loaded only on first use, so it is not part of the single-file app. PDFs are opened with evaluation off and no embedded fonts.
+- *Text.* `PersonalOSPdf.text` gives the text page by page ("[Page n]"). A PDF without a text layer is reported as a scan rather than guessed (reading scans would need OCR; not now). A downloaded single-file copy has no vendor folder and says PDF reading works in the hosted app.
+- *Where.*
+  - Attachments to answers and replies in Spirit: the text goes into the entry's AI context, up to 12,000 characters, the length noted.
+  - Read with AI on a companion's files, alongside TXT, Markdown, CSV and JSON.
+
 ### 11.2 Handoffs: Spirit as your delegate
 
 Companions work while the owner is away. Spirit lets the owner's own tasks reach them without the owner having to assemble everything.

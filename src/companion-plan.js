@@ -392,12 +392,13 @@ class CompanionPlan {
   const entry=this.doc.activities.find(a=>a.id===activityId);
   if(!entry)throw Error('Activity no longer exists.');
   if(file.githubUrl)throw Error('GitHub contents are not fetched yet. Download the file from GitHub and upload it here first.');
-  if(!/\.(txt|md|csv|json)$/i.test(file.filename))throw Error('Reading currently supports UTF-8 TXT, Markdown, CSV and JSON. PDF and spreadsheet extraction comes next.');
-  if(file.bytes>6291456)throw Error('Use a text file of 6 MB or less.');
+  const pdf=PersonalOSPdf.isPdf(file);if(!pdf&&!/\.(txt|md|csv|json)$/i.test(file.filename))throw Error('Reading supports PDF, TXT, Markdown, CSV and JSON. Spreadsheet extraction comes next.');
+  if(file.bytes>6291456)throw Error('Use a file of 6 MB or less.');
   const blob=await this.client.fileObject(file.path);
   if(blob.size!==file.bytes||await this.fileDigest(blob)!==file.sha256)throw Error('The file does not match its recorded checksum.');
-  const text=new TextDecoder('utf-8',{fatal:true}).decode(await blob.arrayBuffer());
-  if(!text.trim()||text.includes('\0'))throw Error('The file does not contain readable UTF-8 text.');
+  let text;if(pdf){const r=await PersonalOSPdf.text(blob);if(r.scanned)throw Error('This PDF is a scan with no text layer, so there is no text to read yet.');text=r.text;}
+  else text=new TextDecoder('utf-8',{fatal:true}).decode(await blob.arrayBuffer());
+  if(!text.trim()||text.includes('\0'))throw Error('The file does not contain readable text.');
   const parts=DocumentReader.split(text),n=parts.length,fmt=x=>x.toLocaleString('en-US');
   const d=this.node('dialog');d.className='period-review activity-note-editor cp-reader';d.setAttribute('aria-label','Read attachment with AI');
   const body=this.node('div',undefined,d);body.className='an-body';body.style.overflow='auto';
