@@ -2,7 +2,7 @@
 // next and how the last run went; reordered, turned off and on, run now, with their own periods.
 // Jobs that use the model take turns: once one has run, every other due job runs before it runs
 // again, so a frequent or slow job never keeps the others waiting. Jobs without the model never wait
-// on the model. Companion entries Spirit will check are listed, and a check can be skipped.
+// on the model.
 const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');
 (async()=>{
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--disable-gpu','--disable-dev-shm-usage']});
@@ -53,13 +53,9 @@ const assert=require('assert/strict'),path=require('path'),{chromium}=require('p
   await shell.locator('.sp-job[data-job=calendars]').getByRole('button',{name:'Turn on'}).click();await shell.locator('.sp-job[data-job=calendars]').getByRole('button',{name:'Turn off'}).waitFor();
   const ev=shell.getByLabel('Every how many minutes: Check the companions');await ev.fill('3');await ev.press('Tab');
   assert.equal(await page.evaluate(()=>PersonalOSSpirit.memory.settings.agenda.every.companions),3);
-  const checks=shell.locator('.sp-check');await checks.nth(1).waitFor();
-  assert.deepEqual(await checks.locator('b').allTextContents(),['Legal · today 09:30, 30 min','Legal · today 11:00, 30 min'],'past entries are not listed');
-  await checks.nth(1).getByText('Draft the timeline. · runs on its own · added by Spirit').waitFor();
-  await checks.nth(0).getByRole('button',{name:'Skip the check'}).click();await shell.locator('.sp-check').nth(0).getByRole('button',{name:'Check it'}).waitFor();
-  assert(await page.evaluate(()=>PersonalOSSpirit.memory.later['due:c-legal:a1']>Date.now()));
+  assert.equal(await shell.locator('.sp-check').count(),0,'no time checks: companions work through a list');
   assert.equal(errors.length,0,errors.join('\n'));
-  console.log('PASS Coming up: Spirit\'s jobs in your order with what each does, next run and last run; model jobs take turns (once one has run, every other due job runs before it again), the order settles who goes first; jobs without the model run while the model is busy; reorder, off and on, period per job; companion entries Spirit will check, each skippable');
+  console.log('PASS Coming up: Spirit\'s jobs in your order with what each does, next run and last run; model jobs take turns (once one has run, every other due job runs before it again), the order settles who goes first; jobs without the model run while the model is busy; reorder, off and on, period per job');
   await ctx.close();
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});
