@@ -798,7 +798,7 @@ ${list}`;
   companionQ.idle=companionQ.idle.filter(x=>x!==item);dataVersion++;UI.signal();return {ok:true};}
  /* The sign each companion carries: working, idle (and why), waiting on you, or about to work. */
  function companionState(c,doc,status,idle,questions){const runs=status?.runs||[],run=runs.find(r=>['queued','generating'].includes(r.state));
-  if(run){const a=(doc.activities||[]).find(x=>x.id===run.activityId);return {state:'working',label:'Working',title:a?`Working on "${a.title}"`:run.draftDay?'Drafting its plan':run.weekStart?'Drafting its week':'Working'};}
+  if(run){const a=(doc.activities||[]).find(x=>x.id===run.activityId);const what=a&&(String(a.note||'').split('\n').map(x=>x.trim()).find(Boolean)||a.title);return {state:'working',label:'Working',activityId:a?.id||null,title:a?`Working on ${a.start} · ${what.slice(0,140)}`:run.draftDay?'Drafting its plan':run.weekStart?'Drafting its week':'Working'};}
   if(!status)return {state:'unknown',label:'Unknown',title:'Spirit could not read its work status.'};
   if(idle){const map={paused:['paused','Paused'],offline:['offline','Offline'],routine:['paused','Routine off'],limit:['limit','Limit reached'],blocked:['waiting','Waiting on you'],review:['waiting','Waiting on you']};const [state,label]=map[idle.reason]||['idle','Idle'];
    return {state,label:state==='idle'?'Idle':label,title:idle.since+'. '+idle.text};}

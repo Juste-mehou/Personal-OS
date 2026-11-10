@@ -63,3 +63,11 @@
 .md-doc code{font:12.5px ui-monospace,monospace;background:var(--bg2);padding:1px 4px;border-radius:4px}.md-doc pre{background:var(--bg2);padding:10px 12px;border-radius:8px;overflow:auto}.md-doc pre code{background:none;padding:0}
 .md-table{overflow-x:auto;margin:10px 0}.md-doc table{border-collapse:collapse;font-size:13px;min-width:60%}.md-doc th,.md-doc td{border:1px solid var(--border2);padding:6px 9px;vertical-align:top;text-align:left}.md-doc th{background:var(--bg2);font-weight:600}.md-doc tr:nth-child(even) td{background:color-mix(in srgb,var(--bg2) 45%,transparent)}
 .md-doc hr{border:0;border-top:1px solid var(--border2);margin:14px 0}.md-doc a{color:#2d6cb5}
+/* The entry the companion is working on now */
+.cp-working-now{display:flex;align-items:center;gap:8px;margin:6px 0 8px;padding:7px 10px;border:1px solid #1D9E75;border-radius:8px;background:color-mix(in srgb,#1D9E75 10%,transparent);font-size:13px}
+.cp-working-now button{margin-left:auto}
+.cp-working-dot{width:9px;height:9px;border-radius:50%;background:#1D9E75;flex:none;animation:cp-pulse 1.4s ease-in-out infinite}
+.cp-activity-row.cp-entry-working{outline:2px solid #1D9E75;outline-offset:1px;background:color-mix(in srgb,#1D9E75 8%,transparent)}
+.cp-entry-working-flag{color:#0f6e52;border-color:#1D9E75;font-weight:600}
+@keyframes cp-pulse{0%,100%{opacity:1}50%{opacity:.3}}
+@media (prefers-reduced-motion:reduce){.cp-working-dot{animation:none}}

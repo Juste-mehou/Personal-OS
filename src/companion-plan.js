@@ -3,10 +3,22 @@ const companionPlanningState=new Map();
    shows, unless the owner has unsaved edits in it; those save first and meet the version check. */
 function stage2AdoptCompanionPlan(companionId,revision,document){for(const [key,st] of companionPlanningState){if(!key.endsWith(':'+companionId)||!st.doc||st.dirty||st.saving||st.pending||!(revision>(st.revision??-1)))continue;
   st.revision=revision;st.doc=CompanionLife.normalize(structuredClone(document));for(const v of st.views)if(v.host?.isConnected&&!v.host.contains(document.activeElement))v.render();}}
+/* What the companion is working on now: the entry of its queued or running AI run. Any read of its
+   work status (this view's own check every 30 seconds while open, or Spirit's) updates it. */
+function stage2CompanionWorking(runs){const r=(runs||[]).find(x=>x.state==='generating')||(runs||[]).find(x=>x.state==='queued');
+ return r&&r.activityId?{activityId:r.activityId,runId:r.id,state:r.state,since:Date.parse(r.created_at||r.updated_at)||Date.now()}:null;}
+try{addEventListener('pos-companion-work',e=>{const w=stage2CompanionWorking(e.detail.runs);for(const [key,st] of companionPlanningState){if(!key.endsWith(':'+e.detail.companionId))continue;
+  const same=JSON.stringify({...w,since:0})===JSON.stringify({...st.working,since:0});st.working=w;if(same||!st.doc)continue;
+  for(const v of st.views)if(v.host?.isConnected&&!(v.host.contains(document.activeElement)&&/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)))v.render();}});}catch{}
 try{addEventListener('pos-companion-plan',e=>stage2AdoptCompanionPlan(e.detail.companionId,e.detail.revision,e.detail.document));}catch{}
 /* Companion planning and explicit, owner-selected AI entry runs. */
 class CompanionPlan {
- constructor(client,id,records,host,timezone='America/New_York',dayStart='00:00'){Object.assign(this,{client,id,records,host,timezone,dayStart});this.key='pos:companion-plan:'+client.identity+':'+id;this.day=CompanionLife.today(timezone,dayStart);this.view='day';if(!companionPlanningState.has(this.key))companionPlanningState.set(this.key,{saving:false,dirty:false,views:new Set()});this.shared=companionPlanningState.get(this.key);this.shared.views.add(this);for(const name of ['doc','revision','dirty','pending','saving'])Object.defineProperty(this,name,{get:()=>this.shared[name],set:value=>this.shared[name]=value});this.openActivities=new Set();this.reactRoots=[];}
+ constructor(client,id,records,host,timezone='America/New_York',dayStart='00:00'){Object.assign(this,{client,id,records,host,timezone,dayStart});this.key='pos:companion-plan:'+client.identity+':'+id;this.day=CompanionLife.today(timezone,dayStart);this.view='day';if(!companionPlanningState.has(this.key))companionPlanningState.set(this.key,{saving:false,dirty:false,views:new Set()});this.shared=companionPlanningState.get(this.key);this.shared.views.add(this);for(const name of ['doc','revision','dirty','pending','saving'])Object.defineProperty(this,name,{get:()=>this.shared[name],set:value=>this.shared[name]=value});this.openActivities=new Set();this.reactRoots=[];
+  if(!this.shared.watch)this.shared.watch=setInterval(()=>{const live=[...this.shared.views].filter(v=>v.host?.isConnected);if(!live.length||document.visibilityState!=='visible')return;this.client.call({action:'work_status',companionId:this.id}).catch(()=>{});},30000);}
+ get working(){return this.shared.working||null;}
+ /* Shows the entry being worked on: its day, open, in view. */
+ showWorking(){const w=this.working,a=w&&this.doc?.activities.find(x=>x.id===w.activityId);if(!a)return;this.view='day';this.day=a.date;this.openActivities.add(a.id);this.render();
+  this.host.querySelector(`[data-activity="${CSS.escape(a.id)}"]`)?.scrollIntoView({block:'center'});}
  async open(){if(this.doc){this.render();if(this.dirty||this.saving||this.pending)return;try{await this.client.call({action:'plan_get',companionId:this.id});}catch{}return;}try{const saved=await this.client.call({action:'plan_get',companionId:this.id});this.revision=saved.revision;this.doc=CompanionLife.normalize(saved.document);this.dirty=false;let draft;try{draft=JSON.parse(localStorage.getItem(this.key));}catch{}
   /* A local draft older than the cloud plan would hide what was added since: keep it aside, show the cloud. */
   if(draft&&!(draft.revision>=saved.revision)){try{localStorage.setItem(this.key+':older',JSON.stringify(draft));localStorage.removeItem(this.key);}catch{}draft=null;this.message='Unsaved edits made on this device before the plan last changed were set aside; the current cloud plan is shown.';}
@@ -206,6 +218,12 @@ class CompanionPlan {
    this.button('Retry saving',()=>{this.shared.blocked=false;this.save();},recovery);
    this.button('Download draft',()=>{const b=new Blob([JSON.stringify({revision:this.revision,document:this.doc},null,2)],{type:'application/json'});const u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download='companion-planning-draft.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1500);},recovery);
    this.button('Reload cloud plan',async()=>{if(this.saving)return;if(this.dirty&&!confirm('Discard this local draft and reload the saved version? Download it first to keep a copy.'))return;localStorage.removeItem(this.key);this.pending=null;this.doc=null;this.dirty=false;await this.open();},recovery);}
+  /* Working now: which entry, since when, and a way to see it. */
+  const w=this.working,wa=w&&this.doc?.activities.find(x=>x.id===w.activityId);
+  if(wa&&!this.goalsOnly){const bar=this.node('div',undefined,this.host);bar.className='cp-working-now';bar.setAttribute('role','status');const dot=this.node('span','',bar);dot.className='cp-working-dot';
+   const what=String(wa.note||'').split('\n').map(x=>x.trim()).find(Boolean)||wa.title||'an entry',mins=Math.max(0,Math.round((Date.now()-w.since)/60000));
+   this.node('span',(w.state==='queued'?'Starting: ':'Working now on: ')+wa.start+' · '+what.slice(0,140)+(w.state==='queued'?'':mins?` (for ${mins} min)`:' (just started)'),bar);
+   if(!(this.view==='day'&&this.day===wa.date))this.button('Show it',()=>this.showWorking(),bar);}
   this.status=this.node('p',this.message||(this.dirty?'Saving…':''),this.host);this.status.className='cp-plan-status';this.status.setAttribute('role','status');
   /* A review asked for from Spirit (a drafted plan or an AI version) opens once the plan is here. */
   const pend=window.stage2CompanionPending?.[this.id];if(pend&&this.doc){delete window.stage2CompanionPending[this.id];setTimeout(()=>pend(this),0);}
@@ -230,12 +248,13 @@ class CompanionPlan {
   for(const day of days){const rows=CompanionLife.activitiesFor(this.doc,day,this.dayStart).slice().sort((x,y)=>mins(x.start)-mins(y.start)),head=this.node('h3',new Date(day+'T12:00:00').toLocaleDateString(undefined,{weekday:'long',month:'short',day:'numeric'}),this.host);head.className='cp-day-title';
    if(!rows.length){this.node('p',this.view==='week'?'Nothing planned.':'Nothing planned for this day.',this.host).className='cp-day-empty';continue;}
    const list=this.node('div',undefined,this.host);list.className='cp-day-list';
-   for(const a of rows){const card=this.node('details',undefined,list);card.className='cp-activity-row';card.dataset.status=a.status||'planned';card.open=this.openActivities.has(a.id);card.ontoggle=()=>card.open?this.openActivities.add(a.id):this.openActivities.delete(a.id);
+   for(const a of rows){const card=this.node('details',undefined,list);card.className='cp-activity-row';card.dataset.status=a.status||'planned';card.dataset.activity=a.id;const workingNow=this.working?.activityId===a.id;if(workingNow)card.classList.add('cp-entry-working');card.open=this.openActivities.has(a.id);card.ontoggle=()=>card.open?this.openActivities.add(a.id):this.openActivities.delete(a.id);
     const color=tree.find(r=>r.id===this.root(a))?.color||'var(--border2)';card.style.setProperty('--cp-color',color);
     const summary=this.node('summary',undefined,card);const when=this.node('span',a.start,summary);when.className='cp-entry-start';
     const body=this.node('span',undefined,summary);body.className='cp-entry-heading';const name=choices.find(([id])=>id===a.categoryId)?.[1]||'Choose an activity';this.node('strong',name.split(' / ').at(-1),body);
     const meta=this.node('span',a.start+'–'+this.end(a)+' · '+a.duration+'m'+(a.locked?' · 🔒':'')+(a.status&&a.status!=='planned'?' · '+a.status:''),body);meta.className='cp-entry-time';
     const blocked=CompanionLife.blockers(this.doc,a);if(blocked.length){const b=this.node('span','waiting on you',body);b.className='cp-entry-flag';}
+    if(workingNow){const b=this.node('span',this.working.state==='queued'?'starting':'working on it now',body);b.className='cp-entry-flag cp-entry-working-flag';}
     if(a.taskDraft){const b=this.node('span','draft, waiting for your review in Spirit',body);b.className='cp-entry-flag';}else if(a.spiritAdded){const b=this.node('span','added by Spirit',body);b.className='cp-entry-flag cp-entry-spirit';}
     if(a.note){const short=this.node('span',a.note,body);short.className='cp-entry-note';}
     card.addEventListener('input',()=>{meta.textContent=a.start+'–'+this.end(a)+' · '+a.duration+'m'+(a.locked?' · 🔒':'');when.textContent=a.start;});

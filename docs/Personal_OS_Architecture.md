@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.45, November 10, 2026 (Coming up: Spirit's jobs in the owner's order, taking turns; v0.9.53)
+**Revision:** 6.46, November 10, 2026 (the entry a companion is working on is shown and highlighted in its schedule; v0.9.54)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -579,6 +579,8 @@ Opening the menu or a companion asks Spirit for a fresh check (at most every 5 m
 - *Why the companions were starved.* Spirit's background work ran as one sequence every 10 minutes, and a run did not start while the previous one was still going. Drafting answers with the local model could take many minutes, so checking the companions, reading calendars and the rest waited behind it.
 - *Now.* Each job has its own period. Jobs that do not use the model (check the companions, read calendars, apply rules, writing slots, no clock running) run as soon as they are due, each on its own, so they never wait on the model. Jobs that use the model (draft answers, weigh "keep in mind" rules, morning brief) share one line and run one at a time, taking turns: of the due ones, the one that has waited longest since its last turn goes first, and the owner's order settles ties. Once a job has run, every other due job runs before it runs again. Drafting answers does 3 questions per turn. Checking the companions no longer waits for the app to be in view.
 - *Coming up* (a Spirit tab) lists the jobs in the owner's order: what each does, whether it is running, its place in the line or its next time, and how its last run went. ↑ ↓ reorder; each can be turned off and on, run now, and given its own period (synced in Spirit's settings). Below, the companion entries of today and tomorrow that Spirit will check 2 minutes after their start; each check can be skipped.
+
+**v0.9.54: what a companion is working on.** The companion's schedule shows a "Working now on" line: the entry's time and the first line of its note, and for how long (or "Starting" while queued). The entry itself is highlighted with "working on it now", and **Show it** opens it on its day when another day is shown. The view reads the work status every 30 seconds while open and in view; any work status read in the app (Spirit's included) updates it. The companion's sign says the same in its tooltip.
 
 ### 11.2 Handoffs: Spirit as your delegate
 

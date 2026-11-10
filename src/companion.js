@@ -10,6 +10,7 @@ class CompanionClient {
   const send=()=>t.request('/rest/v1/rpc/'+(body.action?.startsWith('files_')?'pos_companion_files_v1':body.action?.startsWith('plan_')?'pos_companion_plan_v1':body.action?.startsWith('notify_')?'pos_companion_notify_v1':body.action?.startsWith('work_')?'pos_companion_work_v1':'pos_companion_v1'),{p_request:request},t.session.access_token);
   try{result=await send();}catch(e){if(e.status!==401)throw e;await t.refresh();this.check();result=await send();}
   this.check();
+  if(body.action==='work_status'&&Array.isArray(result?.runs))try{dispatchEvent(new CustomEvent('pos-companion-work',{detail:{companionId:body.companionId,runs:result.runs}}));}catch{}
   if((body.action==='plan_get'||body.action==='plan_save')&&result&&Number.isInteger(result.revision)&&result.document)try{dispatchEvent(new CustomEvent('pos-companion-plan',{detail:{companionId:body.companionId,revision:result.revision,document:result.document}}));}catch{}
   return result;
  }
