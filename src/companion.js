@@ -134,7 +134,7 @@ function stage2OpenCompanions(link=null){
   let matter;
   if(kind!=='matter')matter=field(form,'Related matter',row?.matter_id||'',{choices:[['','No linked matter'],...snapshot.records.filter(r=>r.kind==='matter').map(r=>[r.id,r.payload.title])]});
   if(workData?.availableProfiles&&['task','matter'].includes(kind)){
-   const options=[['',kind==='task'?'Inherit matter / companion default':'Inherit companion default'],...workData.availableProfiles.map(p=>[p.id,p.provider+' · '+p.model+' · '+p.executorId+(p.ready?'':' (offline)')])];
+   const options=[['',kind==='task'?'Inherit matter / companion default':'Inherit companion default'],...workData.availableProfiles.map(p=>[p.id,p.provider+' · '+p.model+(p.webSearch?' · web lookup':'')+' · '+p.executorId+(p.ready?'':' (offline)')])];
    if(p.providerProfile&&!options.some(([id])=>id===p.providerProfile))options.push([p.providerProfile,p.providerProfile+' (not configured)']);
    fields.providerProfile=field(form,'AI override for this '+kind,p.providerProfile||'',{choices:options});
   }
