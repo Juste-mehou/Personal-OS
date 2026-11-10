@@ -480,6 +480,22 @@ The owner adds external calendars (school, work, family) and sometimes forgets t
 - *Cost.* Each search is charged at 1 cent. The run's reservation and input-token bound grow by `maxCalls × (1 cent + 25,000 input tokens)`, so daily and monthly limits still hold. More searches than allowed fails the run.
 - *Visibility.* The work routine's provider list shows "web lookup" on profiles that have it.
 
+**v0.9.40: idle companions.** Companions are meant to work around the clock, nights included.
+- *Detection.* On each check of the companions (the regular check, or opening Companions), Spirit finds a companion idle when nothing of its is queued or generating, no planned entry's window is open now (in the companion's own time zone and day start), and its last run ended 15 minutes ago or more.
+- *Reasons,* read from the plan and work status, first match wins:
+  1. a finished run not yet saved;
+  2. the worker has not checked in for 10 minutes;
+  3. the companion is paused;
+  4. its work routine is off;
+  5. today's spending limit is reached;
+  6. planned entries later this week. The first *ready* one is offered: not blocked by a question, not locked, and its note does not name a condition or a date. Locked or conditional entries are offered, with their note quoted, only when nothing else is ready;
+  7. everything is blocked by questions;
+  8. nothing planned for 7 days, so it offers to have it draft its plan.
+- *Acting.* Spirit always asks first:
+  - **Start it now** loads the plan, moves the entry's date and start to now (rounded up to five minutes), saves with the version check, then requests the run (`work_run` with the new revision). The plan therefore shows what was done when, and the journal records the move from the original time.
+  - **Not now** hides that companion's idle notice for 2 hours.
+- *Visibility.* Idle companions are counted in the pill (today ±1) and listed first in Spirit › Companions.
+
 ### 11.2 Handoffs: Spirit as your delegate
 
 Companions work while the owner is away. Spirit lets the owner's own tasks reach them without the owner having to assemble everything.

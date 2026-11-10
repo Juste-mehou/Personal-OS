@@ -299,8 +299,8 @@ const PersonalOSSpirit=(()=>{
   const confirms=overdueOn(date,tax);
   if(date>=t&&date<=last)notices.push(...calendarChanges(date,tax));
   /* What the companions are waiting on shows on today and the days either side (late nights, early mornings). */
-  if(date>=addDays(t,-1)&&date<=addDays(t,1)&&(companionQ.items.length||companionQ.reviews.length)){const n=companionQ.items.length,b=companionQ.items.filter(x=>x.q.blocking).length,m=companionQ.reviews.length,dr=companionQ.items.filter(x=>mem.qdrafts[x.companionId+':'+x.q.id]?.text).length;
-   notices.unshift({kind:'questions',count:n+m,text:'Your companions need you: '+[n?`${n} ${n===1?'question':'questions'}${b?` (${b} blocking work)`:''}${dr?`, ${dr===n?(n===1?'its answer':'all answers'):dr} drafted and ready to review`:''}`:'',m?`${m} ${m===1?'plan or version':'plans or versions'} to review`:''].filter(Boolean).join(' and ')+'.'});}
+  if(date>=addDays(t,-1)&&date<=addDays(t,1)&&(companionQ.items.length||companionQ.reviews.length||companionQ.idle.length)){const n=companionQ.items.length,b=companionQ.items.filter(x=>x.q.blocking).length,m=companionQ.reviews.length,dr=companionQ.items.filter(x=>mem.qdrafts[x.companionId+':'+x.q.id]?.text).length,k=companionQ.idle.length;
+   notices.unshift({kind:'questions',count:n+m+k,text:'Your companions need you: '+[n?`${n} ${n===1?'question':'questions'}${b?` (${b} blocking work)`:''}${dr?`, ${dr===n?(n===1?'its answer':'all answers'):dr} drafted and ready to review`:''}`:'',m?`${m} ${m===1?'plan or version':'plans or versions'} to review`:'',k?`${k} idle (${companionQ.idle.map(x=>x.companion).join(', ')})`:''].filter(Boolean).reduce((t,x,i,a)=>t+(i?i===a.length-1?' and ':', ':'')+x,'')+'.'});}
   if(date===t){const older=overdueBetween(scanFrom(),addDays(t,-1)).length;if(older)notices.unshift({kind:'unreconciled',count:older,text:`${older} planned ${older===1?'entry':'entries'} from earlier days ${older===1?'was':'were'} never confirmed.`});}
   /* The brief is tied to the facts it was written from; once they change it is hidden at once, and
      a fresh one is written within seconds (see briefSoon). Dismissed comments stay hidden until then. */
@@ -502,7 +502,7 @@ ${list}`;
     reflections, other companions' work, and this companion's earlier validated answers, each cited.
     Nothing reaches a companion until the owner presses Share; the answer is then written into that
     question only, with the plan's version check, and recorded as validated by the owner. */
- const companionQ={items:[],reviews:[],docs:new Map(),names:new Map(),at:0,error:null,loading:null};
+ const companionQ={items:[],reviews:[],idle:[],list:[],docs:new Map(),names:new Map(),at:0,error:null,loading:null};
  const OPEN_Q=['open','proposed'];
  const planDoc=d=>CompanionLife.normalize({activities:[],goals:[],questions:[],roots:[],categories:[],...(d||{})});
  function companionClient(){const t=stage2Sync?.transport;if(!t?.config||!t.session)return null;return new CompanionClient(t);}
@@ -516,9 +516,10 @@ ${list}`;
     items.sort((a,b)=>(!!b.q.blocking-!!a.q.blocking)||(a.companion.localeCompare(b.companion)));
     /* What else is waiting on the owner: plans the companion drafted (tomorrow, next week) and
        versions its AI proposed, none of them applied yet. */
-    const reviews=[],t=today();
+    const reviews=[],idle=[],t=today();
     for(const c of list){const plan=docs.get(c.id);if(!plan)continue;const doc=plan.doc,name=c.config?.name||'Companion',applied=id=>[...(doc.activities||[]),...(doc.reflections||[])].some(r=>r.sourcePlanningRunId===id);
      let status=null;try{status=await client.call({action:'work_status',companionId:c.id});}catch{}
+     if(status&&!(mem.later?.['idle:'+c.id]>Date.now())){const i=idleOf(c,doc,status);if(i)idle.push(i);}
      const done=r=>['completed','partial'].includes(r.state)&&!applied(r.id)&&!(mem.later?.['run:'+r.id]>Date.now());
      const day=(status?.runs||[]).filter(r=>r.draftDay&&r.checkpoint?.draft&&r.draftDay>=t&&done(r)).sort((a,b)=>b.draftDay.localeCompare(a.draftDay))[0];
      if(day)reviews.push({companionId:c.id,companion:name,kind:'tomorrow',runId:day.id,title:`${name} drafted its plan for ${day.draftDay===addDays(t,1)?'tomorrow':day.draftDay}`,detail:day.checkpoint.summary||`${(day.checkpoint.draft.activities||[]).length} entries proposed`});
@@ -527,7 +528,7 @@ ${list}`;
      for(const a of (doc.activities||[]).filter(a=>['critique','revision'].includes(a.productStage)).slice(0,6)){let r=null;try{r=await client.call({action:'plan_product_proposals',companionId:c.id,activityId:a.id});}catch{continue;}
       const p=(r?.proposals||[]).find(p=>p.stage===a.productStage&&p.baseVersionId===a.baseVersionId&&!(a.dismissedProposalRunIds||[]).includes(p.runId)&&!(doc.productVersions||[]).some(v=>v.sourceRunId===p.runId)&&!(mem.later?.['run:'+p.runId]>Date.now()));
       if(p){const prod=(doc.products||[]).find(x=>x.id===a.productId);reviews.push({companionId:c.id,companion:name,kind:'version',runId:p.runId,activityId:a.id,title:`${name}'s AI wrote a ${p.stage} of "${prod?.title||'a work product'}"`,detail:String(p.proposal?.changes||'').slice(0,300)});}}}
-    Object.assign(companionQ,{items,reviews,docs,at:Date.now(),error:null});}
+    Object.assign(companionQ,{items,reviews,idle,list,docs,at:Date.now(),error:null});}
    catch(e){companionQ.error='Could not read your companions: '+e.message;}finally{companionQ.loading=null;dataVersion++;UI.signal();}return companionQ;})();
   return companionQ.loading;}
  const STOP=new Set('a an the and or but if of to in on at for from by with about into over after before is are was were be been being do does did have has had i me my mine you your it its this that these those what which who whom when where why how can could should would will shall may might must not no yes any all some there their they them we our us as so than then also just only very more most up out'.split(' '));
@@ -616,11 +617,55 @@ ${list}`;
   for(const item of companionQ.items.slice()){if(ModelQueue.ownerBusy())break;const d=mem.qdrafts[item.companionId+':'+item.q.id];if(d&&d.at>Date.now()-864e5)continue;
    try{await draftAnswer(item,{background:true});n++;}catch(e){if(e?.name==='AbortError')break;}}
   if(n){dataVersion++;UI.signal();if(stage2Workspaces.isActive('spirit')&&UI.view==='questions')UI.render();}return n;}
- function openReview(r){const run=v=>{if(r.kind==='tomorrow')v.tomorrowDraft(false);else if(r.kind==='week')v.tomorrowDraft(false,true);else{const a=v.doc?.activities?.find(x=>x.id===r.activityId);if(a)v.reviewVersionProposal(a);}};
+ function openReview(r){const run=v=>{if(r.kind==='open')return;if(r.kind==='draft')v.tomorrowDraft(true);else if(r.kind==='tomorrow')v.tomorrowDraft(false);else if(r.kind==='week')v.tomorrowDraft(false,true);else{const a=v.doc?.activities?.find(x=>x.id===r.activityId);if(a)v.reviewVersionProposal(a);}};
   for(const st of companionPlanningState.values())for(const v of st.views||[])if(v.id===r.companionId&&v.doc&&v.host?.isConnected){stage2Workspaces.select('companion-'+r.companionId);run(v);return;}
   (window.stage2CompanionPending??={})[r.companionId]=run;stage2OpenCompanions({companionId:r.companionId});}
  function reviewLater(r){(mem.later??={})['run:'+r.runId]=Date.now()+20*3600000;remember();companionQ.reviews=companionQ.reviews.filter(x=>x!==r);dataVersion++;UI.signal();}
  function questionLater(item){(mem.later??={})[item.companionId+':'+item.q.id]=Date.now()+20*3600000;remember();companionQ.items=companionQ.items.filter(x=>x!==item);dataVersion++;UI.signal();}
+ /* ── idle companions ────────────────────────────────────────────────────────
+    A companion is idle when nothing of its is running, no entry's window is open now, and it has
+    not worked for 15 minutes (night included). Spirit reads why from the state it already has and
+    offers the fix; it asks before acting. "Start now" moves the next entry of the week to now, in
+    the companion's own plan (so the plan shows what was done when), and starts it. */
+ const IDLE_MIN=15,CONDITIONAL=/\b(after|once|when|until|unless|wait(?:ing)? for|depends? on|arriv\w*|receiv\w*|tomorrow|next (?:week|month)|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2})\b/i;
+ const zoneNow=(tz,dayStart)=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:tz||undefined,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date()).map(x=>[x.type,x.value]));
+  return {date:CompanionLife.today(tz,dayStart||'00:00'),time:p.hour+':'+p.minute};};
+ const hhmm=m=>String(Math.floor(m/60)%24).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+ function idleOf(c,doc,status){const name=c.config?.name||'Companion',tz=c.config?.timezone,dayStart=status?.settings?.day_start||'00:00',now=zoneNow(tz,dayStart),runs=status?.runs||[];
+  const end=(a)=>{const [h,m]=String(a.start||'00:00').split(':').map(Number);return h*60+m+(+a.duration||0);},nowMin=hm(now.time);
+  if(runs.some(r=>['queued','generating'].includes(r.state)))return null;
+  const open=a=>a.status==='planned'&&!String(a.result||'').trim();
+  if((doc.activities||[]).some(a=>open(a)&&a.date===now.date&&hm(a.start||'00:00')<=nowMin&&end(a)>nowMin))return null;
+  const last=Math.max(0,...runs.map(r=>Date.parse(r.updated_at||r.created_at)||0));if(last&&Date.now()-last<IDLE_MIN*60000)return null;
+  const since=last?`Idle since ${new Date(last).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'})}`:'Has not worked yet';
+  const base={kind:'idle',companionId:c.id,companion:name,since},s=status?.settings||{};
+  const waiting=runs.find(r=>r.state==='checkpointed');if(waiting)return {...base,reason:'review',text:`${name} finished a run that has not been saved yet.`,action:'open'};
+  if(!status?.worker?.ready||Date.now()-Date.parse(status.worker.last_seen||0)>10*60000)return {...base,reason:'offline',text:`${name} cannot work: the companion worker has not checked in for over 10 minutes. Check the worker's schedule in Supabase.`};
+  if(c.config?.status==='paused')return {...base,reason:'paused',text:`${name} is paused.`,action:'open'};
+  if(s.enabled===false)return {...base,reason:'routine',text:`${name}'s work routine is off (Menu › Work routine).`,action:'open'};
+  if(s.daily_cents!=null&&+status?.todayCents>=+s.daily_cents)return {...base,reason:'limit',text:`Today's spending limit is reached (${(+status.todayCents/100).toFixed(2)} of ${(+s.daily_cents/100).toFixed(2)} dollars). Raise it in Menu › Work routine, or it resumes tomorrow.`,action:'open'};
+  const week=addDays(now.date,6),later=(doc.activities||[]).filter(a=>open(a)&&a.date&&a.date<=week&&(a.date>now.date||(a.date===now.date&&hm(a.start||'00:00')>nowMin))).sort((x,y)=>(x.date+x.start).localeCompare(y.date+y.start));
+  const kind=a=>CompanionLife.blockers(doc,a).length?'blocked':a.locked?'locked':CONDITIONAL.test(a.note||'')?'conditional':'ready';
+  const ready=later.filter(a=>kind(a)==='ready'),blocked=later.filter(a=>kind(a)==='blocked'),other=later.filter(a=>['locked','conditional'].includes(kind(a)));
+  const pick=ready[0]||other[0];
+  if(pick){const when=pick.date===now.date?'later today':pick.date===addDays(now.date,1)?'tomorrow':new Date(pick.date+'T12:00:00').toLocaleDateString([],{weekday:'long'});
+   const caveat=kind(pick)==='locked'?' It is locked to its time; start it early only if that does not matter.':kind(pick)==='conditional'?` Its note may depend on something: "${String(pick.note).slice(0,140)}".`:'';
+   return {...base,reason:ready.length?'later':'only-conditional',entry:{id:pick.id,title:pick.title,date:pick.date,start:pick.start,duration:pick.duration},
+    text:`${later.length} ${later.length===1?'entry is':'entries are'} planned this week${blocked.length?` (${blocked.length} waiting on you)`:''}. Next: "${pick.title}" ${when} at ${pick.start}, ${pick.duration} min.${caveat}`,action:'start'};}
+  if(blocked.length)return {...base,reason:'blocked',text:`Everything ${name} has this week is waiting on you (${blocked.length} ${blocked.length===1?'entry':'entries'}).`,action:'answer'};
+  return {...base,reason:'empty',text:`${name} has nothing planned for the next 7 days.`,action:'draft'};}
+ /* Moves an entry to now (rounded up to five minutes) in the companion's plan, then starts it. */
+ async function startNow(item){const client=companionClient();if(!client)return {ok:false,reason:'Sign in through Settings › Cloud sync first.'};
+  const saved=await client.call({action:'plan_get',companionId:item.companionId}),doc=planDoc(saved.document),a=(doc.activities||[]).find(x=>x.id===item.entry.id);
+  if(!a||a.status!=='planned'||String(a.result||'').trim())return {ok:false,reason:'That entry changed; check again.'};
+  const status=await client.call({action:'work_status',companionId:item.companionId}).catch(()=>null),c=companionQ.list?.find(x=>x.id===item.companionId),now=zoneNow(c?.config?.timezone,status?.settings?.day_start||'00:00');
+  const before={date:a.date,start:a.start},start=hhmm(Math.ceil((hm(now.time)+1)/5)*5);a.date=now.date;a.start=start;
+  const r=await client.call({action:'plan_save',companionId:item.companionId,requestId:crypto.randomUUID(),expectedRevision:saved.revision,document:doc});
+  try{await client.call({action:'work_run',companionId:item.companionId,activityId:a.id,planningRevision:r.revision,requestId:crypto.randomUUID()});}
+  catch(e){journal('action',`Moved "${a.title}" of ${item.companion} from ${before.date} ${before.start} to now (${a.date} ${start}), but it could not start: ${e.message}`);return {ok:false,reason:'Moved to now, but it could not start: '+e.message};}
+  journal('action',`Moved "${a.title}" of ${item.companion} from ${before.date} ${before.start} to now (${a.date} ${start}) and started it`);
+  companionQ.idle=companionQ.idle.filter(x=>x!==item);dataVersion++;UI.signal();return {ok:true};}
+ function idleLater(item){(mem.later??={})['idle:'+item.companionId]=Date.now()+2*3600000;remember();companionQ.idle=companionQ.idle.filter(x=>x!==item);dataVersion++;UI.signal();}
  /* ── notes to be continued ──────────────────────────────────────────────────
     A note (quick or long) that holds "[to be continued]" gets a writing slot: Spirit adds it in the
     first free gap of 15 minutes or more in the next 7 days (between the writing hours in Settings),
@@ -965,7 +1010,7 @@ ${list}`;
    el.replaceChildren(rows.length?h('ul',{class:'sp-now-list','aria-label':'What Spirit is doing'},rows):h('span',{class:'sp-muted',text:'Idle: nothing running or waiting.'}));
    clearTimeout(this.nowTimer);if(rows.length&&stage2Workspaces.isActive('spirit'))this.nowTimer=setTimeout(()=>this.renderNow(),1000);},
   renderStatus(){const el=this.host?.querySelector('.sp-runtime');if(el){el.textContent=Runtime.status.detail;el.dataset.kind=Runtime.status.kind;}},
-  render(){if(!this.host)return;if(!this['view_'+this.view])this.view='ask';const nq=companionQ.items.length+companionQ.reviews.length,tabs=[['ask','Chat'],['questions','Companions'+(nq?' · '+nq:'')],['rules','Rules'],['activity','Activity'],['settings','Settings']];
+  render(){if(!this.host)return;if(!this['view_'+this.view])this.view='ask';const nq=companionQ.items.length+companionQ.reviews.length+companionQ.idle.length,tabs=[['ask','Chat'],['questions','Companions'+(nq?' · '+nq:'')],['rules','Rules'],['activity','Activity'],['settings','Settings']];
    this.host.replaceChildren(h('header',{class:'sp-head'},h('div',{class:'sp-title'},this.icon(),h('strong',{text:'Spirit'}),h('span',{class:'sp-runtime','data-kind':Runtime.status.kind,text:Runtime.status.detail})),
     h('div',{class:'sp-now',role:'status','aria-live':'polite'}),
     h('nav',{class:'sp-tabs'},tabs.map(([id,t])=>h('button',{type:'button','aria-current':String(this.view===id||id==='ask'&&this.view==='send'||id==='activity'&&this.view==='reconcile'),onclick:()=>{this.view=id;this.render();}},t)))),
@@ -1086,6 +1131,15 @@ ${list}`;
    wrap.append(h('div',{class:'sp-row sp-q-head'},h('p',{class:'sp-muted',text:'Questions your companions are waiting on. Spirit drafts from your own records and cites them; nothing is sent until you press Share.'}),
     h('button',{type:'button',class:'sp-mini',onclick:async ev=>{ev.target.disabled=true;await refreshQuestions({force:true});this.render();}},companionQ.loading?'Checking…':'Check now')));
    if(companionQ.error)wrap.append(h('p',{class:'sp-warn',text:companionQ.error}));
+   if(companionQ.idle.length){const sec=h('section',{class:'sp-card sp-idle'},h('h4',{text:'Idle'}));
+    for(const r of companionQ.idle){const st=h('small',{class:'sp-muted',role:'status'});
+     const act=r.action==='start'?h('button',{type:'button',class:'sp-primary',onclick:async ev=>{ev.target.disabled=true;st.textContent='Moving it to now and starting…';const x=await startNow(r).catch(e=>({ok:false,reason:e.message}));if(x.ok){this.toast(`Started "${r.entry.title}" now.`);this.render();}else{st.textContent=x.reason;ev.target.disabled=false;}}},'Start it now')
+      :r.action==='answer'?h('button',{type:'button',class:'sp-primary',onclick:()=>{document.querySelector('.sp-q-section')?.scrollIntoView({block:'start'});}},'See the questions')
+      :r.action==='draft'?h('button',{type:'button',class:'sp-primary',onclick:()=>openReview({...r,kind:'draft'})},'Ask it to draft its plan')
+      :r.action==='open'?h('button',{type:'button',class:'sp-primary',onclick:()=>openReview({...r,kind:'open'})},'Open '+r.companion):null;
+     sec.append(h('div',{class:'sp-item sp-idle-item','data-reason':r.reason},h('div',{},h('b',{text:r.companion+' · '+r.since}),h('small',{class:'sp-muted',text:r.text}),st),
+      h('div',{class:'sp-row'},act,h('button',{type:'button',onclick:()=>{idleLater(r);this.render();}},'Not now'))));}
+    wrap.append(sec);}
    if(companionQ.reviews.length){const sec=h('section',{class:'sp-card sp-reviews'},h('h4',{text:'To review'}));
     for(const r of companionQ.reviews)sec.append(h('div',{class:'sp-item sp-review','data-kind':r.kind},h('div',{},h('b',{text:r.title}),r.detail?h('small',{class:'sp-muted',text:r.detail}):null),
      h('div',{class:'sp-row'},h('button',{type:'button',class:'sp-primary',onclick:()=>openReview(r)},'Review'),h('button',{type:'button',onclick:()=>{reviewLater(r);this.render();}},'Not now'))));
@@ -1255,7 +1309,7 @@ tailscale serve --bg 11434
   catch(e){console.warn('Spirit could not start',e);}}
  start();
  return {analyze:(d)=>analyze(d),planDay,undoPlan,nudges,briefing,ask,runTool,graduationCandidates,graduate,open:v=>UI.open(v),Runtime,get memory(){return mem;},
-  rules:()=>rulesList(),openNotes,scheduleWriting,settleWriting,writingIntent,writingInWindow,refreshQuestions,openReview,draftAnswer,draftWaiting,answerQuestion,companionQuestions:()=>companionQ,evidence,resolveRuleConflict,linkRuleEntry,importRecurring,retireRecurring,autoAdd,exchanges:()=>mem.exchanges.slice(),refreshCalendars,acceptCalendarEvent,linkCalendarEvent,activities:()=>activityList().sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))),applyCalendarChange,rejectCalendarEvent,calendarProposals:d=>calendarProposals(d,taxonomy()),reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
+  rules:()=>rulesList(),startNow,idleOf,openNotes,scheduleWriting,settleWriting,writingIntent,writingInWindow,refreshQuestions,openReview,draftAnswer,draftWaiting,answerQuestion,companionQuestions:()=>companionQ,evidence,resolveRuleConflict,linkRuleEntry,importRecurring,retireRecurring,autoAdd,exchanges:()=>mem.exchanges.slice(),refreshCalendars,acceptCalendarEvent,linkCalendarEvent,activities:()=>activityList().sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))),applyCalendarChange,rejectCalendarEvent,calendarProposals:d=>calendarProposals(d,taxonomy()),reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
   logSession,endSession,withSpiritId,get leader(){return leader;},ModelQueue,tick,get session(){return session;},
   judgeDay,dismissNote,dismissComment,now:()=>({...ModelQueue.list(),calendar:calendarReading}),openStrip:date=>{stripRequest=date;},takeStripRequest:date=>{if(stripRequest!==date)return false;stripRequest=null;return true;},
   discussNotice:(text)=>{mem.chat.push({role:'assistant',text,at:Date.now()});remember();UI.open('ask');}};
