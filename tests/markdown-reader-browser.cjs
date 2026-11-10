@@ -9,10 +9,11 @@ const table='## Evidence timeline\n\n| Date | Event | Source |\n|---|:---:|---:|
 (async()=>{
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--disable-gpu','--disable-dev-shm-usage']});
  try{const ctx=await browser.newContext({viewport:{width:1280,height:900},timezoneId:'America/New_York',acceptDownloads:true}),page=await ctx.newPage(),errors=[],calls=[];let store={revision:3,document:{roots:[{id:'work',name:'Work'}],categories:[],goals:[],questions:[],activities:[{id:A,title:'Work',categoryId:'work',date:'2026-11-10',start:'06:00',duration:60,status:'planned',note:'Build the evidence timeline',result:''}]}};
-  page.on('pageerror',x=>errors.push(x.message));
+  page.on('pageerror',x=>errors.push(x.message));const objects=new Map();
   await page.route('https://proj.supabase.co/**',async r=>{const u=r.request().url();let q={};if(u.includes('/rpc/'))q=r.request().postDataJSON()?.p_request||{};calls.push(q.action||u.replace('https://proj.supabase.co',''));
    if(u.includes('/storage/v1/object/sign/'))return r.fulfill({json:{signedURL:'/object/sign/pos-companion-files/'+U+'/'+C+'/'+F+'?token=abc'}});
-   if(u.includes('/storage/v1/object/'))return r.fulfill(r.request().method()==='POST'?{json:{Key:'k'}}:{body:Buffer.from(table),contentType:'application/octet-stream'});
+   if(u.includes('/storage/v1/object/')){const key=u.split('pos-companion-files/')[1];if(r.request().method()==='POST'){const body=r.request().postDataBuffer(),i=body.indexOf(Buffer.from('\r\n\r\n'),body.indexOf('filename="file"')),end=body.lastIndexOf(Buffer.from('\r\n--'));objects.set(key,body.subarray(i+4,end));return r.fulfill({json:{Key:key}});}
+    return r.fulfill({body:objects.get(key)||Buffer.alloc(0),contentType:'application/octet-stream'});}
    if(u.endsWith('/rpc/pos_companion_v1'))return r.fulfill({json:{companions:[{id:C,config:{name:'Legal',timezone:'America/New_York'}}]}});
    if(u.endsWith('/rpc/pos_companion_plan_v1')){if(q.action==='plan_save')store={revision:q.expectedRevision+1,document:q.document};return r.fulfill({json:structuredClone(store)});}
    if(u.endsWith('/rpc/pos_companion_files_v1'))return r.fulfill({json:{path:U+'/'+C+'/'+F,available:false}});
@@ -33,8 +34,13 @@ const table='## Evidence timeline\n\n| Date | Event | Source |\n|---|:---:|---:|
   const need=shell.locator('.sp-need');await need.waitFor();
   await need.getByText('Legal stopped on "Work" (Build the evidence timeline) on 2026-11-10 and needs you').waitFor();
   assert.equal(await need.locator('.sp-run-text strong').textContent(),'biometrics appointment date');
-  await need.getByLabel('Your reply to Legal').fill('The biometrics appointment is on 2026-12-02.');await need.getByRole('button',{name:'Send reply'}).click();await page.getByText('Reply sent to Legal.').waitFor();
-  const q=store.document.questions[0];assert.equal(q.status,'validated');assert.equal(q.blocking,false);assert.deepEqual(q.activityIds,[A]);assert.equal(q.answer,'The biometrics appointment is on 2026-12-02.');
+  await need.getByLabel('Your reply to Legal').fill('The biometrics appointment is on 2026-12-02.');
+  await need.getByLabel('Attach documents to your answer').setInputFiles([{name:'appointment.txt',mimeType:'text/plain',buffer:Buffer.from('Biometrics: 2026-12-02 09:30, Alexandria ASC.')}]);
+  await need.getByLabel('Link to give with your answer').fill('https://my.uscis.gov/');await need.getByRole('button',{name:'Add link'}).click();
+  assert.deepEqual(await need.locator('.sp-chip').allTextContents(),['📄 appointment.txt✕','🔗 https://my.uscis.gov/✕']);
+  await need.getByRole('button',{name:'Send reply'}).click();await page.getByText('Reply sent to Legal.').waitFor();
+  const q=store.document.questions[0];assert.equal(q.status,'validated');assert.equal(q.blocking,false);assert.deepEqual(q.activityIds,[A]);assert.equal(q.answer,'The biometrics appointment is on 2026-12-02.\n\nDocuments attached to "Work": appointment.txt\n\nLinks: https://my.uscis.gov/');
+  assert.match(store.document.activities[0].aiSources[0].text,/Alexandria ASC/,'the text file is in the entry\'s AI context');
   assert.match(q.title,/^About "Work" \(Build the evidence timeline\) on 2026-11-10: I need the \*\*biometrics appointment date\*\*/);
   // New results open in the reader: formatted table, Download .md, a 24-hour link.
   const res=shell.locator('.sp-result');await res.getByRole('button',{name:'Read'}).click();
@@ -57,7 +63,7 @@ const table='## Evidence timeline\n\n| Date | Event | Source |\n|---|:---:|---:|
   const prod=applied.doc.products.find(p=>p.title==='Evidence timeline'),ver=applied.doc.productVersions.find(v=>v.sourceRunId==='run-d:document');
   assert(prod&&ver&&prod.currentVersionId===ver.id&&ver.stage==='draft'&&ver.content===table);assert.equal(applied.doc.activities[0].productId,prod.id,'linked to the entry');
   assert.equal(errors.length,0,errors.join('\n'));
-  console.log('PASS Markdown reader: tables, lists, code and links render, no HTML or javascript: links; waiting-on-you runs shown, reply saved as an answered non-blocking question on the entry; results read, downloaded as .md and shared by a 24-hour private link; questions (not blocking) and documents from entry work become plan records once, never while a run is under way');
+  console.log('PASS Markdown reader: tables, lists, code and links render, no HTML or javascript: links; waiting-on-you runs shown, reply (with a document and a link) saved as an answered non-blocking question on the entry; results read, downloaded as .md and shared by a 24-hour private link; questions (not blocking) and documents from entry work become plan records once, never while a run is under way');
   await ctx.close();
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});
