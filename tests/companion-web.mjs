@@ -3,7 +3,7 @@
 // information and not instructions, writes the sources it read under the summary itself, charges
 // each search and raises the reservation to cover it; a provider without an adapter is refused.
 import assert from 'node:assert/strict';
-import {profileRegistry,callModel,withSources,costCents,webInstructions,WORKER_VERSION} from '../supabase/functions/companion-worker/worker.mjs';
+import {profileRegistry,callModel,withSources,costCents,webInstructions,WORKER_VERSION,activitySchema,askAndWrite,fitOutput} from '../supabase/functions/companion-worker/worker.mjs';
 const env=(profiles)=>({SUPABASE_URL:'https://fixture.supabase.co',SUPABASE_SERVICE_ROLE_KEY:'k',OPENAI_API_KEY:'sk',COMPANION_PROFILES:JSON.stringify(profiles)});
 const base={id:'openai',provider:'openai',model:'gpt-fixture',keyEnv:'OPENAI_API_KEY',inputRate:1,outputRate:4};
 const plain=profileRegistry(env([base]))['cloud.openai'],web=profileRegistry(env([{...base,id:'web',webSearch:{maxCalls:3}}]))['cloud.web'];
@@ -15,7 +15,7 @@ const defaults=profileRegistry({SUPABASE_URL:'https://fixture.supabase.co',SUPAB
 // The same secret applies to COMPANION_PROFILES entries that support it and do not set it themselves.
 const mixed=profileRegistry({...env([base,{...base,id:'own',webSearch:{maxCalls:1}},{id:'claude',provider:'claude',model:'c',keyEnv:'OPENAI_API_KEY',inputRate:1,outputRate:1}]),COMPANION_WEB_SEARCH_MAX_CALLS:'3'});
 assert.deepEqual(Object.values(mixed).map(p=>[p.id,p.webCalls]),[['cloud.openai',3],['cloud.own',1],['cloud.claude',0]]);
-const output={summary:'Processing times checked.',handover:'Compare with the receipt date.',waitingForOwner:false,proposals:[]};
+const output={summary:'Processing times checked.',handover:'Compare with the receipt date.',waitingForOwner:false,proposals:[],questions:[],document:{title:'',markdown:''}};
 const reply={id:'resp_1',status:'completed',usage:{input_tokens:30000,output_tokens:500},output:[
  {type:'web_search_call',status:'completed',action:{type:'search',query:'I-140 processing times',sources:[{type:'url',url:'https://egov.uscis.gov/processing-times/'},{type:'url',url:'https://www.uscis.gov/i-140'}]}},
  {type:'message',content:[{type:'output_text',text:JSON.stringify(output),annotations:[{type:'url_citation',url:'https://www.uscis.gov/i-140',title:'I-140, Immigrant Petition for Alien Workers'}]}]}]};
@@ -24,6 +24,11 @@ const activity={mode:'activity',activity:{entry:{id:'a',title:'Evidence'}}};
 const r=await callModel(web,activity,fetcher),b=sent[0];
 assert.deepEqual(b.tools,[{type:'web_search'}]);assert.equal(b.max_tool_calls,3);assert.deepEqual(b.include,['web_search_call.action.sources']);assert(b.instructions.endsWith(webInstructions));assert(!b.instructions.includes('You have no web'),'the base line no longer denies the tool');assert(b.instructions.includes('You have a web search tool and no messaging tools.'));
 assert.equal(b.text.format.type,'json_schema','the structured reply is kept');
+// Entry work can ask up to three questions and return one Markdown document (strict schema, all fields required).
+assert.deepEqual(b.text.format.schema.required,['summary','handover','waitingForOwner','proposals','questions','document']);assert.deepEqual(b.text.format.schema,activitySchema);
+assert.equal(activitySchema.properties.questions.maxItems,3);assert.deepEqual(activitySchema.properties.questions.items.required,['question','why','canInvestigate']);assert(b.instructions.includes(askAndWrite.trim().slice(0,60)));
+const big=fitOutput({...output,summary:'s',document:{title:'T',markdown:('| a | b |\n|---|---|\n'+'| x | y |\n'.repeat(4000))}});assert(new TextEncoder().encode(JSON.stringify(big)).length<=19000);assert.match(big.document.markdown,/Shortened to fit/);
+assert.equal(fitOutput(output),output,'small output untouched');
 assert.match(r.output.summary,/^Processing times checked\.\n\nRead on the web \(\d{4}-\d{2}-\d{2}, 1 search\):\n- I-140, Immigrant Petition for Alien Workers — https:\/\/www\.uscis\.gov\/i-140\n- https:\/\/egov\.uscis\.gov\/processing-times\/$/);
 assert.equal(r.usage.web_search_calls,1);assert.equal(r.chargedCents,Math.ceil((30000*1+500*4)/10000)+1);
 // Planning drafts never search; profiles without webSearch never search.
@@ -35,5 +40,5 @@ assert.equal(sent[2].tools,undefined);
 await assert.rejects(callModel({...web,webCalls:1},activity,async()=>new Response(JSON.stringify({...reply,output:[reply.output[0],reply.output[0],reply.output[1]]}),{status:200})),/INVALID_OR_EXCESS_USAGE/);
 assert.throws(()=>costCents({input_tokens:30000,output_tokens:10},plain,1),/INVALID_OR_EXCESS_USAGE/);
 const long=withSources({...output,summary:'x'.repeat(7990)},{calls:1,sources:[{url:'https://a.example/'+'p'.repeat(200)}]});assert.equal(long.summary.length,7990,'no room, no block');
-assert.equal(WORKER_VERSION,'web-lookup-3');
+assert.equal(WORKER_VERSION,'questions-documents-1');
 console.log('PASS companion web lookup: per-profile switch and limit, entry work only, sources written under the summary by the worker, each search charged and reserved, unsupported providers refused');
