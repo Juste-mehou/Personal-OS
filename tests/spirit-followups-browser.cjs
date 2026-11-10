@@ -18,7 +18,7 @@ const e=(id,date,start,extra={})=>({id,title:'Work',categoryId:'work',date,start
    if(u.endsWith('/rpc/pos_companion_v1')&&q.action==='snapshot')return r.fulfill({json:{companion:{id:q.companionId,config:{name:'Legal',timezone:'America/New_York',status:'active'}},records:[]}});
    if(u.endsWith('/rpc/pos_companion_v1'))return r.fulfill({json:{companions:[{id:'c-legal',config:{name:'Legal',timezone:'America/New_York',status:'active'}}]}});
    if(u.endsWith('/rpc/pos_companion_plan_v1')){if(q.action==='plan_save'){assert.equal(q.expectedRevision,store[q.companionId].revision);store[q.companionId]={revision:q.expectedRevision+1,document:q.document};}return r.fulfill({json:structuredClone(store[q.companionId])});}
-   if(u.endsWith('/rpc/pos_companion_work_v1')){if(q.action==='work_run'){runs.push({id:'r-draft',activityId:q.activityId,state:'queued',updated_at:at,checkpoint:{}});return r.fulfill({json:{runId:'r-draft',state:'queued'}});}
+   if(u.endsWith('/rpc/pos_companion_work_v1')){if(q.action==='work_run'){runs.push({id:runs.some(r=>r.id==='r-draft')?'r-draft-'+runs.length:'r-draft',activityId:q.activityId,state:'queued',updated_at:at,checkpoint:{}});return r.fulfill({json:{runId:'r-draft',state:'queued'}});}
     return r.fulfill({json:{settings:{enabled:true,day_start:'06:30',daily_cents:500},worker:{ready:true,last_seen:at},todayCents:20,runs:structuredClone(runs)}});}
    return r.fulfill({status:503,json:{message:'offline in test'}});});
   await page.clock.install({time:new Date('2026-11-10T08:00:00-05:00')});
@@ -58,12 +58,27 @@ const e=(id,date,start,extra={})=>({id,title:'Work',categoryId:'work',date,start
   const ok=acts().find(a=>a.id===t.id);
   assert.deepEqual([ok.note,ok.duration,ok.autoRun,ok.taskDraft,ok.result,ok.start],['List every USCIS notice in the case files with its date, form and receipt number, as a Markdown table sorted by date.\n\nDone when: Every notice in the files is in the table.',45,true,false,'','14:00']);
   assert.equal(await shell.locator('.sp-draft').count(),0);
+  // One queue: tasks given through Spirit go one after the other, after the last one not yet done.
+  const send=async b=>{await card.getByLabel('The task in a line').fill(b);await card.getByRole('button',{name:'Send for drafting'}).click();for(let i=0;i<50&&!acts().some(a=>a.note==='Draft this task: '+b);i++)await page.waitForTimeout(100);await page.waitForTimeout(200);return acts().find(a=>a.note==='Draft this task: '+b);};
+  const A=await send('task A'),B=await send('task B');
+  assert.deepEqual([A.date,A.start,B.date,B.start],['2026-11-10','14:45','2026-11-10','15:15'],'after the approved task (14:00 for 45 min), back to back');
+  // The companion's own view shows them, and what Spirit adds while it is open appears without a reload.
+  await page.keyboard.press('Escape');await page.locator('.pos-launchers').getByRole('button',{name:'Companions'}).click();await page.locator('#pos-companion-menu').getByRole('button',{name:/^Legal/}).click();
+  const view=page.locator('.cp-shell');await view.getByText('Draft this task: task B').waitFor();await view.getByText('added by Spirit').first().waitFor();
+  await page.evaluate(()=>PersonalOSSpirit.draftTask('c-legal','task C'));await view.getByText('Draft this task: task C').waitFor();
+  const C=acts().find(a=>a.note==='Draft this task: task C');assert.equal(C.start,'15:45');
+  // Approving A at 60 minutes moves the ones after it so none overlap.
+  await page.evaluate(id=>PersonalOSSpirit.reviewDraft({companionId:'c-legal',companion:'Legal',entryId:id,brief:'task A',date:'2026-11-10',start:'14:45',draft:{note:'Do A.',doneWhen:'',minutes:60}},{approve:true,note:'Do A.',minutes:60}),A.id);
+  assert.deepEqual(['task A','task B','task C'].map(b=>acts().find(a=>a.id===({'task A':A,'task B':B,'task C':C})[b].id)).map(a=>[a.start,a.duration]),[['14:45',60],['15:45',30],['16:15',30]]);
+  await view.locator('.cp-entry-start',{hasText:'16:15'}).waitFor();
+  await page.keyboard.press('Escape');await page.evaluate(()=>PersonalOSSpirit.open('questions'));
+  for(const x of [B,C])await page.evaluate(id=>PersonalOSSpirit.reviewDraft({companionId:'c-legal',companion:'Legal',entryId:id,brief:'x',date:'',start:''},{approve:false}),x.id);
   // Discard removes a draft from the plan.
   await card.getByLabel('The task in a line').fill('weekly summary for the lawyer');await card.getByRole('button',{name:'Send for drafting'}).click();await page.getByText('Sent. The draft comes back here for your review.').nth(0).waitFor();
   await shell.locator('.sp-draft').getByRole('button',{name:'Discard'}).click();for(let i=0;i<30&&acts().some(a=>a.taskDraft);i++)await page.waitForTimeout(100);
   assert.equal(acts().filter(a=>a.taskDraft).length,0);
   assert.equal(errors.length,0,errors.join('\n'));
-  console.log('PASS follow-ups and drafted tasks: a next step is added once at the next free time, on its own, tagged, with a note (at most 3 in a row); notes show and clear; a one-line task is sent to the companion to draft, comes back for review with what it understood, Approve makes it ready to run, Discard removes it');
+  console.log('PASS follow-ups and drafted tasks: a next step is added once at the next free time, on its own, tagged, with a note (at most 3 in a row); notes show and clear; a one-line task is sent to the companion to draft, comes back for review with what it understood, Approve makes it ready to run, Discard removes it; tasks given through Spirit queue one after the other and move later when one grows; the companion\'s view shows them, including those added while it is open');
   await ctx.close();
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

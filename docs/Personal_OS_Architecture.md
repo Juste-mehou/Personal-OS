@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.43, November 10, 2026 (follow-ups added by Spirit with a note; one-line tasks drafted by the companion for review; v0.9.51)
+**Revision:** 6.44, November 10, 2026 (Spirit's tasks queue one after the other; the companion's view shows what Spirit adds; v0.9.52)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -569,6 +569,11 @@ Opening the menu or a companion asks Spirit for a fresh check (at most every 5 m
 - *Follow-ups.* After entry work, the companion's AI says whether a concrete next step toward the same goal remains that it can do without the owner (`followUp`: needed, note, minutes; worker `follow-ups-1`). Spirit adds it to the companion's plan at the first free time of at least that length in the next 7 days, ticked **Runs on its own**, tagged "added by Spirit", and leaves a note in Spirit › Companions (counted in the pill until marked OK; kept 3 days). Once per run (`followUpOf`). Limits: 3 in a row from one entry (`followUpOfEntry` chain; past that the owner gets a note instead) and 6 a day per companion.
 - *Drafted tasks.* In Spirit › Companions, **Give a task** takes one line. Spirit saves an entry whose note begins "Draft this task:" (`taskDraft`, not running on its own) and starts it; the companion's AI, seeing that prefix, writes the full assignment instead of doing the work (`taskDraft`: note, done when, minutes) and says what it understood. The draft comes back in Spirit for review: edit the assignment, done when, date, start and minutes, then **Approve** (the entry becomes the assignment, its result cleared, ticked to run on its own) or **Discard** (removed from the plan). A drafting run is not a finished result and adds no follow-up. In the companion's plan these entries carry "draft, waiting for your review in Spirit" or "added by Spirit".
 - *Deploy.* Redeploy the worker (`dashboard.ts`); no migration.
+
+**v0.9.52: one queue, and the companion's view stays current.**
+- *Why entries did not show.* The companion's view read its plan once per page load and kept it, so entries Spirit added afterwards (tasks to draft, follow-ups) stayed hidden until a reload. An older unsaved local draft could also replace the newer cloud plan when the view opened.
+- *Now.* Opening the view reads the cloud plan again. Any plan read or saved in the app (Spirit's included) updates an open view, unless the owner has unsaved edits in it (those save first and meet the version check). A local draft older than the cloud plan is set aside (kept on the device) and the cloud plan is shown.
+- *One queue.* Tasks given through Spirit and follow-ups it adds (`spiritQueued`, `taskDraft`, `followUpOf`; planned, no result) form one queue. Each new one goes right after the last of them, or at the first free time from now, never on top of another entry. When an approved draft gets a longer duration, the ones after it move later so none overlap.
 
 ### 11.2 Handoffs: Spirit as your delegate
 

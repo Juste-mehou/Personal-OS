@@ -511,7 +511,7 @@ ${list}`;
   const client=companionClient();if(!client){companionQ.error='Sign in through Settings › Cloud sync to see your companions\' questions.';companionQ.items=[];return companionQ;}
   companionQ.loading=(async()=>{try{const statuses=new Map(),drafts=[],list=(await client.list()).filter(c=>c?.config?.status!=='archived'),items=[],docs=new Map();
     for(const c of list){companionQ.names.set(c.id,c.config?.name||'Companion');let saved;try{saved=await client.call({action:'plan_get',companionId:c.id});}catch(e){if(/schema cache|PGRST202/.test(e.message))continue;throw e;}
-     let status=null;try{status=await client.call({action:'work_status',companionId:c.id});}catch{}statuses.set(c.id,status);
+     let status=null;try{status=await client.call({action:'work_status',companionId:c.id});}catch{}statuses.set(c.id,status);(companionQ.dayStarts??=new Map()).set(c.id,status?.settings?.day_start||'00:00');
      try{saved=await applyRunOutputs(client,c,saved,status)||saved;}catch(e){console.info('Spirit could not add a companion\'s questions or document',e.message);}
      const doc=planDoc(saved.document);docs.set(c.id,{doc,revision:saved.revision});drafts.push(...draftsFrom(doc,c,status?.runs||[]));
      for(const q of doc.questions||[])if(OPEN_Q.includes(q.status)&&!(mem.later?.[c.id+':'+q.id]>Date.now()))items.push({companionId:c.id,companion:c.config?.name||'Companion',q,
@@ -673,18 +673,32 @@ ${list}`;
     rewrites it as a full assignment; it waits for the owner's review before it can run. */
  const TASK_PREFIX='Draft this task:',FOLLOW_DEPTH=3,FOLLOW_DAY=6;
  /* The first free start of at least `minutes` in a companion's plan, from now, over 7 days. */
- function companionSlot(doc,tz,dayStart,minutes){const now=zoneNow(tz,dayStart),ds=hm(dayStart||'00:00'),lm=t=>{const v=hm(t);return v<ds?v+1440:v;};
-  for(let i=0;i<7;i++){const date=addDays(now.date,i);let t=i===0?Math.ceil((lm(now.time)+5)/5)*5:ds;const end=ds+1440;
+ function companionSlot(doc,tz,dayStart,minutes,from=null){const now=zoneNow(tz,dayStart),ds=hm(dayStart||'00:00'),lm=t=>{const v=hm(t);return v<ds?v+1440:v;};
+  const first=Math.ceil((lm(now.time)+5)/5)*5;
+  for(let i=0;i<7;i++){const date=addDays(now.date,i);if(from&&date<from.date)continue;let t=i===0?first:ds;if(from&&date===from.date)t=Math.max(t,from.min);const end=ds+1440;
    const busy=(doc.activities||[]).filter(a=>a.date===date&&!['cancelled'].includes(a.status)).map(a=>[lm(a.start||'00:00'),lm(a.start||'00:00')+(+a.duration||0)]).sort((x,y)=>x[0]-y[0]);
    for(const [s,e] of busy){if(e<=t)continue;if(s-t>=minutes)break;t=Math.max(t,e);}if(end-t>=minutes)return {date,start:hhmm(t%1440)};}
   return null;}
+ /* Spirit's queue: tasks given through Spirit and follow-ups it added, not yet done. Each new one
+    goes right after the last of them (or the first free time from now), never on top of another entry. */
+ const queued=a=>(a.spiritQueued||a.taskDraft||a.followUpOf)&&a.status==='planned'&&!String(a.result||'').trim();
+ function queueTail(doc,tz,dayStart){const now=zoneNow(tz,dayStart),ds=hm(dayStart||'00:00'),lm=t=>{const v=hm(t);return v<ds?v+1440:v;};let tail=null;
+  for(const a of doc.activities||[]){if(!queued(a)||a.date<now.date)continue;const end=lm(a.start||'00:00')+(+a.duration||0);if(a.date===now.date&&end<=lm(now.time))continue;
+   if(!tail||a.date>tail.date||(a.date===tail.date&&end>tail.min))tail={date:a.date,min:end};}
+  return tail;}
+ function queueSlot(doc,tz,dayStart,minutes){return companionSlot(doc,tz,dayStart,minutes,queueTail(doc,tz,dayStart));}
+ /* After a queued task changes length, the ones after it move later so none overlap. */
+ function reflowQueue(doc,tz,dayStart,fromId){const ds=hm(dayStart||'00:00'),lm=t=>{const v=hm(t);return v<ds?v+1440:v;};
+  const q=(doc.activities||[]).filter(queued).sort((x,y)=>x.date.localeCompare(y.date)||lm(x.start)-lm(y.start));const i=q.findIndex(a=>a.id===fromId);if(i<0)return;
+  for(let k=i+1;k<q.length;k++){const p=q[k-1],a=q[k],pend=lm(p.start)+(+p.duration||0);if(a.date>p.date||lm(a.start)>=pend)continue;
+   const later=new Set(q.slice(k).map(x=>x.id)),others={...doc,activities:doc.activities.filter(x=>!later.has(x.id))},s=companionSlot(others,tz,dayStart,+a.duration||30,{date:p.date,min:pend});if(s)Object.assign(a,s);}}
  function followDepth(doc,a){let d=0,cur=a;const seen=new Set();while(cur?.followUpOfEntry&&!seen.has(cur.id)&&d<10){seen.add(cur.id);d++;cur=(doc.activities||[]).find(x=>x.id===cur.followUpOfEntry);}return d;}
  function addFollowUps(doc,c,runs,status){const notes=[],tz=c.config?.timezone,dayStart=status?.settings?.day_start||'00:00',today0=zoneNow(tz,dayStart).date;
   for(const r of runs){const k=r.checkpoint||{},f=k.followUp;if(r.state!=='completed'||!r.activityId||!f?.needed||!String(f.note||'').trim())continue;
    if((doc.activities||[]).some(a=>a.followUpOf===r.id))continue;const src=(doc.activities||[]).find(a=>a.id===r.activityId);if(!src||src.taskDraft||k.taskDraft?.note||src.followUpStopped===r.id)continue;
    if(followDepth(doc,src)>=FOLLOW_DEPTH){notes.push(`${c.config?.name} suggested another follow-up of "${src.title}" ${src.date}, but ${FOLLOW_DEPTH} in a row have been added already; plan it yourself if you want it.`);doc.activities.find(a=>a.id===src.id).followUpStopped=r.id;continue;}
    if((doc.activities||[]).filter(a=>a.followUpOf&&a.addedOn===today0).length>=FOLLOW_DAY)continue;
-   const minutes=Math.max(15,Math.min(240,Math.round(+f.minutes||30))),slot=companionSlot(doc,tz,dayStart,minutes);if(!slot)continue;
+   const minutes=Math.max(15,Math.min(240,Math.round(+f.minutes||30))),slot=queueSlot(doc,tz,dayStart,minutes);if(!slot)continue;
    const a={id:crypto.randomUUID(),title:src.title,categoryId:src.categoryId,goalId:src.goalId||'',date:slot.date,start:slot.start,duration:minutes,status:'planned',
     note:String(f.note).trim().slice(0,4000)+`\n\n(Follow-up of "${src.title}" on ${src.date} at ${src.start}; added by Spirit.)`,writing:'',result:'',locked:false,autoRun:true,recordId:'',followUpOf:r.id,followUpOfEntry:src.id,spiritAdded:true,addedOn:today0};
    doc.activities.push(a);const n=String(f.note).trim().split('\n')[0].slice(0,120).replace(/[.;:,]+$/,'');
@@ -695,8 +709,8 @@ ${list}`;
   const saved=await client.call({action:'plan_get',companionId}),doc=planDoc(saved.document),c=companionQ.list.find(x=>x.id===companionId),status=await client.call({action:'work_status',companionId}).catch(()=>null);
   const cats=[...(doc.categories||[]).filter(x=>!x.archived),...(doc.roots||[])],recent=[...(doc.activities||[])].reverse().find(a=>cats.some(x=>x.id===a.categoryId)),categoryId=recent?.categoryId||cats[0]?.id;
   if(!categoryId)return {ok:false,reason:'This companion has no activities in its taxonomy yet.'};
-  const slot=companionSlot(doc,c?.config?.timezone,status?.settings?.day_start||'00:00',30)||{date:zoneNow(c?.config?.timezone,'00:00').date,start:'23:30'};
-  const a={id:crypto.randomUUID(),title:'New activity',categoryId,goalId:recent?.goalId||'',date:slot.date,start:slot.start,duration:30,status:'planned',note:TASK_PREFIX+' '+brief.slice(0,2000),writing:'',result:'',locked:false,autoRun:false,recordId:'',taskDraft:true};
+  const slot=queueSlot(doc,c?.config?.timezone,status?.settings?.day_start||'00:00',30)||{date:zoneNow(c?.config?.timezone,'00:00').date,start:'23:30'};
+  const a={id:crypto.randomUUID(),title:'New activity',categoryId,goalId:recent?.goalId||'',date:slot.date,start:slot.start,duration:30,status:'planned',note:TASK_PREFIX+' '+brief.slice(0,2000),writing:'',result:'',locked:false,autoRun:false,recordId:'',taskDraft:true,spiritQueued:true,spiritAdded:true};
   doc.activities.push(a);const r=await client.call({action:'plan_save',companionId,requestId:crypto.randomUUID(),expectedRevision:saved.revision,document:CompanionLife.normalize(doc)});
   try{await client.call({action:'work_run',companionId,activityId:a.id,planningRevision:r.revision,requestId:crypto.randomUUID()});}
   catch(e){journal('action',`Gave ${c?.config?.name||'the companion'} the task "${brief.slice(0,80)}", but its AI could not start drafting it: ${e.message}`);return {ok:false,reason:'Saved in its plan, but its AI could not start drafting it: '+e.message};}
@@ -711,7 +725,8 @@ ${list}`;
   for(let attempt=0;attempt<2;attempt++){const saved=await client.call({action:'plan_get',companionId:d.companionId}),doc=planDoc(saved.document),i=(doc.activities||[]).findIndex(a=>a.id===d.entryId);
    if(i<0)return {ok:false,reason:'That task is no longer in the plan.'};
    if(approve){const m=Math.max(5,Math.min(480,Math.round(+minutes||+d.draft?.minutes||30)));
-    Object.assign(doc.activities[i],{note:String(note||d.draft?.note||'').trim()+(String(doneWhen||'').trim()?'\n\nDone when: '+String(doneWhen).trim():''),duration:m,result:'',autoRun:true,taskDraft:false,...(date?{date}:{}),...(start?{start}:{})});}
+    Object.assign(doc.activities[i],{note:String(note||d.draft?.note||'').trim()+(String(doneWhen||'').trim()?'\n\nDone when: '+String(doneWhen).trim():''),duration:m,result:'',autoRun:true,taskDraft:false,spiritQueued:true,...(date?{date}:{}),...(start?{start}:{})});
+    const c=companionQ.list.find(x=>x.id===d.companionId);reflowQueue(doc,c?.config?.timezone,companionQ.dayStarts?.get?.(d.companionId)||'00:00',d.entryId);}
    else doc.activities.splice(i,1);
    try{await client.call({action:'plan_save',companionId:d.companionId,requestId:crypto.randomUUID(),expectedRevision:saved.revision,document:CompanionLife.normalize(doc)});}
    catch(e){if(attempt===0&&/changed on another device|revision/i.test(e.message))continue;return {ok:false,reason:e.message};}
