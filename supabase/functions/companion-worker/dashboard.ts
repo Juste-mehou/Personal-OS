@@ -2,7 +2,7 @@
 // Paste this complete file into the Supabase companion-worker editor.
 /* Portable worker core: Node testable, Deno deployable. No browser secrets. */
 export const OUTPUT_TOKENS=1600;
-export const WORKER_VERSION='web-lookup-2';
+export const WORKER_VERSION='web-lookup-3';
 function outputLimit(value){const n=value??OUTPUT_TOKENS;if(!Number.isInteger(n)||n<128||n>16000)throw Error('INVALID_OUTPUT_TOKEN_CONFIGURATION');return n;}
 function modelProblem(code,diagnostic){const error=Error(code);error.diagnostic=diagnostic;return error;}
 function responseDiagnostic(c,data,limit,text){
@@ -34,6 +34,8 @@ export function withSources(output,web,at=new Date()){if(!web?.sources?.length)r
  let block='\n\nRead on the web ('+at.toISOString().slice(0,10)+', '+web.calls+' '+(web.calls===1?'search':'searches')+'):\n'+list.map(x=>'- '+(x.title?x.title.replace(/\s+/g,' ').slice(0,120)+' — ':'')+x.url.slice(0,300)).join('\n');
  const room=8000-String(output.summary||'').length;if(room<80)return output;if(block.length>room)block=block.slice(0,room-2)+'…';
  const next={...output,summary:String(output.summary||'')+block};return octetLength(next)>20000?output:next;}
+/* The base instructions say the model has no web tools; with web lookup on, that line changes. */
+export const withWeb=policy=>policy.replace('You have no web or messaging tools.','You have a web search tool and no messaging tools.')+'\n\n'+webInstructions;
 const octetLength=o=>new TextEncoder().encode(JSON.stringify(o)).length;
 export const outputSchema={type:'object',additionalProperties:false,required:['summary','handover','waitingForOwner','proposals'],properties:{
  summary:{type:'string'},handover:{type:'string'},waitingForOwner:{type:'boolean'},proposals:{type:'array',maxItems:3,items:{type:'object',additionalProperties:false,required:['kind','title','body','matterId','evidenceIds'],properties:{kind:{type:'string',enum:['task','question','memory']},title:{type:'string'},body:{type:'string'},matterId:{type:['string','null']},evidenceIds:{type:'array',items:{type:'string'}}}}}
@@ -97,7 +99,7 @@ export async function callModel(c,input,fetcher=fetch){
  if(c.provider==='openai'){
   url='https://api.openai.com/v1/responses';headers.Authorization='Bearer '+c.key;
   body={model:c.model,store:false,instructions:policy,input:context,max_output_tokens:limit,text:{format:{type:'json_schema',name:'companion_session',strict:true,schema}}};
-  if(web)body=webAdapters.openai.request({...body,instructions:policy+'\n\n'+webInstructions},c.webCalls);
+  if(web)body=webAdapters.openai.request({...body,instructions:withWeb(policy)},c.webCalls);
  }else if(c.provider==='claude'){
   url='https://api.anthropic.com/v1/messages';headers['x-api-key']=c.key;headers['anthropic-version']='2023-06-01';
   body={model:c.model,max_tokens:limit,system:policy,messages:[{role:'user',content:context}],output_config:{format:{type:'json_schema',schema}}};

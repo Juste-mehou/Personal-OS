@@ -513,6 +513,10 @@ The owner adds external calendars (school, work, family) and sometimes forgets t
 
 Opening the menu or a companion asks Spirit for a fresh check (at most every 5 minutes), and the signs update when it ends (`pos-companion-status`).
 
+**v0.9.44 fixes.**
+- *Start it now.* An entry counts as ready only when the server would run it: planned or doing, its activity in the companion's taxonomy (`activity_scope`), and no open blocking question. Entries without such an activity are reported as their own idle reason. When the run is refused, the move is undone (if nothing changed it since), and the server's reason is shown and journaled. Entries are described by their activity and the first line of their note, since a companion entry's title is its activity.
+- *Web lookup* (worker `web-lookup-3`). The activity instructions said "You have no web or messaging tools", which contradicted the web tool. With web lookup on, that line now says the model has a web search tool.
+
 ### 11.2 Handoffs: Spirit as your delegate
 
 Companions work while the owner is away. Spirit lets the owner's own tasks reach them without the owner having to assemble everything.

@@ -22,7 +22,7 @@ const reply={id:'resp_1',status:'completed',usage:{input_tokens:30000,output_tok
 const sent=[];const fetcher=async(url,opts)=>{sent.push(JSON.parse(opts.body));return new Response(JSON.stringify(reply),{status:200,headers:{'content-type':'application/json'}});};
 const activity={mode:'activity',activity:{entry:{id:'a',title:'Evidence'}}};
 const r=await callModel(web,activity,fetcher),b=sent[0];
-assert.deepEqual(b.tools,[{type:'web_search'}]);assert.equal(b.max_tool_calls,3);assert.deepEqual(b.include,['web_search_call.action.sources']);assert(b.instructions.endsWith(webInstructions));
+assert.deepEqual(b.tools,[{type:'web_search'}]);assert.equal(b.max_tool_calls,3);assert.deepEqual(b.include,['web_search_call.action.sources']);assert(b.instructions.endsWith(webInstructions));assert(!b.instructions.includes('You have no web'),'the base line no longer denies the tool');assert(b.instructions.includes('You have a web search tool and no messaging tools.'));
 assert.equal(b.text.format.type,'json_schema','the structured reply is kept');
 assert.match(r.output.summary,/^Processing times checked\.\n\nRead on the web \(\d{4}-\d{2}-\d{2}, 1 search\):\n- I-140, Immigrant Petition for Alien Workers — https:\/\/www\.uscis\.gov\/i-140\n- https:\/\/egov\.uscis\.gov\/processing-times\/$/);
 assert.equal(r.usage.web_search_calls,1);assert.equal(r.chargedCents,Math.ceil((30000*1+500*4)/10000)+1);
@@ -35,5 +35,5 @@ assert.equal(sent[2].tools,undefined);
 await assert.rejects(callModel({...web,webCalls:1},activity,async()=>new Response(JSON.stringify({...reply,output:[reply.output[0],reply.output[0],reply.output[1]]}),{status:200})),/INVALID_OR_EXCESS_USAGE/);
 assert.throws(()=>costCents({input_tokens:30000,output_tokens:10},plain,1),/INVALID_OR_EXCESS_USAGE/);
 const long=withSources({...output,summary:'x'.repeat(7990)},{calls:1,sources:[{url:'https://a.example/'+'p'.repeat(200)}]});assert.equal(long.summary.length,7990,'no room, no block');
-assert.equal(WORKER_VERSION,'web-lookup-2');
+assert.equal(WORKER_VERSION,'web-lookup-3');
 console.log('PASS companion web lookup: per-profile switch and limit, entry work only, sources written under the summary by the worker, each search charged and reserved, unsupported providers refused');
