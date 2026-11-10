@@ -499,7 +499,7 @@ The owner adds external calendars (school, work, family) and sometimes forgets t
 **v0.9.41: no clock running.**
 - *The check.* Every minute Spirit reads the schedule's timer (`timer-live`). A clock counts as running when it is running and its end is still ahead. Without one for `clockIdleMinutes` (Spirit › Settings, default 15, 0 turns it off), today's pill asks: "No clock has been running for N min (since T). Is that on purpose?" The time is measured from the last moment a clock was seen running, a finished timer's end, or when the app was opened.
 - *Answers.*
-  - **Start the clock** times the entry scheduled now until its end. It writes `timer-live` and `timer-signal` the way the schedule's own play button does.
+  - **Run current entry** (v0.9.49; first called Start the clock) times the entry scheduled now until its end. When nothing is scheduled at that moment, **Run next entry now** times today's next entry from now, for its length. It writes `timer-live` and `timer-signal` the way the schedule's own play button does.
   - **Yes, on purpose** is remembered for that stretch, until a clock runs again.
   - Both are written to the journal.
 
