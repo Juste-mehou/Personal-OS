@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.29, November 10, 2026 (notes to be continued; entries Spirit adds directly are tagged; v0.9.37)
+**Revision:** 6.43, November 10, 2026 (follow-ups added by Spirit with a note; one-line tasks drafted by the companion for review; v0.9.51)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -564,6 +564,11 @@ Opening the menu or a companion asks Spirit for a fresh check (at most every 5 m
   - not set to run on its own.
 
   It offers the matching action: **Start it, and let it run on its own** (ticks it and starts it, without moving it), **Start it now**, open the companion, or see the questions. The check runs again 2 minutes after each of today's entries, not only every 10 minutes. These come before the idle threshold, so they are not held back by it.
+
+**v0.9.51: follow-ups and drafted tasks.**
+- *Follow-ups.* After entry work, the companion's AI says whether a concrete next step toward the same goal remains that it can do without the owner (`followUp`: needed, note, minutes; worker `follow-ups-1`). Spirit adds it to the companion's plan at the first free time of at least that length in the next 7 days, ticked **Runs on its own**, tagged "added by Spirit", and leaves a note in Spirit › Companions (counted in the pill until marked OK; kept 3 days). Once per run (`followUpOf`). Limits: 3 in a row from one entry (`followUpOfEntry` chain; past that the owner gets a note instead) and 6 a day per companion.
+- *Drafted tasks.* In Spirit › Companions, **Give a task** takes one line. Spirit saves an entry whose note begins "Draft this task:" (`taskDraft`, not running on its own) and starts it; the companion's AI, seeing that prefix, writes the full assignment instead of doing the work (`taskDraft`: note, done when, minutes) and says what it understood. The draft comes back in Spirit for review: edit the assignment, done when, date, start and minutes, then **Approve** (the entry becomes the assignment, its result cleared, ticked to run on its own) or **Discard** (removed from the plan). A drafting run is not a finished result and adds no follow-up. In the companion's plan these entries carry "draft, waiting for your review in Spirit" or "added by Spirit".
+- *Deploy.* Redeploy the worker (`dashboard.ts`); no migration.
 
 ### 11.2 Handoffs: Spirit as your delegate
 
