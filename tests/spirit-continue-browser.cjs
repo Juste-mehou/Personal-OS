@@ -19,7 +19,7 @@ const e=(id,activityId,startTime,durationMin,extra={})=>({id,activityId,startTim
   const S=(f,...a)=>page.evaluate(([f,a])=>PersonalOSSpirit[f](...a),[f,a]);
   assert.deepEqual((await S('openNotes')).map(n=>n.id),['o1','o2']);
   // One slot per open note, in the first free gaps (12:00, then after 18:00), tagged.
-  assert.equal(await S('scheduleWriting'),2);assert.equal(await S('scheduleWriting'),0,'once per note');
+  await S('scheduleWriting');/* the regular check may already have done it */assert.equal(await S('scheduleWriting'),0,'once per note');
   const today=()=>page.evaluate(()=>stage2Test.repository.read('log:2026-11-10'));
   let rows=await today(),slots=rows.filter(r=>r.continues);
   assert.deepEqual(slots.map(r=>[r.startTime,r.durationMin,r.activityId,r.continues.id,r.spiritAdded,r.pending]),[['12:00',15,'mom','o1',true,true],['18:00',15,'mom','o2',true,true]]);

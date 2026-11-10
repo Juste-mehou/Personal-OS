@@ -650,8 +650,10 @@ ${list}`;
   const limit=mem.settings.clockIdleMinutes??15;if(!limit)return;const over=Date.now()-s.since>=limit*60000;if(over!==checkClock.over){checkClock.over=over;dataVersion++;UI.signal();}}
  function clockNotice(){if(!mem)return null;const limit=mem.settings.clockIdleMinutes??15;if(!limit)return null;const s=clockState();if(s.running)return null;
   const mins=Math.floor((Date.now()-s.since)/60000);if(mins<limit||mem.clockAck===s.since)return null;
-  const rows=planOf(log(today())),n=nowMin(),cur=rows.find(r=>r.startMin<=n&&r.endMin>n&&r.endMin>r.startMin);
-  return {kind:'clock',since:s.since,entry:cur?{id:cur.entry.id,activityId:cur.entry.activityId,label:label(taxonomy(),cur.entry.activityId),endMin:cur.endMin}:null,
+  /* The entry to run: the one scheduled now, or else the next one today (run from now for its length). */
+  const rows=planOf(log(today())).filter(r=>r.endMin>r.startMin),n=nowMin(),cur=rows.find(r=>r.startMin<=n&&r.endMin>n),next=cur?null:rows.find(r=>r.startMin>n);
+  const pick=cur||next,entry=pick?{id:pick.entry.id,activityId:pick.entry.activityId,label:label(taxonomy(),pick.entry.activityId),endMin:cur?cur.endMin:n+(pick.endMin-pick.startMin),current:!!cur}:null;
+  return {kind:'clock',since:s.since,entry,
    text:`No clock has been running for ${mins<60?mins+' min':fmtDur(mins)} (since ${new Date(s.since).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}). Is that on purpose?`};}
  function clockOnPurpose(n){mem.clockAck=n.since;remember();journal('action',`You said the time without a clock since ${new Date(n.since).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})} was on purpose`);dataVersion++;UI.signal();}
  function startClock(n){if(!n?.entry)return false;const endTs=PersonalOSSchedule.timestamp(today(),n.entry.endMin);if(!(endTs>Date.now()))return false;const sig='spirit-'+crypto.randomUUID().slice(0,8),at=new Date().toISOString();
@@ -1521,7 +1523,7 @@ function Stage2SpiritDay({dateKey}){
    e('div',{className:'sp-day-actions'},
     x.kind==='unreconciled'?btn('Review',()=>S.open('reconcile'),{className:'sp-day-accept'}):null,
     x.kind==='questions'?btn('Answer',()=>S.open('questions'),{className:'sp-day-accept'}):null,
-    x.kind==='clock'&&x.entry?btn('Start the clock',()=>{S.startClock(x);refresh();},{className:'sp-day-accept','aria-label':'Start the clock for '+x.entry.label+' until '+xe(x.entry.endMin)}):null,
+    x.kind==='clock'&&x.entry?btn(x.entry.current?'Run current entry':'Run next entry now',()=>{S.startClock(x);refresh();},{className:'sp-day-accept','aria-label':(x.entry.current?'Run current entry: ':'Run next entry now: ')+x.entry.label+' until '+xe(x.entry.endMin),title:x.entry.label+' until '+xe(x.entry.endMin)}):null,
     x.kind==='clock'?btn('Yes, on purpose',()=>{S.clockOnPurpose(x);refresh();}):null,
     x.kind==='calendar-moved'?btn('Update',()=>{S.applyCalendarChange(dateKey,x,'update');refresh();},{className:'sp-day-accept'}):null,
     x.kind==='calendar-gone'?btn('Remove',()=>{S.applyCalendarChange(dateKey,x,'remove');refresh();},{className:'sp-day-accept'}):null,
