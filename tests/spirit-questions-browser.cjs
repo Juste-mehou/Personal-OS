@@ -58,7 +58,7 @@ const plans=()=>({
   // A draft from cited sources: your entry (not visible to Legal) and Coach's work; the family note is not used.
   await shell.locator('.sp-question').first().getByRole('button',{name:'Draft with Spirit'}).click();
   const card=shell.locator('.sp-question').first();await card.getByText('Drafted by Spirit from the sources below. Check it before sharing.').waitFor();
-  assert.match(await card.getByRole('textbox').inputValue(),/filed on 2026-03-14, receipt IOE0912345678 \[1\]/);
+  assert.match(await card.getByRole('textbox',{name:/^Your answer/}).inputValue(),/filed on 2026-03-14, receipt IOE0912345678 \[1\]/);
   const src=await card.locator('.sp-q-source b').allTextContents();
   assert.equal(src[0],'[1] Your entry 2026-03-14 10:00 · Legal › Immigration');assert(src.some(s=>/Coach's entry "Weekly review"/.test(s)),src.join(' | '));assert(!src.some(s=>/Family/.test(s)),'unrelated notes are not used');
   await card.getByText('not visible to Legal').first().waitFor();await card.getByText('Sharing with sources would show Legal: your own entries and material from other companions.').waitFor();
@@ -66,7 +66,7 @@ const plans=()=>({
   assert.equal(saves.length,0,'still nothing sent');
 
   // Edit, then share with sources: written into that question only, after one version conflict.
-  await card.getByRole('textbox').fill('Filed on 2026-03-14, receipt IOE0912345678 [1]. The receipt notice came in April [2].');
+  await card.getByRole('textbox',{name:/^Your answer/}).fill('Filed on 2026-03-14, receipt IOE0912345678 [1]. The receipt notice came in April [2].');
   await card.getByRole('button',{name:'Share answer and sources'}).click();await page.getByText('Answer sent to Legal.').waitFor();
   assert.equal(saves.length,2,'retried once after the conflict');assert.equal(saves[1].expectedRevision,8);
   const doc=store['c-legal'].document,a=doc.questions.find(q=>q.id==='q1');

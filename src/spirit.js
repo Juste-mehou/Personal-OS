@@ -569,7 +569,21 @@ ${list}`;
   journal('model',`Drafted an answer for ${item.companion}'s question "${item.q.title}" with ${modelName()} in ${seconds(Date.now()-t0)}${none?': the sources did not answer it':` from ${sources.length} ${sources.length===1?'source':'sources'}`}`);
   return save({text:none?'':text,none,by:modelName()});}
  /* Writes the owner's answer into that question only. withSources adds the cited excerpts. */
- async function answerQuestion(item,text,{withSources=false,decline=false}={}){const client=companionClient();if(!client)return {ok:false,reason:'Sign in through Settings › Cloud sync first.'};
+ const TEXT_FILE=/\.(txt|md|csv|json)$/i,digest=async b=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await b.arrayBuffer())),x=>x.toString(16).padStart(2,'0')).join('');
+ /* Files go into the companion's private files on the entry the question is linked to; text files
+    (TXT, Markdown, CSV, JSON, up to 12,000 characters) are also put in that entry's AI context, so
+    the companion reads them with the answer. Links are given with the answer. */
+ async function uploadForAnswer(client,item,files){const activityId=item.q.activityIds?.[0];if(!activityId)throw Error('This question is not linked to an entry, so a document cannot be attached to it yet. Add a link instead.');
+  const out=[];for(const file of files){if(!file.size||file.size>6291456)throw Error(`${file.name}: choose a nonempty file up to 6 MB.`);
+   const sha256=await digest(file),ref={action:'files_register',companionId:item.companionId,activityId,versionId:'',filename:file.name,bytes:file.size,sha256};
+   let saved=await client.call(ref);if(!saved.available){try{await client.fileObject(saved.path,file);}catch(e){saved=await client.call(ref);if(!saved.available)throw e;}}
+   const back=await client.fileObject(saved.path);if(back.size!==file.size||await digest(back)!==sha256)throw Error(`${file.name}: the upload could not be verified.`);
+   let text=null;if(TEXT_FILE.test(file.name)){try{const t=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());if(t.trim()&&!t.includes('\0')&&t.length<=12000)text=t;}catch{}}
+   out.push({id:saved.path.split('/')[2],filename:file.name,sha256,text});}
+  return {activityId,files:out};}
+ async function answerQuestion(item,text,{withSources=false,decline=false,files=[],links=[]}={}){const client=companionClient();if(!client)return {ok:false,reason:'Sign in through Settings › Cloud sync first.'};
+  links=(links||[]).map(l=>{try{const u=new URL(String(l).trim());return u.protocol==='https:'||u.protocol==='http:'?u.href:null;}catch{return null;}}).filter(Boolean);
+  let up=null;if(!decline&&files.length){try{up=await uploadForAnswer(client,item,files);}catch(e){return {ok:false,reason:e.message};}}
   text=String(text||'').trim();if(!decline&&!text)return {ok:false,reason:'Write the answer first.'};
   const d=mem.qdrafts[item.companionId+':'+item.q.id],used=d?.text&&text?(d.sources||[]).filter(s=>text.includes('['+s.n+']')):[];
   for(let attempt=0;attempt<2;attempt++){const saved=await client.call({action:'plan_get',companionId:item.companionId}),doc=planDoc(saved.document),q=(doc.questions||[]).find(x=>x.id===item.q.id);
@@ -577,12 +591,17 @@ ${list}`;
    if(!OPEN_Q.includes(q.status)||q.title!==item.q.title)return {ok:false,changed:true,reason:'The question changed since you read it. It has been reloaded; check it again.'};
    const before={status:q.status,answer:q.answer??null,basis:q.basis??null};
    if(decline){q.status='declined';q.basis=[q.basis,'Declined by the owner.'].filter(Boolean).join('\n\n');}
-   else{q.answer=text;q.status='validated';
+   else{const att=[up?.files.length?'Documents attached to "'+((doc.activities||[]).find(a=>a.id===up.activityId)?.title||'the linked entry')+'": '+up.files.map(f=>f.filename+(f.text?'':' (kept for you; its text is not readable by the AI yet)')).join(', '):null,links.length?'Links: '+links.join(' '):null].filter(Boolean);
+    if(up){const entry=(doc.activities||[]).find(a=>a.id===up.activityId);const readable=up.files.filter(f=>f.text);
+     if(entry&&readable.length){const now=new Date().toISOString(),sources=(entry.aiSources||[]).filter(s=>!readable.some(f=>f.id===s.id));
+      for(const f of readable)sources.push({id:f.id,filename:f.filename,sha256:f.sha256,versionId:'',text:f.text,selection:'the whole file, attached to your answer to "'+q.title+'"',selectedAt:now});
+      while(sources.length>4||sources.reduce((k,x)=>k+x.text.length,0)>16000)sources.shift();entry.aiSources=sources;}}
+    q.answer=[text,...att].join('\n\n');q.status='validated';
     q.basis=['Answered and validated by the owner'+(d?.text?' (drafted by Spirit'+(used.length?' from: '+used.map(s=>s.label).join('; '):'')+')':'')+'.',
      withSources&&used.length?'Sources shared for this answer:\n'+used.map(s=>`[${s.n}] ${s.label}: ${s.excerpt}`).join('\n'):null].filter(Boolean).join('\n\n');}
    try{const r=await client.call({action:'plan_save',companionId:item.companionId,requestId:crypto.randomUUID(),expectedRevision:saved.revision,document:doc});
     const undoId=crypto.randomUUID().slice(0,8);mem.undos[undoId]={at:Date.now(),kind:'answer',companionId:item.companionId,qid:q.id,before,after:{status:q.status,answer:q.answer??null}};delete mem.qdrafts[item.companionId+':'+item.q.id];remember();
-    journal('action',decline?`Declined ${item.companion}'s question "${q.title}"`:`Sent your answer to ${item.companion}: "${q.title}"${withSources&&used.length?` with ${used.length} ${used.length===1?'source':'sources'}`:''}`,{undo:undoId});
+    journal('action',decline?`Declined ${item.companion}'s question "${q.title}"`:`Sent your answer to ${item.companion}: "${q.title}"${withSources&&used.length?` with ${used.length} ${used.length===1?'source':'sources'}`:''}${up?.files.length?`, ${up.files.length} ${up.files.length===1?'document':'documents'}`:''}${links.length?`, ${links.length} ${links.length===1?'link':'links'}`:''}`,{undo:undoId});
     companionQ.items=companionQ.items.filter(x=>!(x.companionId===item.companionId&&x.q.id===item.q.id));companionQ.docs.set(item.companionId,{doc,revision:r.revision});dataVersion++;UI.signal();return {ok:true};}
    catch(e){if(attempt===0&&/changed on another device|revision/i.test(e.message))continue;return {ok:false,reason:e.message};}}
   return {ok:false,reason:'The plan kept changing; try again.'};}
@@ -1076,7 +1095,16 @@ ${list}`;
    for(const item of companionQ.items){const key=item.companionId+':'+item.q.id,d=mem.qdrafts[key],q=item.q;
     const box=h('textarea',{rows:5,'aria-label':'Your answer to '+q.title,placeholder:'Your answer…'});box.value=this.qText?.[key]??d?.text??'';box.addEventListener('input',()=>{(this.qText??={})[key]=box.value;});
     const status=h('p',{class:'sp-muted',role:'status'});
-    const send=async(opts)=>{status.textContent='Sending…';const r=await answerQuestion(item,box.value,opts).catch(e=>({ok:false,reason:e.message}));if(r.ok){delete this.qText?.[key];this.toast(opts.decline?'Question declined.':'Answer sent to '+item.companion+'.');this.render();}else{status.textContent=r.reason;if(r.changed){await refreshQuestions({force:true});this.render();}}};
+    /* Documents and links that go with the answer. */
+    const att=(this.qAttach??={})[key]??={files:[],links:[]},chips=h('div',{class:'sp-q-attached'});
+    const showChips=()=>{chips.replaceChildren(...att.files.map((f,i)=>h('span',{class:'sp-chip'},'📄 '+f.name,h('button',{type:'button','aria-label':'Remove '+f.name,onclick:()=>{att.files.splice(i,1);showChips();}},'✕'))),
+     ...att.links.map((l,i)=>h('span',{class:'sp-chip'},'🔗 '+l,h('button',{type:'button','aria-label':'Remove '+l,onclick:()=>{att.links.splice(i,1);showChips();}},'✕'))));};showChips();
+    const pick=h('input',{type:'file',multiple:'',hidden:'','aria-label':'Attach documents to your answer',onchange:e=>{att.files.push(...e.target.files);e.target.value='';showChips();}});
+    const linkIn=h('input',{type:'url',placeholder:'https://…','aria-label':'Link to give with your answer'});
+    const addLink=()=>{try{const u=new URL(linkIn.value.trim());if(!/^https?:$/.test(u.protocol))throw 0;att.links.push(u.href);linkIn.value='';showChips();}catch{status.textContent='Enter a full web address, starting with https://';}};
+    linkIn.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addLink();}});
+    const attachRow=h('div',{class:'sp-q-attach'},h('button',{type:'button',class:'sp-mini',onclick:()=>pick.click()},'Attach a document'),pick,linkIn,h('button',{type:'button',class:'sp-mini',onclick:addLink},'Add link'));
+    const send=async(opts)=>{status.textContent=att.files.length?'Uploading and sending…':'Sending…';opts={...opts,files:att.files,links:att.links};const r=await answerQuestion(item,box.value,opts).catch(e=>({ok:false,reason:e.message}));if(r.ok){delete this.qText?.[key];delete this.qAttach?.[key];this.toast(opts.decline?'Question declined.':'Answer sent to '+item.companion+'.');this.render();}else{status.textContent=r.reason;if(r.changed){await refreshQuestions({force:true});this.render();}}};
     const sources=d?.sources||[],others=sources.filter(s=>s.origin!=='same');
     const reveal=others.length?`Sharing with sources would show ${item.companion}: `+[...new Set(others.map(s=>s.origin==='personal'?'your own '+({entry:'entries',goal:'goals',reflection:'reflections',note:'notes',answer:'answers'}[s.where]||s.where):'material from other companions'))].join(' and ')+'.':'';
     wrap.append(h('section',{class:'sp-card sp-question','data-blocking':String(!!q.blocking)},
@@ -1090,7 +1118,7 @@ ${list}`;
      h('div',{class:'sp-actions'},h('button',{type:'button',onclick:async ev=>{ev.target.disabled=true;ev.target.textContent='Drafting…';try{await draftAnswer(item);delete this.qText?.[key];}catch(e){this.toast('Could not draft: '+e.message);}this.render();}},d?'Draft again':'Draft with Spirit')),
      box,
      sources.length?h('details',{class:'sp-q-sources',open:true},h('summary',{text:`Sources (${sources.length})`}),...sources.map(s=>h('div',{class:'sp-q-source','data-origin':s.origin},h('b',{text:`[${s.n}] ${s.label}`}),s.origin==='same'?null:h('span',{class:'sp-tag',text:s.origin==='personal'?'not visible to '+item.companion:'from another companion'}),h('p',{text:s.excerpt})))):null,
-     reveal?h('small',{class:'sp-muted',text:reveal}):null,status,
+     attachRow,chips,reveal?h('small',{class:'sp-muted',text:reveal}):null,status,
      h('div',{class:'sp-actions'},h('button',{type:'button',class:'sp-primary',onclick:()=>send({})},'Share answer'),
       sources.length?h('button',{type:'button',onclick:()=>send({withSources:true}),title:'Also give the excerpts you cited with [n], for this answer only'},'Share answer and sources'):null,
       h('button',{type:'button',onclick:()=>{questionLater(item);this.render();}},'Not now'),
