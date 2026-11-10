@@ -481,7 +481,7 @@ The owner adds external calendars (school, work, family) and sometimes forgets t
 - *Visibility.* The work routine's provider list shows "web lookup" on profiles that have it.
 
 **v0.9.40: idle companions.** Companions are meant to work around the clock, nights included.
-- *Detection.* On each check of the companions (the regular check, or opening Companions), Spirit finds a companion idle when nothing of its is queued or generating, no planned entry's window is open now (in the companion's own time zone and day start), and its last run ended 15 minutes ago or more.
+- *Detection.* On each check of the companions (the regular check, or opening Companions), Spirit finds a companion idle when nothing of its is queued or generating, no planned entry's window is open now (in the companion's own time zone and day start), and its last run ended at least `companionIdleMinutes` ago (Spirit › Settings › Idle companions, 5 to 720 minutes, default 15; v0.9.43).
 - *Reasons,* read from the plan and work status, first match wins:
   1. a finished run not yet saved;
   2. the worker has not checked in for 10 minutes;

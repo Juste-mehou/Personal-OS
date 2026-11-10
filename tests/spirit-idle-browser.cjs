@@ -54,8 +54,14 @@ const plans=()=>({
   assert.match(await menu.locator('.cp-state').first().getAttribute('title'),/^Idle since .*Next: "Draft the timeline"/);
   await menu.getByRole('button',{name:/^Busy/}).click();await page.locator('.cp-shell .cp-header .cp-state[data-state=working]').waitFor();
   assert.equal(await page.locator('.cp-shell .cp-header .cp-state').textContent(),'Working');
+  // The idle threshold is a setting: at 90 minutes, a companion last working an hour ago is not idle.
+  await page.evaluate(()=>{PersonalOSSpirit.memory.settings.companionIdleMinutes=90;});await page.evaluate(()=>PersonalOSSpirit.refreshQuestions({force:true}));
+  assert.equal(await page.evaluate(()=>PersonalOSSpirit.companionState('c-cond').label),'Active');
+  assert.match(await page.evaluate(()=>PersonalOSSpirit.companionState('c-cond').title),/^Worked in the last 90 minutes/);
+  await page.evaluate(()=>PersonalOSSpirit.open('settings'));await page.locator('.sp-shell').getByLabel('Minutes without work before a companion counts as idle').waitFor();
+  assert.equal(await page.locator('.sp-shell').getByLabel('Minutes without work before a companion counts as idle').inputValue(),'90');
   assert.equal(errors.length,0,errors.join('\n'));
-  console.log('PASS idle companions: shown with the reason read from their state (limit, ready work later this week, only conditional work), not when running; Start it now moves the entry to now in the plan and starts it; nothing done before you ask; Not now; each companion shows its sign (Working, Idle, Limit reached) in the menu and its header');
+  console.log('PASS idle companions: shown with the reason read from their state (limit, ready work later this week, only conditional work), not when running; Start it now moves the entry to now in the plan and starts it; nothing done before you ask; Not now; each companion shows its sign (Working, Idle, Limit reached) in the menu and its header; the idle threshold is a setting');
   await ctx.close();
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

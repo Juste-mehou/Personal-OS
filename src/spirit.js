@@ -649,7 +649,7 @@ ${list}`;
     not worked for 15 minutes (night included). Spirit reads why from the state it already has and
     offers the fix; it asks before acting. "Start now" moves the next entry of the week to now, in
     the companion's own plan (so the plan shows what was done when), and starts it. */
- const IDLE_MIN=15,CONDITIONAL=/\b(after|once|when|until|unless|wait(?:ing)? for|depends? on|arriv\w*|receiv\w*|tomorrow|next (?:week|month)|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2})\b/i;
+ const idleMinutes=()=>{const v=mem?.settings?.companionIdleMinutes;return Number.isInteger(v)&&v>=5&&v<=720?v:15;},CONDITIONAL=/\b(after|once|when|until|unless|wait(?:ing)? for|depends? on|arriv\w*|receiv\w*|tomorrow|next (?:week|month)|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{4}-\d{2}-\d{2}|\d{1,2}\/\d{1,2})\b/i;
  const zoneNow=(tz,dayStart)=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:tz||undefined,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date()).map(x=>[x.type,x.value]));
   return {date:CompanionLife.today(tz,dayStart||'00:00'),time:p.hour+':'+p.minute};};
  const hhmm=m=>String(Math.floor(m/60)%24).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
@@ -658,7 +658,7 @@ ${list}`;
   if(runs.some(r=>['queued','generating'].includes(r.state)))return null;
   const open=a=>a.status==='planned'&&!String(a.result||'').trim();
   if((doc.activities||[]).some(a=>open(a)&&a.date===now.date&&hm(a.start||'00:00')<=nowMin&&end(a)>nowMin))return null;
-  const last=Math.max(0,...runs.map(r=>Date.parse(r.updated_at||r.created_at)||0));if(last&&Date.now()-last<IDLE_MIN*60000)return null;
+  const last=Math.max(0,...runs.map(r=>Date.parse(r.updated_at||r.created_at)||0));if(last&&Date.now()-last<idleMinutes()*60000)return null;
   const since=last?`Idle since ${new Date(last).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'})}`:'Has not worked yet';
   const base={kind:'idle',companionId:c.id,companion:name,since},s=status?.settings||{};
   const waiting=runs.find(r=>r.state==='checkpointed');if(waiting)return {...base,reason:'review',text:`${name} finished a run that has not been saved yet.`,action:'open'};
@@ -694,7 +694,7 @@ ${list}`;
   if(idle){const map={paused:['paused','Paused'],offline:['offline','Offline'],routine:['paused','Routine off'],limit:['limit','Limit reached'],blocked:['waiting','Waiting on you'],review:['waiting','Waiting on you']};const [state,label]=map[idle.reason]||['idle','Idle'];
    return {state,label:state==='idle'?'Idle':label,title:idle.since+'. '+idle.text};}
   const blocking=questions.filter(q=>q.q.blocking).length;
-  return {state:'active',label:'Active',title:'Worked in the last 15 minutes or has an entry under way.'+(blocking?` ${blocking} blocking ${blocking===1?'question':'questions'} waiting on you.`:'')};}
+  return {state:'active',label:'Active',title:`Worked in the last ${idleMinutes()} minutes or has an entry under way.`+(blocking?` ${blocking} blocking ${blocking===1?'question':'questions'} waiting on you.`:'')};}
  function idleLater(item){(mem.later??={})['idle:'+item.companionId]=Date.now()+2*3600000;remember();companionQ.idle=companionQ.idle.filter(x=>x!==item);dataVersion++;UI.signal();}
  /* ── notes to be continued ──────────────────────────────────────────────────
     A note (quick or long) that holds "[to be continued]" gets a writing slot: Spirit adds it in the
@@ -1305,6 +1305,9 @@ tailscale serve --bg 11434
     h('section',{class:'sp-card'},h('h4',{text:'Presence'}),h('p',{class:'sp-muted',text:'Drag a day\'s Spirit pill to put it anywhere on the screen. Each device remembers its own place.'}),h('div',{class:'sp-actions'},h('button',{type:'button',onclick:()=>{SpiritPlaces.set('pill',null);const pill=document.querySelector('section.sp-day');if(pill)SpiritPlaces.apply(pill,'pill');this.toast('The pill is back in its usual place.');}},'Put the pill back in its usual place')),
      h('div',{class:'sp-actions'},h('button',{type:'button',onclick:()=>{if(confirm('Forget what Spirit has learned (its daily ledger, your answers to proposals and suggestions) on all your devices, and this device\'s conversation? Your rules and your OS data are kept.')){Memory.forget();mem=Memory.load();this.render();}}},'Forget what Spirit has learned'))));
    if(Runtime.serverInfo)setTimeout(()=>{modelSel.replaceChildren(h('option',{value:''},'Automatic'),...(Runtime.serverInfo.models||[]).map(m=>h('option',{value:m},m)));modelSel.value=st.serverModel;},0);
+   /* Idle companions: after how many minutes without work a companion counts as idle. */
+   {const m=h('input',{type:'number',min:'5',max:'720',step:'5','aria-label':'Minutes without work before a companion counts as idle',onchange:async e=>{const v=Math.round(+e.target.value);if(v>=5&&v<=720){save('companionIdleMinutes',v);await refreshQuestions({force:true}).catch(()=>{});}}});m.value=String(idleMinutes());
+    wrap.append(h('section',{class:'sp-card'},h('h4',{text:'Idle companions'}),h('p',{class:'sp-muted',text:'A companion counts as idle when nothing of its is running, no entry of its is due now, and it has not worked for this many minutes (nights included). Spirit then tells you why and offers what would get it working.'}),h('label',{},h('span',{text:'Idle after '}),m,h('span',{text:' minutes'}))));}
    /* No clock running: after how many minutes Spirit asks (0 turns it off). */
    {const m=h('input',{type:'number',min:'0',max:'240',step:'5','aria-label':'Minutes without a clock before Spirit asks',onchange:e=>{const v=Math.round(+e.target.value);if(v>=0&&v<=240){save('clockIdleMinutes',v);checkClock();}}});m.value=String(st.clockIdleMinutes??15);
     wrap.append(h('section',{class:'sp-card'},h('h4',{text:'No clock running'}),h('p',{class:'sp-muted',text:'When no clock has run for this many minutes, the Spirit pill asks whether that is on purpose, and offers to start the clock for what is scheduled now. 0 turns it off.'}),h('label',{},h('span',{text:'Ask after '}),m,h('span',{text:' minutes'}))));}
