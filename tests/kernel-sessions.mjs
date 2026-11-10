@@ -5,10 +5,11 @@ import {plan} from '../src/kernel/schedule.js';
 const results=[];const check=(name,ok,detail='')=>{results.push(!!ok);console.log((ok?'PASS ':'FAIL ')+name+(ok?'':'\n  '+detail));};
 const ds='06:30',S={id:'s1',activityId:'spirit'};let n=0;const newId=()=>'new'+(++n);
 const rows=(day)=>plan(day,ds).map(r=>[r.entry.id,r.entry.activityId,r.startMin,r.endMin,r.entry.note??null]);
-const work={id:'w',activityId:'work',startTime:'09:00',durationMin:120,note:'deep work'};
+const work={id:'w',activityId:'work',startTime:'09:00',durationMin:120,note:'deep work',longNote:'Longer notes.',cost:{amount:12}};
 
 let out=carveSession([work],ds,9*60+20,9*60+35,S,newId);
-check('a session in the middle of an entry splits it; the note stays on the first part',JSON.stringify(rows(out))===JSON.stringify([['w','work',540,560,'deep work'],['s1','spirit',560,575,null],['new1','work',575,660,null]]),JSON.stringify(rows(out)));
+check('a session in the middle of an entry splits it; both parts keep the notes',JSON.stringify(rows(out))===JSON.stringify([['w','work',540,560,'deep work'],['s1','spirit',560,575,null],['new1','work',575,660,'deep work']])&&out[2].longNote==='Longer notes.',JSON.stringify(rows(out)));
+check('the cost stays on the first part only',out[0].cost?.amount===12&&out[2].cost===null);
 check('the second part records where it came from, and the session is marked',out[2].continuedFrom==='w'&&out[1].spiritSession===true&&out[1].pending===false);
 out=carveSession([work],ds,8*60+50,9*60+10,S,newId);
 check('overlapping the start of an entry pushes its start back and shortens it',JSON.stringify(rows(out))===JSON.stringify([['s1','spirit',530,550,null],['w','work',550,660,'deep work']]),JSON.stringify(rows(out)));

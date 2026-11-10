@@ -3,7 +3,7 @@
 // Premises (owner decisions of November 9):
 // - A session shorter than 2 minutes is not logged; sessions less than 5 minutes apart are one.
 // - The session takes its time out of whatever it overlaps. An entry that runs through the
-//   session is split in two: the first part keeps the note, the second part starts empty.
+//   session is split in two: both parts keep the notes; the cost stays on the first part only.
 //   An entry overlapping only the start or the end of the session is shortened.
 // - Nothing else in the day moves. (An entry lying entirely inside the session is left alone and
 //   the planner places it after the session; that only happens if something was logged while
@@ -43,7 +43,7 @@ export function carveSession(entries, dayStart, start, end, session, newId) {
     if (s < start && e > end) {                        // runs through the session: split
       out.push(part(x, s, start - s));
       place();
-      out.push(part(x, end, e - end, { id: newId(), note: null, continuedFrom: x.id }));
+      out.push(part(x, end, e - end, { id: newId(), cost: null, continuedFrom: x.id })); // both parts keep the notes; the cost stays on the first
       continue;
     }
     if (s < start) { out.push(part(x, s, start - s)); place(); continue; }   // overlaps the start

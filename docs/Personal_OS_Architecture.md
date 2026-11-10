@@ -530,6 +530,19 @@ Opening the menu or a companion asks Spirit for a fresh check (at most every 5 m
 - *Visibility.* Both are counted in the pill (today ±1).
 - *Next, needing a migration.* Structured questions from entry work (non-blocking until the owner says so), and documents as work-product versions.
 
+**v0.9.46: companions ask and write again.**
+- *Worker* (`questions-documents-1`). Entry work returns, besides the summary:
+  - `questions`, at most 3, each with `question`, `why` and `canInvestigate`;
+  - `document`, a `title` and `markdown`, empty when none.
+
+  Critiques and revisions return `questions` too. The instructions ask for exact questions only, never ones answerable from the input or already recorded, and for documents when the entry asks for one (tables welcome, at most 9,000 characters). A document that would push the output past the server's 20,000-byte limit is shortened, with a note, rather than failing the run.
+- *Spirit makes them records* (no migration). On each check, for runs that are completed, partial or waiting for the owner, and only while none of that companion's runs is queued or generating (so a running entry's result is never dropped by a plan change), Spirit writes into the plan with the version check:
+  - questions as **open, non-blocking** (`owner`, or `investigable` when it could find out itself), linked to the entry, with `why` and the run in `basis`. Open duplicates are skipped;
+  - the document as a `draft` version of the work product with that title (made if needed, made current), linked to the entry when it has no product.
+
+  Both are marked with the run (`sourceRunId`) so they are added once, and journaled. Questions then appear in Spirit › Companions like any other, documents under New results ("Read the document").
+- *Splitting by sessions.* When a Spirit session splits an entry, both parts now keep the note and longer notes, and the cost stays on the first part only (`carveSession`).
+
 ### 11.2 Handoffs: Spirit as your delegate
 
 Companions work while the owner is away. Spirit lets the owner's own tasks reach them without the owner having to assemble everything.

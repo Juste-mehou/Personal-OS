@@ -45,8 +45,19 @@ const table='## Evidence timeline\n\n| Date | Event | Source |\n|---|:---:|---:|
   assert(calls.includes('files_register'),'saved privately first');
   await reader.getByRole('button',{name:'Show source'}).click();await reader.locator('.md-reader-source').getByText('# Draft',{exact:false}).waitFor();
   await reader.getByRole('button',{name:'Close'}).click();await res.getByRole('button',{name:'Seen'}).click();assert.equal(await shell.locator('.sp-result').count(),0);
+  // Questions and documents returned by entry work become plan records once, questions not blocking.
+  await page.evaluate(()=>{});
+  const run={id:'run-d',state:'completed',activityId:A,updated_at:'2026-11-10T12:55:00Z',checkpoint:{summary:'Built the timeline.',handover:'',questions:[{question:'Which date did biometrics happen?',why:'The timeline needs it.',canInvestigate:false},{question:'Is the 2026-03-14 filing final?',why:'Confirms the start.',canInvestigate:true}],document:{title:'Evidence timeline',markdown:table}}};
+  const applied=await page.evaluate(async([run,C])=>{const client=PersonalOSSpirit.companionClient();const saved=await client.call({action:'plan_get',companionId:C});const c={id:C,config:{name:'Legal'}};
+   const first=await PersonalOSSpirit.applyRunOutputs(client,c,saved,{runs:[run]});const again=await PersonalOSSpirit.applyRunOutputs(client,c,first,{runs:[run]});
+   const busy=await PersonalOSSpirit.applyRunOutputs(client,c,saved,{runs:[run,{id:'x',state:'generating'}]});return {again,busy,doc:first.document};},[run,C]);
+  assert.equal(applied.again,null,'once');assert.equal(applied.busy,null,'not while a run is under way');
+  const qs=applied.doc.questions.filter(q=>q.sourceRunId==='run-d');assert.deepEqual(qs.map(q=>[q.title,q.kind,q.status,q.blocking,q.activityIds[0]]),[['Which date did biometrics happen?','owner','open',false,A],['Is the 2026-03-14 filing final?','investigable','open',false,A]]);
+  assert.match(qs[0].basis,/^The timeline needs it\. \(Asked by AI run run-d\.\)$/);
+  const prod=applied.doc.products.find(p=>p.title==='Evidence timeline'),ver=applied.doc.productVersions.find(v=>v.sourceRunId==='run-d:document');
+  assert(prod&&ver&&prod.currentVersionId===ver.id&&ver.stage==='draft'&&ver.content===table);assert.equal(applied.doc.activities[0].productId,prod.id,'linked to the entry');
   assert.equal(errors.length,0,errors.join('\n'));
-  console.log('PASS Markdown reader: tables, lists, code and links render, no HTML or javascript: links; waiting-on-you runs shown, reply saved as an answered non-blocking question on the entry; results read, downloaded as .md and shared by a 24-hour private link');
+  console.log('PASS Markdown reader: tables, lists, code and links render, no HTML or javascript: links; waiting-on-you runs shown, reply saved as an answered non-blocking question on the entry; results read, downloaded as .md and shared by a 24-hour private link; questions (not blocking) and documents from entry work become plan records once, never while a run is under way');
   await ctx.close();
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

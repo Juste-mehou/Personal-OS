@@ -1,5 +1,5 @@
 // Spirit release 2, in the built app with the clock fixed on Tuesday 2026-11-10:
-// time with Spirit becomes "With Spirit" entries that split what they overlap (note on the first
+// time with Spirit becomes "With Spirit" entries that split what they overlap (notes on both parts, cost on the first
 // part) and look different; real use of the Spirit tab is measured and logged after it ends;
 // marks appear on days in Calendar and Upcoming, and Upcoming opens the day with its strip open;
 // "keep in mind" rules are weighed by a (stand-in) local model, and its notes can be dismissed.
@@ -22,14 +22,14 @@ const at=(hhmm)=>new Date(`2026-11-10T${hhmm}:00-05:00`).getTime();
    app.set('log:2026-11-10',day);app.set('log:2026-11-11',tomorrow);app.set('log-index',['2026-11-10','2026-11-11']);app.set('watch-list',[{type:'node',nodeId:'work'}]);await repo.flush();},
    {taxonomy,day:[entry('w1','work','08:30',120,{note:'Quarterly report'})],tomorrow:[entry('w2','work','09:00',60,{pending:true})]});
 
-  // 1. A session in the middle of Work splits it; the note stays on the first part; the row looks different.
+  // 1. A session in the middle of Work splits it; both parts keep the note (the cost stays on the first); the row looks different.
   const r1=await page.evaluate(([a,b])=>PersonalOSSpirit.logSession(a,b),[at('09:20'),at('09:35')]);assert(r1.ok,JSON.stringify(r1));
   const day=await page.evaluate(()=>stage2Test.Kernel.plan(stage2Test.repository.read('log:2026-11-10'),'06:30').map(r=>[r.entry.activityId,stage2Test.Kernel.formatTime(r.startMin),stage2Test.Kernel.formatTime(r.endMin),r.entry.note??null,!!r.entry.spiritSession]));
-  assert.deepEqual(day,[['work','08:30','09:20','Quarterly report',false],['spirit','09:20','09:35',null,true],['work','09:35','10:30',null,false]]);
+  assert.deepEqual(day,[['work','08:30','09:20','Quarterly report',false],['spirit','09:20','09:35',null,true],['work','09:35','10:30','Quarterly report',false]]);
   await page.locator('[data-spirit=session]').waitFor();
   const look=await page.locator('[data-spirit=session]').evaluate(el=>getComputedStyle(el).borderLeftStyle+' '+getComputedStyle(el,'::after').content);
   assert.match(look,/dashed .*with Spirit/);
-  console.log(`PASS ${phone?'phone':'desktop'} a Spirit session splits the entry it overlaps (note kept on the first part) and is drawn differently`);
+  console.log(`PASS ${phone?'phone':'desktop'} a Spirit session splits the entry it overlaps (both parts keep the note) and is drawn differently`);
 
   // 2. Real use of the Spirit tab is measured: 3 minutes of use, then leaving, is logged once the session ends.
   await page.clock.setFixedTime(at('11:00'));await page.clock.resume();
