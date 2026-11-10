@@ -298,6 +298,7 @@ const PersonalOSSpirit=(()=>{
   const b=mem.briefs[date];let comments=[];
   const confirms=overdueOn(date,tax);
   if(date>=t&&date<=last)notices.push(...calendarChanges(date,tax));
+  if(date===t){const cn=clockNotice();if(cn)notices.unshift(cn);}
   /* What the companions are waiting on shows on today and the days either side (late nights, early mornings). */
   if(date>=addDays(t,-1)&&date<=addDays(t,1)&&(companionQ.items.length||companionQ.reviews.length||companionQ.idle.length)){const n=companionQ.items.length,b=companionQ.items.filter(x=>x.q.blocking).length,m=companionQ.reviews.length,dr=companionQ.items.filter(x=>mem.qdrafts[x.companionId+':'+x.q.id]?.text).length,k=companionQ.idle.length;
    notices.unshift({kind:'questions',count:n+m+k,text:'Your companions need you: '+[n?`${n} ${n===1?'question':'questions'}${b?` (${b} blocking work)`:''}${dr?`, ${dr===n?(n===1?'its answer':'all answers'):dr} drafted and ready to review`:''}`:'',m?`${m} ${m===1?'plan or version':'plans or versions'} to review`:'',k?`${k} idle (${companionQ.idle.map(x=>x.companion).join(', ')})`:''].filter(Boolean).reduce((t,x,i,a)=>t+(i?i===a.length-1?' and ':', ':'')+x,'')+'.'});}
@@ -622,6 +623,26 @@ ${list}`;
   (window.stage2CompanionPending??={})[r.companionId]=run;stage2OpenCompanions({companionId:r.companionId});}
  function reviewLater(r){(mem.later??={})['run:'+r.runId]=Date.now()+20*3600000;remember();companionQ.reviews=companionQ.reviews.filter(x=>x!==r);dataVersion++;UI.signal();}
  function questionLater(item){(mem.later??={})[item.companionId+':'+item.q.id]=Date.now()+20*3600000;remember();companionQ.items=companionQ.items.filter(x=>x!==item);dataVersion++;UI.signal();}
+ /* ── no clock running ───────────────────────────────────────────────────────
+    When no timer has run for the minutes set in Settings (15 by default, 0 turns it off), the pill
+    asks whether that is on purpose. "Yes, on purpose" is remembered until a clock runs again;
+    "Start the clock" times the entry scheduled now, until its end, the way the schedule does. */
+ const appStartedAt=Date.now();let clockRunAt=null;
+ function clockState(){const t=repo().read('timer-live'),now=Date.now();
+  if(t&&t.running&&t.endTs>now){clockRunAt=now;return {running:true};}
+  const since=Math.max(clockRunAt||0,mem?.clockSeenAt||0,t?.endTs&&t.endTs<=now?t.endTs:0)||appStartedAt;return {running:false,since};}
+ function checkClock(){if(!mem||!ready())return;const s=clockState();if(s.running){if(mem.clockSeenAt!==clockRunAt&&Date.now()-(mem.clockSeenAt||0)>60000){mem.clockSeenAt=clockRunAt;remember();}return;}
+  const limit=mem.settings.clockIdleMinutes??15;if(!limit)return;const over=Date.now()-s.since>=limit*60000;if(over!==checkClock.over){checkClock.over=over;dataVersion++;UI.signal();}}
+ function clockNotice(){if(!mem)return null;const limit=mem.settings.clockIdleMinutes??15;if(!limit)return null;const s=clockState();if(s.running)return null;
+  const mins=Math.floor((Date.now()-s.since)/60000);if(mins<limit||mem.clockAck===s.since)return null;
+  const rows=planOf(log(today())),n=nowMin(),cur=rows.find(r=>r.startMin<=n&&r.endMin>n&&r.endMin>r.startMin);
+  return {kind:'clock',since:s.since,entry:cur?{id:cur.entry.id,activityId:cur.entry.activityId,label:label(taxonomy(),cur.entry.activityId),endMin:cur.endMin}:null,
+   text:`No clock has been running for ${mins<60?mins+' min':fmtDur(mins)} (since ${new Date(s.since).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}). Is that on purpose?`};}
+ function clockOnPurpose(n){mem.clockAck=n.since;remember();journal('action',`You said the time without a clock since ${new Date(n.since).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})} was on purpose`);dataVersion++;UI.signal();}
+ function startClock(n){if(!n?.entry)return false;const endTs=PersonalOSSchedule.timestamp(today(),n.entry.endMin);if(!(endTs>Date.now()))return false;const sig='spirit-'+crypto.randomUUID().slice(0,8),at=new Date().toISOString();
+  ne().set('timer-live',{sig,activityId:n.entry.activityId||null,label:n.entry.label,endTs,running:true,ticking:true,entryId:n.entry.id});
+  ne().set('timer-signal',{sig,activityId:n.entry.activityId||null,label:n.entry.label,endTs,startedAt:at,state:'running',updatedAt:at});
+  clockRunAt=Date.now();journal('action',`Started the clock for ${n.entry.label} until ${xe(n.entry.endMin)}, after ${Math.floor((Date.now()-n.since)/60000)} min without one`);dataVersion++;UI.signal();return true;}
  /* ── idle companions ────────────────────────────────────────────────────────
     A companion is idle when nothing of its is running, no entry's window is open now, and it has
     not worked for 15 minutes (night included). Spirit reads why from the state it already has and
@@ -1275,6 +1296,9 @@ tailscale serve --bg 11434
     h('section',{class:'sp-card'},h('h4',{text:'Presence'}),h('p',{class:'sp-muted',text:'Drag a day\'s Spirit pill to put it anywhere on the screen. Each device remembers its own place.'}),h('div',{class:'sp-actions'},h('button',{type:'button',onclick:()=>{SpiritPlaces.set('pill',null);const pill=document.querySelector('section.sp-day');if(pill)SpiritPlaces.apply(pill,'pill');this.toast('The pill is back in its usual place.');}},'Put the pill back in its usual place')),
      h('div',{class:'sp-actions'},h('button',{type:'button',onclick:()=>{if(confirm('Forget what Spirit has learned (its daily ledger, your answers to proposals and suggestions) on all your devices, and this device\'s conversation? Your rules and your OS data are kept.')){Memory.forget();mem=Memory.load();this.render();}}},'Forget what Spirit has learned'))));
    if(Runtime.serverInfo)setTimeout(()=>{modelSel.replaceChildren(h('option',{value:''},'Automatic'),...(Runtime.serverInfo.models||[]).map(m=>h('option',{value:m},m)));modelSel.value=st.serverModel;},0);
+   /* No clock running: after how many minutes Spirit asks (0 turns it off). */
+   {const m=h('input',{type:'number',min:'0',max:'240',step:'5','aria-label':'Minutes without a clock before Spirit asks',onchange:e=>{const v=Math.round(+e.target.value);if(v>=0&&v<=240){save('clockIdleMinutes',v);checkClock();}}});m.value=String(st.clockIdleMinutes??15);
+    wrap.append(h('section',{class:'sp-card'},h('h4',{text:'No clock running'}),h('p',{class:'sp-muted',text:'When no clock has run for this many minutes, the Spirit pill asks whether that is on purpose, and offers to start the clock for what is scheduled now. 0 turns it off.'}),h('label',{},h('span',{text:'Ask after '}),m,h('span',{text:' minutes'}))));}
    /* Notes to be continued: when writing slots go in, how long, and under which activity. */
    {const tax=taxonomy(),on=h('input',{type:'checkbox','aria-label':'Add writing slots for notes to be continued',onchange:e=>{save('continueNotes',e.target.checked);}});on.checked=st.continueNotes!==false;
     const time=(k,d,l)=>{const i=h('input',{type:'time','aria-label':l,onchange:e=>{if(e.target.value)save(k,e.target.value);}});i.value=st[k]||d;return i;};
@@ -1304,12 +1328,12 @@ tailscale serve --bg 11434
  async function start(){for(let i=0;i<240&&!(ready()&&document.querySelector('.pos-launchers'));i++)await new Promise(r=>setTimeout(r,500));if(!ready())return;
   try{mem=Memory.load();Memory.save(mem);/* copies memory kept only on this device by earlier versions into synced records */if(leader)importRecurring();UI.install();listenForSessions();claimLeadership();announce();Runtime.resolve().catch(()=>{});
    /* Give ↻ recurring entries a moment to materialize before evaluating rules around them. */
-   setTimeout(tick,6000);setInterval(tick,10*60*1000);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')tick();});
+   setTimeout(tick,6000);setInterval(tick,10*60*1000);setInterval(checkClock,60000);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')tick();});
    let workspace=repo().info().id;repo().subscribe(()=>{dataVersion++;briefSoon();try{const id=repo().info().id;if(id!==workspace){workspace=id;mem=Memory.load();Memory.save(mem);lastDay=null;tick();}else if(mem&&Memory.refresh(mem)&&stage2Workspaces.isActive('spirit'))UI.render();UI.signal();}catch{}});}
   catch(e){console.warn('Spirit could not start',e);}}
  start();
  return {analyze:(d)=>analyze(d),planDay,undoPlan,nudges,briefing,ask,runTool,graduationCandidates,graduate,open:v=>UI.open(v),Runtime,get memory(){return mem;},
-  rules:()=>rulesList(),startNow,idleOf,openNotes,scheduleWriting,settleWriting,writingIntent,writingInWindow,refreshQuestions,openReview,draftAnswer,draftWaiting,answerQuestion,companionQuestions:()=>companionQ,evidence,resolveRuleConflict,linkRuleEntry,importRecurring,retireRecurring,autoAdd,exchanges:()=>mem.exchanges.slice(),refreshCalendars,acceptCalendarEvent,linkCalendarEvent,activities:()=>activityList().sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))),applyCalendarChange,rejectCalendarEvent,calendarProposals:d=>calendarProposals(d,taxonomy()),reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
+  rules:()=>rulesList(),startClock,clockOnPurpose,clockNotice,checkClock,startNow,idleOf,openNotes,scheduleWriting,settleWriting,writingIntent,writingInWindow,refreshQuestions,openReview,draftAnswer,draftWaiting,answerQuestion,companionQuestions:()=>companionQ,evidence,resolveRuleConflict,linkRuleEntry,importRecurring,retireRecurring,autoAdd,exchanges:()=>mem.exchanges.slice(),refreshCalendars,acceptCalendarEvent,linkCalendarEvent,activities:()=>activityList().sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))),applyCalendarChange,rejectCalendarEvent,calendarProposals:d=>calendarProposals(d,taxonomy()),reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
   logSession,endSession,withSpiritId,get leader(){return leader;},ModelQueue,tick,get session(){return session;},
   judgeDay,dismissNote,dismissComment,now:()=>({...ModelQueue.list(),calendar:calendarReading}),openStrip:date=>{stripRequest=date;},takeStripRequest:date=>{if(stripRequest!==date)return false;stripRequest=null;return true;},
   discussNotice:(text)=>{mem.chat.push({role:'assistant',text,at:Date.now()});remember();UI.open('ask');}};
@@ -1411,12 +1435,14 @@ function Stage2SpiritDay({dateKey}){
    e('div',{className:'sp-day-actions'},
     x.kind==='unreconciled'?btn('Review',()=>S.open('reconcile'),{className:'sp-day-accept'}):null,
     x.kind==='questions'?btn('Answer',()=>S.open('questions'),{className:'sp-day-accept'}):null,
+    x.kind==='clock'&&x.entry?btn('Start the clock',()=>{S.startClock(x);refresh();},{className:'sp-day-accept','aria-label':'Start the clock for '+x.entry.label+' until '+xe(x.entry.endMin)}):null,
+    x.kind==='clock'?btn('Yes, on purpose',()=>{S.clockOnPurpose(x);refresh();}):null,
     x.kind==='calendar-moved'?btn('Update',()=>{S.applyCalendarChange(dateKey,x,'update');refresh();},{className:'sp-day-accept'}):null,
     x.kind==='calendar-gone'?btn('Remove',()=>{S.applyCalendarChange(dateKey,x,'remove');refresh();},{className:'sp-day-accept'}):null,
     /^calendar-/.test(x.kind)?btn('Keep',()=>{S.applyCalendarChange(dateKey,x,'keep');refresh();}):null,
     x.kind==='missed'?btn('Ignore',()=>{S.rejectProposal(dateKey,x.ruleId,'ignored');refresh();}):null,
     x.kind==='conflict'?btn('Not today',()=>{S.rejectProposal(dateKey,x.ruleId,'not-today');refresh();},{'aria-label':'Not today: '+x.label}):null,
-    x.kind==='judgment'?btn('Dismiss',()=>{S.dismissNote(dateKey,x.noteId);refresh();}):x.kind==='unreconciled'||x.kind==='questions'||/^calendar-/.test(x.kind)?null:btn('Edit rule',()=>S.editRule(x.ruleId),x.kind==='conflict'?{className:'sp-day-quiet'}:{}),
+    x.kind==='judgment'?btn('Dismiss',()=>{S.dismissNote(dateKey,x.noteId);refresh();}):x.kind==='unreconciled'||x.kind==='questions'||x.kind==='clock'||/^calendar-/.test(x.kind)?null:btn('Edit rule',()=>S.editRule(x.ruleId),x.kind==='conflict'?{className:'sp-day-quiet'}:{}),
     x.kind==='rejected-often'||x.kind==='judgment'?btn('Discuss',()=>S.discussNotice((x.kind==='judgment'?'About '+dateKey+': ':'')+x.text+(x.ruleText?' (your guidance: "'+x.ruleText+'")':''))):null),
    x.kind==='conflict'&&x.overlapping?.length?e('div',{className:'sp-day-overlap'},
     e('small',null,'Already at that time: '+x.overlapping.map(o=>o.label+' ('+xe(o.startMin)+' – '+xe(o.endMin)+')').join(', ')),
