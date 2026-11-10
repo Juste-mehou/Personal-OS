@@ -2,7 +2,7 @@
 // Paste this complete file into the Supabase companion-worker editor.
 /* Portable worker core: Node testable, Deno deployable. No browser secrets. */
 export const OUTPUT_TOKENS=1600;
-export const WORKER_VERSION='web-lookup-1';
+export const WORKER_VERSION='web-lookup-2';
 function outputLimit(value){const n=value??OUTPUT_TOKENS;if(!Number.isInteger(n)||n<128||n>16000)throw Error('INVALID_OUTPUT_TOKEN_CONFIGURATION');return n;}
 function modelProblem(code,diagnostic){const error=Error(code);error.diagnostic=diagnostic;return error;}
 function responseDiagnostic(c,data,limit,text){
@@ -62,6 +62,9 @@ export function profileRegistry(env){
  let list;if(env.COMPANION_PROFILES){try{list=JSON.parse(env.COMPANION_PROFILES);}catch{throw Error('INVALID_PROFILE_JSON');}}
  else list=[{id:'openai',provider:'openai',model:env.COMPANION_MODEL,keyEnv:'OPENAI_API_KEY',inputRate:env.COMPANION_INPUT_USD_PER_MILLION,outputRate:env.COMPANION_OUTPUT_USD_PER_MILLION,...(env.COMPANION_WEB_SEARCH_MAX_CALLS?{webSearch:{maxCalls:Number(env.COMPANION_WEB_SEARCH_MAX_CALLS)}}:{})}];
  if(!Array.isArray(list)||!list.length||list.length>20)throw Error('INVALID_PROFILES');
+ /* COMPANION_WEB_SEARCH_MAX_CALLS also applies to profiles in COMPANION_PROFILES that do not set
+    webSearch themselves, when their provider supports web lookup (others are left as they are). */
+ if(env.COMPANION_WEB_SEARCH_MAX_CALLS&&env.COMPANION_PROFILES)list=list.map(p=>p&&p.webSearch==null&&webAdapters[p?.provider]?{...p,webSearch:{maxCalls:Number(env.COMPANION_WEB_SEARCH_MAX_CALLS)}}:p);
  const profiles={};for(const p of list){
   if(!/^[a-z0-9_-]{1,40}$/.test(p.id)||!['openai','claude','local'].includes(p.provider)||typeof p.model!=='string'||!p.model||p.model.length>120)throw Error('INVALID_PROFILE');
   if(p.keyEnv&&(typeof p.keyEnv!=='string'||! /^[A-Z][A-Z0-9_]{0,80}$/.test(p.keyEnv)||p.keyEnv.startsWith('SUPABASE_')||p.keyEnv.startsWith('COMPANION_')))throw Error('INVALID_PROVIDER_KEY_REFERENCE');

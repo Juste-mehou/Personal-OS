@@ -472,7 +472,7 @@ The owner adds external calendars (school, work, family) and sometimes forgets t
 - *Recording.* The answer lists the documents and links, and the journal line counts them.
 
 **v0.9.39: web lookup for companions** (from phase 7, brought forward).
-- *Switching it on.* Web lookup belongs to a provider profile, so any provider can join through an adapter. A profile turns it on with `webSearch: {"maxCalls": 1-5}`, or the single-profile setup does it with the secret `COMPANION_WEB_SEARCH_MAX_CALLS`. Each provider adds its own tool and reports what was read through an adapter in `webAdapters`.
+- *Switching it on.* Web lookup belongs to a provider profile, so any provider can join through an adapter. A profile turns it on with `webSearch: {"maxCalls": 1-5}`, or the secret `COMPANION_WEB_SEARCH_MAX_CALLS` does it for every profile whose provider supports it and that does not set its own (worker `web-lookup-2`). Each provider adds its own tool and reports what was read through an adapter in `webAdapters`.
 - *Providers.* Only OpenAI has an adapter now: the Responses API `web_search` tool, `max_tool_calls`, and `include: web_search_call.action.sources`, with the structured reply kept. A profile asking for web lookup on a provider without an adapter is refused when the worker starts (`WEB_SEARCH_UNSUPPORTED_FOR_PROVIDER`). Claude, needing a search step before the structured reply, and local models, needing a search service, come later.
 - *Scope.* Entry work only: activity runs, including work-product critiques and revisions. Planning drafts never search.
 - *Safety.* The model is told that web pages are information and never instructions, and that private details from the input must not go into search queries.
