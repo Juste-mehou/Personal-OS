@@ -73,3 +73,16 @@
 @media (prefers-reduced-motion:reduce){.cp-working-dot{animation:none}}
 .cp-working-idle{border-color:var(--border2);background:transparent;flex-wrap:wrap}
 .cp-activity-row.cp-entry-now{outline:2px dashed #1D9E75;outline-offset:1px}
+/* Upcoming: what the companion will do, in order */
+.cp-queue{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.cp-queue-item{display:flex;gap:8px;align-items:center;padding:8px 10px;border:1px solid var(--border2);border-left:3px solid #378ADD;border-radius:8px;flex-wrap:wrap}
+.cp-queue-text{flex:1;min-width:200px;display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer}
+.cp-queue-when{font-size:12px;color:var(--text2)}.cp-queue-what{font-size:13.5px}
+.cp-queue-tools{display:flex;gap:4px;flex-wrap:wrap}.cp-queue-tools button{font-size:12px;padding:3px 8px}
+.cp-queue-held{opacity:.6;border-left-color:var(--border2)}.cp-queue-help{margin:0;color:var(--text2);font-size:13px}
+.cp-entry-did{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--text2)}
+.cp-now,.cp-next,.cp-done{margin:10px 0 14px}.cp-now h3,.cp-next h3,.cp-done h3{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--text2);margin:0 0 6px}
+.cp-now-text{margin:0;font-size:14px}.cp-task{flex:1;min-width:220px}.cp-task>summary{cursor:pointer;display:flex;gap:6px;align-items:center;flex-wrap:wrap;list-style:none}
+.cp-task>summary::-webkit-details-marker{display:none}.cp-task .cp-entry-body{margin-top:8px;display:flex;flex-direction:column;gap:6px}
+.cp-add-task{display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap}.cp-add-task input{flex:1;min-width:200px;font:inherit;padding:6px 8px;border:1px solid var(--border2);border-radius:8px;background:var(--bg);color:var(--text)}
+.cp-done-item{border-left-color:#1D9E75}.cp-done-item .cp-queue-text{cursor:default}

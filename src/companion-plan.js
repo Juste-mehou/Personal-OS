@@ -14,7 +14,7 @@ try{addEventListener('pos-companion-work',e=>{const w=stage2CompanionWorking(e.d
 try{addEventListener('pos-companion-plan',e=>stage2AdoptCompanionPlan(e.detail.companionId,e.detail.revision,e.detail.document));}catch{}
 /* Companion planning and explicit, owner-selected AI entry runs. */
 class CompanionPlan {
- constructor(client,id,records,host,timezone='America/New_York',dayStart='00:00'){Object.assign(this,{client,id,records,host,timezone,dayStart});this.key='pos:companion-plan:'+client.identity+':'+id;this.day=CompanionLife.today(timezone,dayStart);this.view='day';if(!companionPlanningState.has(this.key))companionPlanningState.set(this.key,{saving:false,dirty:false,views:new Set()});this.shared=companionPlanningState.get(this.key);this.shared.views.add(this);for(const name of ['doc','revision','dirty','pending','saving'])Object.defineProperty(this,name,{get:()=>this.shared[name],set:value=>this.shared[name]=value});this.openActivities=new Set();this.reactRoots=[];
+ constructor(client,id,records,host,timezone='America/New_York',dayStart='00:00'){Object.assign(this,{client,id,records,host,timezone,dayStart});this.key='pos:companion-plan:'+client.identity+':'+id;this.day=CompanionLife.today(timezone,dayStart);this.view='tasks';if(!companionPlanningState.has(this.key))companionPlanningState.set(this.key,{saving:false,dirty:false,views:new Set()});this.shared=companionPlanningState.get(this.key);this.shared.views.add(this);for(const name of ['doc','revision','dirty','pending','saving'])Object.defineProperty(this,name,{get:()=>this.shared[name],set:value=>this.shared[name]=value});this.openActivities=new Set();this.reactRoots=[];
   if(!this.shared.watch)this.shared.watch=setInterval(()=>{const live=[...this.shared.views].filter(v=>v.host?.isConnected);if(!live.length||document.visibilityState!=='visible')return;this.client.call({action:'work_status',companionId:this.id}).catch(()=>{}).finally(()=>{for(const v of live)if(v.doc&&(v.underWay()?.id||'')!==v.shownUnderWay&&!(v.host.contains(document.activeElement)&&/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)))v.render();});},30000);}
  get working(){return this.shared.working||null;}
  /* The entry whose time includes now, in the companion's timezone (not done, not a draft). */
@@ -22,7 +22,7 @@ class CompanionPlan {
   const rel=t=>{const [h,m]=String(t||'00:00').split(':').map(Number),[sh,sm]=String(this.dayStart||'00:00').split(':').map(Number);return ((h*60+m)-(sh*60+sm)+1440)%1440;},n=rel(hm);
   return CompanionLife.activitiesFor(this.doc,date,this.dayStart).find(a=>!a.taskDraft&&['planned','doing'].includes(a.status||'planned')&&rel(a.start)<=n&&n<rel(a.start)+(+a.duration||0))||null;}
  /* Shows the entry being worked on: its day, open, in view. */
- showWorking(){const w=this.working,a=w&&this.doc?.activities.find(x=>x.id===w.activityId);if(!a)return;this.view='day';this.day=a.date;this.openActivities.add(a.id);this.render();
+ showWorking(){const w=this.working,a=w&&this.doc?.activities.find(x=>x.id===w.activityId);if(!a)return;this.view='tasks';this.day=a.date;this.openActivities.add(a.id);this.render();
   this.host.querySelector(`[data-activity="${CSS.escape(a.id)}"]`)?.scrollIntoView({block:'center'});}
  async open(){if(this.doc){this.render();if(this.dirty||this.saving||this.pending)return;try{await this.client.call({action:'plan_get',companionId:this.id});}catch{}return;}try{const saved=await this.client.call({action:'plan_get',companionId:this.id});this.revision=saved.revision;this.doc=CompanionLife.normalize(saved.document);this.dirty=false;let draft;try{draft=JSON.parse(localStorage.getItem(this.key));}catch{}
   /* A local draft older than the cloud plan would hide what was added since: keep it aside, show the cloud. */
@@ -154,7 +154,7 @@ class CompanionPlan {
     if(!canApply())throw Error('This draft was based on an older plan or there are unsaved edits. Generate a fresh draft.');
     if(run.draftDay<CompanionLife.today(this.timezone,this.dayStart))throw Error('The draft day has passed. Generate a fresh draft.');
     CompanionLife.approveTomorrow(this.doc,run,rows.filter(row=>row.include.checked).map(row=>row.read()),keepReflection.checked?reflection.value:'',{autoRun:automatic.checked});
-    this.day=run.draftDay;this.view='day';dialog.close();this.render();this.changed();
+    this.view='tasks';dialog.close();this.render();this.changed();
    }catch(e){message.textContent=e.message;}
   },body);
   if(!canApply()){apply.disabled=true;message.textContent=run.error||'The plan has changed since this draft was created. Generate a fresh draft to approve it.';}
@@ -211,37 +211,21 @@ class CompanionPlan {
  render(){CompanionLife.normalize(this.doc);for(const root of this.reactRoots.splice(0))root.unmount();this.host.replaceChildren();
   /* The same views as the owner's schedule; questions are answered in Spirit; the rest is in the companion's menu. */
   const nav=this.node('div',undefined,this.host);nav.className='cp-views';
-  if(!this.goalsOnly){for(const [v,t] of [['day','Today'],['week','Upcoming'],['calendar','Calendar']]){const b=this.button(t,()=>{this.view=v;this.render();},nav);b.setAttribute('aria-pressed',String(this.view===v));}
+  if(!this.goalsOnly){for(const [v,t] of [['tasks','Tasks']]){const b=this.button(t,()=>{this.view=v;this.render();},nav);b.setAttribute('aria-pressed',String(this.view===v));}
    this.button('Goals',()=>this.openGoals?.(),nav);
    const waiting=(this.doc.questions||[]).filter(q=>['open','proposed'].includes(q.status)).length;if(waiting){const q=this.button('Questions · '+waiting,()=>window.PersonalOSSpirit?.open?.('questions'),nav);q.className='cp-questions-link';q.title='Answered in Spirit › Questions';}}
   const menu=this.host.closest('.cp-shell')?.querySelector('.cp-plan-menu');
   if(menu){menu.replaceChildren();const item=(t,fn)=>{const b=this.button(t,()=>{menu.closest('details')?.removeAttribute('open');fn();},menu);Object.assign(b.style,{});b.removeAttribute('style');return b;};
-   item('Taxonomy',()=>{this.view='taxonomy';this.render();});item('Draft tomorrow’s plan',()=>this.tomorrowDraft(true));item('Review tomorrow’s draft',()=>this.tomorrowDraft(false));
-   item('Draft next week',()=>this.tomorrowDraft(true,true));item('Review weekly draft',()=>this.tomorrowDraft(false,true));item('Refresh AI results',()=>this.refreshResults());}
+   item('Taxonomy',()=>{this.view='taxonomy';this.render();});}
   /* Saving problems only: retry, keep a copy, or reload. */
   if(this.shared.blocked||this.shared.saveError){const recovery=this.node('div',undefined,this.host);recovery.className='cp-plan-recovery';this.node('span','Not saved to the cloud. ',recovery);
    this.button('Retry saving',()=>{this.shared.blocked=false;this.save();},recovery);
    this.button('Download draft',()=>{const b=new Blob([JSON.stringify({revision:this.revision,document:this.doc},null,2)],{type:'application/json'});const u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download='companion-planning-draft.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1500);},recovery);
    this.button('Reload cloud plan',async()=>{if(this.saving)return;if(this.dirty&&!confirm('Discard this local draft and reload the saved version? Download it first to keep a copy.'))return;localStorage.removeItem(this.key);this.pending=null;this.doc=null;this.dirty=false;await this.open();},recovery);}
-  /* Working now: which entry, since when, and a way to see it. */
-  const w=this.working,wa=w&&this.doc?.activities.find(x=>x.id===w.activityId);
-  /* Not running an AI step right now: what its schedule has under way, and what it finished last. */
-  this.shownUnderWay=this.underWay()?.id||'';
-  if(!wa&&!this.goalsOnly&&this.doc){const now=this.underWay(),runs=this.shared.runs||[],first=a=>String(a?.note||'').split('\n').map(x=>x.trim()).find(Boolean)||a?.title||'an entry';
-   const done=runs.filter(r=>r.activityId&&r.state==='completed').sort((x,y)=>String(y.updated_at).localeCompare(String(x.updated_at)))[0],da=done&&this.doc.activities.find(x=>x.id===done.activityId);
-   if(now||da){const bar=this.node('div',undefined,this.host);bar.className='cp-working-now cp-working-idle';bar.setAttribute('role','status');
-    if(now){const ran=runs.some(r=>r.activityId===now.id&&r.state==='completed')||String(now.result||'').trim();
-     this.node('span','Now in its schedule: '+now.start+' · '+first(now).slice(0,120)+' · '+(ran?'done':now.autoRun===true?'not started yet':'does not run on its own'),bar);
-     if(!(this.view==='day'&&this.day===now.date))this.button('Show it',()=>{this.view='day';this.day=now.date;this.openActivities.add(now.id);this.render();},bar);}
-    if(da){const t=new Date(done.updated_at);this.node('span',(now?' Last finished: ':'Nothing under way. Last finished: ')+da.start+' · '+first(da).slice(0,80)+' at '+t.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}),bar);}}}
-  if(wa&&!this.goalsOnly){const bar=this.node('div',undefined,this.host);bar.className='cp-working-now';bar.setAttribute('role','status');const dot=this.node('span','',bar);dot.className='cp-working-dot';
-   const what=String(wa.note||'').split('\n').map(x=>x.trim()).find(Boolean)||wa.title||'an entry',mins=Math.max(0,Math.round((Date.now()-w.since)/60000));
-   this.node('span',(w.state==='queued'?'Starting: ':'Working now on: ')+wa.start+' · '+what.slice(0,140)+(w.state==='queued'?'':mins?` (for ${mins} min)`:' (just started)'),bar);
-   if(!(this.view==='day'&&this.day===wa.date))this.button('Show it',()=>this.showWorking(),bar);}
   this.status=this.node('p',this.message||(this.dirty?'Saving…':''),this.host);this.status.className='cp-plan-status';this.status.setAttribute('role','status');
   /* A review asked for from Spirit (a drafted plan or an AI version) opens once the plan is here. */
   const pend=window.stage2CompanionPending?.[this.id];if(pend&&this.doc){delete window.stage2CompanionPending[this.id];setTimeout(()=>pend(this),0);}
- if(this.view==='questions'){this.view='day';}if(this.view==='calendar'){this.calendar();return;}if(['day','week'].includes(this.view))this.activities();else if(this.view==='goals')this.goals();else this.taxonomy();}
+ if(this.view==='questions'){this.view='day';}if(this.view==='calendar'){this.calendar();return;}if(this.view==='tasks')this.tasks();else if(['day','week'].includes(this.view))this.activities();else if(this.view==='goals')this.goals();else this.taxonomy();}
  end(a){const [h,m]=a.start.split(':').map(Number),end=h*60+m+a.duration;return String(Math.floor(end/60)%24).padStart(2,'0')+':'+String(end%60).padStart(2,'0')+(end>=1440?' (+1 day)':'');}
  calendar(){const host=this.node('div',undefined,this.host),entries={};for(const a of this.doc.activities)(entries[CompanionLife.dayFor(a.date,a.start,this.dayStart)]??=[]).push({id:a.id,activityId:a.categoryId,durationMin:a.duration,note:a.note,startTime:a.start,locked:a.locked});const taxonomy=this.tree();const root=_.createRoot(host);this.reactRoots.push(root);root.render(g.createElement(Stage2CompanionCalendar,{allEntries:entries,taxonomy,selectedDate:this.day,setSelectedDate:d=>this.day=d,setLogTab:()=>{root.unmount();this.view='day';this.render();},places:[],stays:[],nodeNotes:{}}));}
  tree(){const colors={work:'#378ADD',relationships:'#D85A30',self:'#1D9E75',overhead:'#888780'},buckets={work:'work',relationships:'rel',self:'self',overhead:'overhead'};const children=(parent,root,depth)=>this.doc.categories.filter(c=>(c.parentId||c.root)===parent).map(c=>({id:c.id,label:c.title,bucket:buckets[root],color:colors[root],level:depth,archived:!!c.archived,children:children(c.id,root,depth+1)}));return this.doc.roots.map(r=>({id:r.id,label:r.name,bucket:buckets[r.id],color:colors[r.id],level:1,children:children(r.id,r.id,2)}));}
@@ -266,29 +250,98 @@ class CompanionPlan {
     const color=tree.find(r=>r.id===this.root(a))?.color||'var(--border2)';card.style.setProperty('--cp-color',color);
     const summary=this.node('summary',undefined,card);const when=this.node('span',a.start,summary);when.className='cp-entry-start';
     const body=this.node('span',undefined,summary);body.className='cp-entry-heading';const name=choices.find(([id])=>id===a.categoryId)?.[1]||'Choose an activity';this.node('strong',name.split(' / ').at(-1),body);
-    const meta=this.node('span',a.start+'–'+this.end(a)+' · '+a.duration+'m'+(a.locked?' · 🔒':'')+(a.status&&a.status!=='planned'?' · '+a.status:''),body);meta.className='cp-entry-time';
+    const meta=this.node('span',a.duration+' min'+(a.status&&a.status!=='planned'?' · '+a.status:'')+(a.autoRun===false&&(a.status||'planned')==='planned'&&!a.taskDraft?' · held':''),body);meta.className='cp-entry-time';
     const blocked=CompanionLife.blockers(this.doc,a);if(blocked.length){const b=this.node('span','waiting on you',body);b.className='cp-entry-flag';}
     if(workingNow){const b=this.node('span',this.working.state==='queued'?'starting':'working on it now',body);b.className='cp-entry-flag cp-entry-working-flag';}
     if(a.taskDraft){const b=this.node('span','draft, waiting for your review in Spirit',body);b.className='cp-entry-flag';}else if(a.spiritAdded){const b=this.node('span','added by Spirit',body);b.className='cp-entry-flag cp-entry-spirit';}
     if(a.note){const short=this.node('span',a.note,body);short.className='cp-entry-note';}
-    card.addEventListener('input',()=>{meta.textContent=a.start+'–'+this.end(a)+' · '+a.duration+'m'+(a.locked?' · 🔒':'');when.textContent=a.start;});
+    card.addEventListener('input',()=>{meta.textContent=a.duration+' min';when.textContent=a.start;});
     const inner=this.node('div',undefined,card);inner.className='cp-entry-body';
     const compact=this.node('div',undefined,inner);compact.className='cp-entry-fields';this.categoryField(compact,a);this.field(compact,'Date',a,'date','date');this.field(compact,'Start',a,'start','time');this.field(compact,'Minutes',a,'duration','number');
-    /* Any entry may run on its own at its time (since migration 029). */
-    const auto=this.node('label',undefined,compact);auto.className='cp-check';const autoBox=this.node('input',undefined,auto);autoBox.type='checkbox';autoBox.checked=a.autoRun===true;autoBox.onchange=()=>{a.autoRun=autoBox.checked;this.changed();};this.node('span','Runs on its own',auto);auto.title='The companion starts this entry by itself at its time.';
-    const lock=this.node('label',undefined,compact);lock.className='cp-check';const check=this.node('input',undefined,lock);check.type='checkbox';check.checked=!!a.locked;check.onchange=()=>{a.locked=check.checked;this.changed();};this.node('span','Locked',lock);
-    const line=this.node('div',undefined,inner);line.className='cp-entry-fields';this.field(line,'Status',a,'status','text',['planned','doing','completed','blocked','cancelled'].map(v=>[v,v]));this.field(line,'Goal',a,'goalId','text',[['','No linked goal'],...this.doc.goals.map(g=>[g.id,g.title])]);
-    this.field(inner,'Note',a,'note','textarea');this.field(inner,'Result',a,'result','textarea');
-    if(String(a.result||'').trim()){const read=this.node('div',undefined,inner);read.className='cp-entry-actions';this.button('Read the result',()=>stage2OpenReader({title:(choices.find(([id])=>id===a.categoryId)?.[1]||'Result').split(' / ').at(-1)+' · '+a.date,text:a.result,share:(name,text)=>stage2CompanionShareLink(this.client,{companionId:this.id,activityId:a.id},name,text)}),read);}
+    this.field(inner,'Note',a,'note','textarea');
     if(blocked.length){const w=this.node('p',undefined,inner);w.className='cp-entry-waiting';w.append('Waiting on you: '+blocked.map(q=>q.title).join('; ')+' ');const go=this.button('Answer in Spirit',()=>window.PersonalOSSpirit?.open?.('questions'),w);go.className='cp-link';}
-    const actions=this.node('div',undefined,inner);actions.className='cp-entry-actions';this.aiStep(actions,a);
+    
+    if(String(a.result||'').trim()){const did=this.node('div',undefined,inner);did.className='cp-entry-did';this.node('span','What it did: '+String(a.result).replace(/^AI run \S+\s*/,'').split('\n').map(x=>x.trim()).find(Boolean)?.slice(0,160),did);
+     this.button('Read',()=>stage2OpenReader({title:(choices.find(([id])=>id===a.categoryId)?.[1]||'Result').split(' / ').at(-1)+' · '+a.date,text:a.result,share:(name,text)=>stage2CompanionShareLink(this.client,{companionId:this.id,activityId:a.id},name,text)}),did);}
     this.attachments(inner,a);
-    const more=this.node('details',undefined,inner);more.className='cp-entry-options';this.node('summary','More',more);
-    this.button('Duplicate',()=>{const copy=structuredClone(a);copy.id=crypto.randomUUID();copy.status='planned';copy.result='';copy.attachments=[];copy.autoRun=false;for(const k of ['sourcePlanningRunId','productId','baseVersionId','critiqueVersionId','productStage','productResultBaseline','dismissedProposalRunIds','aiSources'])delete copy[k];this.doc.activities.splice(this.doc.activities.indexOf(a)+1,0,copy);this.openActivities.add(copy.id);this.changed();this.render();},more);
-    this.button('Delete',async()=>{if((this.doc.questions||[]).some(q=>(q.activityIds||[]).includes(a.id))){this.setStatus('This entry has linked questions. Resolve them before deleting it.');return;}
-     try{const files=await this.client.call({action:'files_list',companionId:this.id,activityId:a.id});if(files.activityHasFiles){this.setStatus('This activity has attached files. You can cancel it instead.');return;}}
-     catch(e){if(!/Saved activity not found|PGRST202|pos_companion_files_v1|schema cache/.test(e.message)){this.setStatus(e.message);return;}}
-     if(!this.doc.activities.includes(a))return;if(confirm('Delete this activity? Saved cloud versions retain its earlier history.')){this.doc.activities=this.doc.activities.filter(x=>x.id!==a.id);this.openActivities.delete(a.id);this.changed();this.render();}},more);}}}
+    const more=this.node('details',undefined,inner);more.className='cp-entry-options';this.node('summary','More',more);this.field(more,'Goal',a,'goalId','text',[['','No linked goal'],...this.doc.goals.map(g=>[g.id,g.title])]);
+    this.button('Delete',()=>this.removeEntry(a),more);}}}
+ /* Delete an entry (not one with linked questions or attached files). */
+ async removeEntry(a,ask=true){const cancel=why=>{a.status='cancelled';a.autoRun=false;this.changed();this.render();this.setStatus(why+', so it was cancelled instead of deleted.');return true;};
+     if((this.doc.questions||[]).some(q=>(q.activityIds||[]).includes(a.id)))return cancel('It has linked questions');
+     try{const files=await this.client.call({action:'files_list',companionId:this.id,activityId:a.id});if(files.activityHasFiles)return cancel('It has attached files');}
+     catch(e){if(!/Saved activity not found|PGRST202|pos_companion_files_v1|schema cache/.test(e.message)){this.setStatus(e.message);return false;}}
+     if(!this.doc.activities.includes(a))return false;if(!ask||confirm('Delete this activity? Saved cloud versions retain its earlier history.')){this.doc.activities=this.doc.activities.filter(x=>x.id!==a.id);this.openActivities.delete(a.id);this.changed();this.render();return true;}return false;}
+ /* ── what the companion will do, in order ─────────────────────────────────
+    Every entry runs on its own at its time unless held. Upcoming lists what is left, from now on, in
+    the order it will run; each can be moved up or down (they trade places), run now, held or
+    resumed, and removed. The running one is marked. */
+ nowHere(){const date=CompanionLife.today(this.timezone,this.dayStart);let t='00:00';try{t=new Intl.DateTimeFormat('en-GB',{timeZone:this.timezone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date());}catch{}return {date,time:t};}
+ rel(t){const [h,m]=String(t||'00:00').split(':').map(Number),[sh,sm]=String(this.dayStart||'00:00').split(':').map(Number);return ((h*60+m)-(sh*60+sm)+1440)%1440;}
+ clock(r){const [sh,sm]=String(this.dayStart||'00:00').split(':').map(Number),v=(sh*60+sm+r)%1440;return String(Math.floor(v/60)).padStart(2,'0')+':'+String(v%60).padStart(2,'0');}
+ async runNow(a){const today=this.nowHere().date,w=this.working;a.autoRun=true;delete a.ended;delete a.began;
+  /* While another task runs, it goes next in line; otherwise it starts now. */
+  if(w&&w.activityId!==a.id){CompanionLife.queueMove(this.doc,a.id,1,today);this.changed();this.render();return;}
+  CompanionLife.queueMove(this.doc,a.id,0,today);this.changed();this.render();
+  try{await this.runActivity(a);}catch(e){this.setStatus(e.message);}this.client.call({action:'work_status',companionId:this.id}).catch(()=>{});}
+ hold(a,on){a.autoRun=!on;this.changed();this.render();}
+ /* The companion's one screen: Now (what it is doing, or why not), Next (its list, in order, with
+    the owner's controls), Done (today and yesterday, with when and what it did). */
+ tasks(){const tz=this.timezone,today=this.nowHere().date,q=CompanionLife.queue(this.doc),w=this.working,local=(()=>{const n=this.nowHere();return n.date+'T'+n.time;})();
+  const first=a=>String(a.note||'').replace(/^Draft this task:\s*/,'').split('\n').map(x=>x.trim()).find(Boolean)||'(no note yet)';
+  const fmt=t=>t?new Date(t).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'';
+  /* Now */
+  const now=this.node('section',undefined,this.host);now.className='cp-now';this.node('h3','Now',now);
+  const wa=w&&this.doc.activities.find(x=>x.id===w.activityId);
+  if(wa){const bar=this.node('div',undefined,now);bar.className='cp-working-now';bar.setAttribute('role','status');this.node('span','',bar).className='cp-working-dot';const mins=Math.max(0,Math.round((Date.now()-w.since)/60000));
+   this.node('span',(w.state==='queued'?'Starting: ':'Working on: ')+first(wa).slice(0,160)+(w.state==='queued'?'':mins?` (for ${mins} min)`:' (just started)'),bar);}
+  else{const ready=q.find(a=>CompanionLife.readiness(this.doc,a,local)==='ready'),st=window.PersonalOSSpirit?.companionState?.(this.id);
+   this.node('p',ready?`Nothing running. Next up: ${first(ready).slice(0,140)} (starts within a minute).`:st&&st.state!=='active'&&st.state!=='working'?st.title:q.length?'Nothing ready: everything in its list is on hold, waiting on you, or not before a later time.':'Nothing to do: its list is empty.',now).className='cp-now-text';}
+  /* Next */
+  const next=this.node('section',undefined,this.host);next.className='cp-next';this.node('h3','Next',next);
+  const ol=this.node('ol',undefined,next);ol.className='cp-queue';
+  q.forEach((a,i)=>{const running=wa?.id===a.id,ready=CompanionLife.readiness(this.doc,a,local),li=this.node('li',undefined,ol);li.className='cp-queue-item';li.dataset.activity=a.id;
+   if(running)li.classList.add('cp-entry-working');if(ready==='held')li.classList.add('cp-queue-held');
+   const card=this.node('details',undefined,li);card.className='cp-task';card.open=this.openActivities.has(a.id);card.ontoggle=()=>card.open?this.openActivities.add(a.id):this.openActivities.delete(a.id);
+   const sum=this.node('summary',undefined,card);this.node('span',first(a).slice(0,200),sum).className='cp-queue-what';
+   const flag={held:'on hold',blocked:'waiting on you',later:'not before '+String(a.notBefore||'').replace('T',' '),draft:'being drafted, review in Spirit','no-note':'needs a note','no-activity':'needs an activity'}[ready];
+   if(running){const f=this.node('span',w.state==='queued'?'starting':'working on it now',sum);f.className='cp-entry-flag cp-entry-working-flag';}else if(flag)this.node('span',flag,sum).className='cp-entry-flag';
+   if(a.spiritAdded&&!a.taskDraft)this.node('span','added by Spirit',sum).className='cp-entry-flag cp-entry-spirit';
+   /* Its details: what to do, not before, files; activity, goal and delete under More. */
+   const body=this.node('div',undefined,card);body.className='cp-entry-body';this.field(body,'Note',a,'note','textarea');
+   const nb=this.node('label',undefined,body);nb.className='cp-field';this.node('span','Not before (optional)',nb);const nbIn=this.node('input',undefined,nb);nbIn.type='datetime-local';nbIn.value=a.notBefore||'';nbIn.onchange=()=>{a.notBefore=nbIn.value||'';if(!a.notBefore)delete a.notBefore;this.changed();this.render();};
+   const blocked=CompanionLife.blockers(this.doc,a);if(blocked.length){const wq=this.node('p',undefined,body);wq.className='cp-entry-waiting';wq.append('Waiting on you: '+blocked.map(x=>x.title).join('; ')+' ');const go=this.button('Answer in Spirit',()=>window.PersonalOSSpirit?.open?.('questions'),wq);go.className='cp-link';}
+   if(['critique','revision'].includes(a.productStage)&&this.doc.products?.some(p=>p.id===a.productId))this.button('Review the AI\'s '+a.productStage,()=>this.reviewVersionProposal(a),body).classList.add('cp-primary');
+   this.attachments(body,a);
+   const more=this.node('details',undefined,body);more.className='cp-entry-options';this.node('summary','More',more);this.categoryField(more,a);this.field(more,'Goal',a,'goalId','text',[['','No linked goal'],...this.doc.goals.map(g=>[g.id,g.title])]);this.button('Delete',()=>this.removeEntry(a),more);
+   /* The owner's controls. */
+   const tools=this.node('div',undefined,li);tools.className='cp-queue-tools';
+   const up=this.button('↑',()=>{CompanionLife.queueMove(this.doc,a.id,i-1,today);this.changed();this.render();},tools);up.disabled=i===0||running||q[i-1]?.id===wa?.id;up.setAttribute('aria-label','Move up: '+first(a));
+   const down=this.button('↓',()=>{CompanionLife.queueMove(this.doc,a.id,i+1,today);this.changed();this.render();},tools);down.disabled=i===q.length-1||running;down.setAttribute('aria-label','Move down: '+first(a));
+   if(!running&&!a.taskDraft){const r=this.button(wa?'Run next':'Run now',()=>this.runNow(a),tools);r.disabled=!!this.shared.running;r.setAttribute('aria-label',(wa?'Run next: ':'Run now: ')+first(a));
+    this.button(a.autoRun===false?'Resume':'Hold',()=>this.hold(a,a.autoRun!==false),tools).setAttribute('aria-label',(a.autoRun===false?'Resume: ':'Hold: ')+first(a));
+    this.button('Remove',()=>this.removeEntry(a),tools).setAttribute('aria-label','Remove: '+first(a));}});
+  /* Add a task: as written, or drafted by its AI for review in Spirit. */
+  const add=this.node('div',undefined,next);add.className='cp-add-task';const line=this.node('input',undefined,add);line.placeholder='Add a task in a line…';line.setAttribute('aria-label','New task');line.value=this.newTask||'';line.oninput=()=>{this.newTask=line.value;};
+  const status=this.node('small','',add);status.className='cp-ai-state';
+  this.button('Add',()=>{const text=line.value.trim();if(text.length<3){status.textContent='Write the task first.';return;}
+   const cats=[...(this.doc.categories||[]).filter(x=>!x.archived),...(this.doc.roots||[])],recent=[...this.doc.activities].reverse().find(x=>cats.some(c=>c.id===x.categoryId));
+   const a={id:crypto.randomUUID(),title:'New activity',categoryId:recent?.categoryId||'work',goalId:recent?.goalId||'',date:today,start:'00:00',duration:30,status:'planned',note:text,writing:'',result:'',locked:false,autoRun:true,recordId:''};
+   CompanionLife.queueInsert(this.doc,a,{date:today});this.newTask='';this.changed();this.render();},add).classList.add('cp-primary');
+  this.button('Have its AI draft it',async()=>{const text=line.value.trim();if(text.length<3){status.textContent='Write the task first.';return;}status.textContent='Sending to its AI…';
+   try{await this.requireSavedPlan();const r=await window.PersonalOSSpirit.draftTask(this.id,text);if(!r.ok){status.textContent=r.reason;return;}this.newTask='';await this.client.call({action:'plan_get',companionId:this.id});status.textContent='Its AI is drafting it; review it in Spirit › Companions.';}catch(e){status.textContent=e.message;}},add);
+  /* Done: today and yesterday, latest first. */
+  const runs=this.shared.runs||[],yest=(()=>{const d=new Date(today+'T12:00:00');d.setDate(d.getDate()-1);return d.toISOString().slice(0,10);})();
+  const when=a=>{const r=runs.filter(x=>x.activityId===a.id&&['completed','partial','waiting_for_owner'].includes(x.state)).sort((x,y)=>String(y.updated_at).localeCompare(String(x.updated_at)))[0];return {began:a.began||r?.created_at||'',ended:a.ended||r?.updated_at||''};};
+  const done=this.doc.activities.filter(a=>!a.taskDraft&&(String(a.result||'').trim()||a.status==='completed')).map(a=>({a,...when(a)})).filter(x=>{const d=(x.ended||'').slice(0,10)||x.a.date;return d>=yest;}).sort((x,y)=>String(y.ended||y.a.date).localeCompare(String(x.ended||x.a.date)));
+  const dn=this.node('section',undefined,this.host);dn.className='cp-done';this.node('h3','Done',dn);
+  if(!done.length)this.node('p','Nothing finished today or yesterday.',dn).className='cp-now-text';
+  const ul=this.node('ul',undefined,dn);ul.className='cp-queue';
+  for(const {a,began,ended} of done.slice(0,30)){const li=this.node('li',undefined,ul);li.className='cp-queue-item cp-done-item';li.dataset.activity=a.id;
+   const said=String(a.result||'').replace(/^AI run \S+\s*/,'').split('\n').map(x=>x.trim()).find(Boolean)||'';
+   const t=this.node('div',undefined,li);t.className='cp-queue-text';this.node('span',(ended&&ended.slice(0,10)!==today?'Yesterday ':'')+(began?fmt(began)+'–':'')+fmt(ended)+(ended?'':a.date),t).className='cp-queue-when';
+   this.node('span',first(a).slice(0,160),t).className='cp-queue-what';if(said)this.node('small','What it did: '+said.slice(0,200),t).className='cp-entry-did';
+   if(String(a.result||'').trim())this.button('Read',()=>stage2OpenReader({title:first(a).slice(0,80),text:a.result,share:(name,text)=>stage2CompanionShareLink(this.client,{companionId:this.id,activityId:a.id},name,text)}),li);}}
  /* One AI button per entry: the next step of its work product (start it, critique the current
     version, revise from the critique), run by the companion's AI; when the AI's version is ready,
     the same place offers it for review. */

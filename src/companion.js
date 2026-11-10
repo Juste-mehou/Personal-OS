@@ -59,7 +59,7 @@ function stage2OpenCompanions(link=null){
  const tabs=el('nav',undefined,'cp-menu-list');tabs.setAttribute('aria-label','Companion tools');legacy.append(tabs);const planMenu=el('div',undefined,'cp-plan-menu');tabs.append(planMenu);
  const content=el('div',undefined,'cp-content');shell.append(content);
  const names={plan:'Day & goals',desk:'Overview',matter:'Legacy goals',task:'Legacy assignments',question:'Legacy questions',memory:'Legacy memory',work:'Work routine',runs:'Work history',notifications:'Notifications',settings:'Instructions',history:'Change history'};
- for(const key of ['settings','work','notifications','runs','history'])button(names[key],()=>{legacy.removeAttribute('open');navigate(async()=>{mode=key;if(key==='history'){historyBefore=null;historyEvents=[];await loadHistory();}else render();});},tabs);
+ for(const key of ['settings','work','runs','history'])button(names[key],()=>{legacy.removeAttribute('open');navigate(async()=>{mode=key;if(key==='history'){historyBefore=null;historyEvents=[];await loadHistory();}else render();});},tabs);
  button('New companion',()=>{legacy.removeAttribute('open');navigate(()=>editConfig());},tabs);
  function message(text,error=false){status.textContent=text;status.dataset.error=String(error);status.hidden=!error&&!/^Loading|^Connecting|^Saving|^Wait/.test(text);stage2Workspaces.update();}
  function keepDraft(){return !dirty||confirm('Discard this unsaved companion draft?');}

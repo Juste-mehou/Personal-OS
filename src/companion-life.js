@@ -7,6 +7,24 @@ const CompanionLife={
  reflections(doc,rows,goalId=''){const goals=new Set(rows.flatMap(a=>[...this.ancestors(doc,a.goalId)]));if(goalId)for(const id of this.ancestors(doc,goalId))goals.add(id);const ids=new Set(rows.map(a=>a.id));return(doc.reflections||[]).filter(r=>!(r.goalId||r.activityId)||goals.has(r.goalId)||ids.has(r.activityId)).sort((a,b)=>(a.to||a.date||a.from||'').localeCompare(b.to||b.date||b.from||''));},
  ancestors(doc,id){const seen=new Set();while(id&&!seen.has(id)){seen.add(id);id=doc.goals.find(g=>g.id===id)?.parentId;}return seen;},
  blockers(doc,a){const goals=this.ancestors(doc,a.goalId);return(doc.questions||[]).filter(q=>q.blocking&&q.status!=='validated'&&((q.activityIds||[]).includes(a.id)||(q.goalIds||[]).some(id=>goals.has(id))));},
+ /* ── the list (v0.9.56) ────────────────────────────────────────────────────
+    A companion works through its tasks in order, one at a time, as soon as the previous one is done.
+    The order is kept in each task's date and start (the server takes ready tasks by date, then
+    start); they are no longer times. A task is in the list while planned and not done. */
+ inQueue(a){return (a.status||'planned')==='planned'&&!String(a.result||'').trim();},
+ queueKey(a){return String(a.date||'')+' '+String(a.start||'');},
+ queue(doc){return (doc.activities||[]).filter(a=>this.inQueue(a)).sort((x,y)=>this.queueKey(x).localeCompare(this.queueKey(y))||String(x.id).localeCompare(String(y.id)));},
+ /* Writes the list's order into its tasks: date = the given day, start = 00:00, 00:01, … */
+ rekey(list,date){list.forEach((a,i)=>{a.date=date;a.start=String(Math.floor(i/60)%24).padStart(2,'0')+':'+String(i%60).padStart(2,'0');if(!(+a.duration>0))a.duration=30;});return list;},
+ /* Puts a task in the list: at the end, first, or right after another task. */
+ queueInsert(doc,entry,{after=null,first=false,date}={}){const q=this.queue(doc).filter(a=>a.id!==entry.id);let i=first?0:q.length;if(after){const k=q.findIndex(a=>a.id===after);if(k>=0)i=k+1;}
+  q.splice(i,0,entry);if(!doc.activities.includes(entry))doc.activities.push(entry);return this.rekey(q,date);},
+ /* Moves a task to a position in the list (0 = first). */
+ queueMove(doc,id,to,date){const q=this.queue(doc),k=q.findIndex(a=>a.id===id);if(k<0)return q;const [a]=q.splice(k,1);q.splice(Math.max(0,Math.min(q.length,to)),0,a);return this.rekey(q,date);},
+ /* Whether a task can start now: not held, not a draft, not waiting on a blocking question, has a note and an activity, and past its "not before" (companion's local time, "YYYY-MM-DDTHH:MM"). */
+ readiness(doc,a,localNow){const cats=new Set([...(doc.roots||[]).map(r=>r.id),...(doc.categories||[]).filter(x=>!x.archived).map(x=>x.id)]);
+  if(a.taskDraft)return 'draft';if(a.autoRun===false)return 'held';if(this.blockers(doc,a).length)return 'blocked';if(!String(a.note||'').trim())return 'no-note';if(!cats.has(a.categoryId))return 'no-activity';
+  if(a.notBefore&&localNow&&String(a.notBefore)>localNow)return 'later';return 'ready';},
  offsetDay(day,offset){return PersonalOSKernel.addDays(day,offset);},
  dayFor(date,start,cutoff='00:00'){return PersonalOSKernel.logicalDay(date,start,cutoff);},
  today(zone,cutoff='00:00',now=new Date()){return PersonalOSKernel.logicalToday(zone,cutoff,now);},

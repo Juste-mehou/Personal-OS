@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.47, November 10, 2026 (what is under way between AI steps; old notes and briefs; drafted tasks that do not come back; v0.9.55)
+**Revision:** 6.48, November 10, 2026 (companions work through a list, not a calendar; v0.9.56, migration 030)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -589,6 +589,15 @@ Opening the menu or a companion asks Spirit for a fresh check (at most every 5 m
 - *The odd brief, already saved.* Notes and briefs saved before 0.9.54 stayed until something changed the day. Saved keep-in-mind notes now pass the same check before being shown, the day is weighed again with the new prompt, and briefs in the old format are rewritten.
 - *Drafted tasks that never come back.* Each one says where it stands: drafting, could not draft (with the error), ran but sent no draft back (with what it wrote), or never reached its AI. **Ask again**, **Send now**, **Use my line as is** and **Discard** are offered as they fit. The worker reports its generation in its status line ("… · g55"); a worker without it (deployed before 0.9.55) is reported in Spirit › Companions as needing redeploying.
 - *Deploy.* Redeploy the worker (`dashboard.ts`); no migration.
+
+**v0.9.56: companions work through a list, not a calendar.**
+- *Why.* An AI step takes minutes, not the hour blocked on a calendar, so time slots mostly produced idle time ("Start it now" existed to work around it). What the owner needs from a companion is what it is doing, what is next, what it finished and when, and what it needs from him.
+- *The list.* Each companion keeps one ordered list of tasks (planned, not done). Whenever nothing is running, the worker takes the first task that is ready: not held, not a task still being drafted, not waiting on a blocking question, with a note and an activity, and past its optional **not before** ("YYYY-MM-DDTHH:MM", companion's time). The next starts within a minute of the last finishing, day and night, up to the daily budget. The list's order is kept in each task's date and start (00:00, 00:01, …), which the server already sorts by; they are no longer times (migration 030 removes the time window from `automatic_window`).
+- *When.* Each finished task records when it began and ended (from its run), shown in Done. A run whose result could not be saved because the plan changed while it ran has its summary written to the task by Spirit, so the task leaves the list.
+- *The companion's screen.* **Now** (working on what, for how long; or what is next, or why nothing is ready), **Next** (the list: ↑ ↓, Run now / Run next, Hold / Resume, Remove; a task opens to its note, not before, files, and More: activity, goal, delete; at the bottom, add a task in a line, as written or drafted by its AI), **Done** (today and yesterday: began–ended, what it did, Read). Gone: Today, Upcoming and Calendar for companions, times and minutes, "Runs on its own", Locked, the status field, the work-product buttons, Duplicate, and the menu's plan-draft items, Refresh AI results and Notifications.
+- *Spirit.* Follow-ups go first in the list; tasks given through Spirit go last; approving a draft keeps its place. Idle now means nothing is ready: on hold, waiting on an answer, not before a later time, the budget, or an empty list. An empty list asks the companion, once a day, to propose its next tasks (its plan draft, now worded as an ordered list), reviewed in Spirit. Ready work that has not started 3 minutes after Spirit saw it is reported as stuck. The due-time checks and "Start it now" are gone, and so is the list of time checks in Coming up.
+- *Switching.* Migration 030 puts every planned, not-done task that ran on its own on hold (new revision and saved version); the owner resumes or removes them.
+- *Deploy.* Apply migration 030, then redeploy the worker (`dashboard.ts`, `queue-1`, generation 56).
 
 ### 11.2 Handoffs: Spirit as your delegate
 
