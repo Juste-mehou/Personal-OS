@@ -8,14 +8,19 @@ function stage2AdoptCompanionPlan(companionId,revision,document){for(const [key,
 function stage2CompanionWorking(runs){const r=(runs||[]).find(x=>x.state==='generating')||(runs||[]).find(x=>x.state==='queued');
  return r&&r.activityId?{activityId:r.activityId,runId:r.id,state:r.state,since:Date.parse(r.created_at||r.updated_at)||Date.now()}:null;}
 try{addEventListener('pos-companion-work',e=>{const w=stage2CompanionWorking(e.detail.runs);for(const [key,st] of companionPlanningState){if(!key.endsWith(':'+e.detail.companionId))continue;
-  const same=JSON.stringify({...w,since:0})===JSON.stringify({...st.working,since:0});st.working=w;if(same||!st.doc)continue;
+  const lastDone=(e.detail.runs||[]).filter(r=>r.activityId&&r.state==='completed').sort((x,y)=>String(y.updated_at).localeCompare(String(x.updated_at)))[0]?.id||'';
+  const same=JSON.stringify({...w,since:0})===JSON.stringify({...st.working,since:0})&&st.lastDone===lastDone;st.working=w;st.runs=e.detail.runs;st.lastDone=lastDone;if(same||!st.doc)continue;
   for(const v of st.views)if(v.host?.isConnected&&!(v.host.contains(document.activeElement)&&/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)))v.render();}});}catch{}
 try{addEventListener('pos-companion-plan',e=>stage2AdoptCompanionPlan(e.detail.companionId,e.detail.revision,e.detail.document));}catch{}
 /* Companion planning and explicit, owner-selected AI entry runs. */
 class CompanionPlan {
  constructor(client,id,records,host,timezone='America/New_York',dayStart='00:00'){Object.assign(this,{client,id,records,host,timezone,dayStart});this.key='pos:companion-plan:'+client.identity+':'+id;this.day=CompanionLife.today(timezone,dayStart);this.view='day';if(!companionPlanningState.has(this.key))companionPlanningState.set(this.key,{saving:false,dirty:false,views:new Set()});this.shared=companionPlanningState.get(this.key);this.shared.views.add(this);for(const name of ['doc','revision','dirty','pending','saving'])Object.defineProperty(this,name,{get:()=>this.shared[name],set:value=>this.shared[name]=value});this.openActivities=new Set();this.reactRoots=[];
-  if(!this.shared.watch)this.shared.watch=setInterval(()=>{const live=[...this.shared.views].filter(v=>v.host?.isConnected);if(!live.length||document.visibilityState!=='visible')return;this.client.call({action:'work_status',companionId:this.id}).catch(()=>{});},30000);}
+  if(!this.shared.watch)this.shared.watch=setInterval(()=>{const live=[...this.shared.views].filter(v=>v.host?.isConnected);if(!live.length||document.visibilityState!=='visible')return;this.client.call({action:'work_status',companionId:this.id}).catch(()=>{}).finally(()=>{for(const v of live)if(v.doc&&(v.underWay()?.id||'')!==v.shownUnderWay&&!(v.host.contains(document.activeElement)&&/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)))v.render();});},30000);}
  get working(){return this.shared.working||null;}
+ /* The entry whose time includes now, in the companion's timezone (not done, not a draft). */
+ underWay(){if(!this.doc)return null;const date=CompanionLife.today(this.timezone,this.dayStart);let hm;try{hm=new Intl.DateTimeFormat('en-GB',{timeZone:this.timezone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date());}catch{return null;}
+  const rel=t=>{const [h,m]=String(t||'00:00').split(':').map(Number),[sh,sm]=String(this.dayStart||'00:00').split(':').map(Number);return ((h*60+m)-(sh*60+sm)+1440)%1440;},n=rel(hm);
+  return CompanionLife.activitiesFor(this.doc,date,this.dayStart).find(a=>!a.taskDraft&&['planned','doing'].includes(a.status||'planned')&&rel(a.start)<=n&&n<rel(a.start)+(+a.duration||0))||null;}
  /* Shows the entry being worked on: its day, open, in view. */
  showWorking(){const w=this.working,a=w&&this.doc?.activities.find(x=>x.id===w.activityId);if(!a)return;this.view='day';this.day=a.date;this.openActivities.add(a.id);this.render();
   this.host.querySelector(`[data-activity="${CSS.escape(a.id)}"]`)?.scrollIntoView({block:'center'});}
@@ -220,6 +225,15 @@ class CompanionPlan {
    this.button('Reload cloud plan',async()=>{if(this.saving)return;if(this.dirty&&!confirm('Discard this local draft and reload the saved version? Download it first to keep a copy.'))return;localStorage.removeItem(this.key);this.pending=null;this.doc=null;this.dirty=false;await this.open();},recovery);}
   /* Working now: which entry, since when, and a way to see it. */
   const w=this.working,wa=w&&this.doc?.activities.find(x=>x.id===w.activityId);
+  /* Not running an AI step right now: what its schedule has under way, and what it finished last. */
+  this.shownUnderWay=this.underWay()?.id||'';
+  if(!wa&&!this.goalsOnly&&this.doc){const now=this.underWay(),runs=this.shared.runs||[],first=a=>String(a?.note||'').split('\n').map(x=>x.trim()).find(Boolean)||a?.title||'an entry';
+   const done=runs.filter(r=>r.activityId&&r.state==='completed').sort((x,y)=>String(y.updated_at).localeCompare(String(x.updated_at)))[0],da=done&&this.doc.activities.find(x=>x.id===done.activityId);
+   if(now||da){const bar=this.node('div',undefined,this.host);bar.className='cp-working-now cp-working-idle';bar.setAttribute('role','status');
+    if(now){const ran=runs.some(r=>r.activityId===now.id&&r.state==='completed')||String(now.result||'').trim();
+     this.node('span','Now in its schedule: '+now.start+' · '+first(now).slice(0,120)+' · '+(ran?'done':now.autoRun===true?'not started yet':'does not run on its own'),bar);
+     if(!(this.view==='day'&&this.day===now.date))this.button('Show it',()=>{this.view='day';this.day=now.date;this.openActivities.add(now.id);this.render();},bar);}
+    if(da){const t=new Date(done.updated_at);this.node('span',(now?' Last finished: ':'Nothing under way. Last finished: ')+da.start+' · '+first(da).slice(0,80)+' at '+t.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}),bar);}}}
   if(wa&&!this.goalsOnly){const bar=this.node('div',undefined,this.host);bar.className='cp-working-now';bar.setAttribute('role','status');const dot=this.node('span','',bar);dot.className='cp-working-dot';
    const what=String(wa.note||'').split('\n').map(x=>x.trim()).find(Boolean)||wa.title||'an entry',mins=Math.max(0,Math.round((Date.now()-w.since)/60000));
    this.node('span',(w.state==='queued'?'Starting: ':'Working now on: ')+wa.start+' · '+what.slice(0,140)+(w.state==='queued'?'':mins?` (for ${mins} min)`:' (just started)'),bar);
@@ -243,12 +257,12 @@ class CompanionPlan {
   this.button('→',()=>move(1),dateBar).setAttribute('aria-label','Next day');this.button('Back to today',()=>{this.day=CompanionLife.today(this.timezone,this.dayStart);this.render();},dateBar);
   const add=this.button('Add activity',()=>{this.doc.activities.push({id:crypto.randomUUID(),title:'New activity',date:this.day,start:this.dayStart>'09:00'?this.dayStart:'09:00',duration:30,categoryId:'',status:'planned',note:'',writing:'',result:'',locked:false,autoRun:true,goalId:'',recordId:''});this.openActivities.add(this.doc.activities.at(-1).id);this.changed();this.render();},dateBar);add.classList.add('cp-day-add');
   const days=[this.day];if(this.view==='week'){const d=new Date(this.day+'T12:00:00');for(let i=1;i<7;i++){d.setDate(d.getDate()+1);days.push(fmt(d));}}
-  const tree=this.tree(),choices=this.choices();
+  const tree=this.tree(),choices=this.choices(),underWayId=this.underWay()?.id;
   const mins=t=>{const [h,m]=String(t||'00:00').split(':').map(Number),[sh,sm]=String(this.dayStart||'00:00').split(':').map(Number);return ((h*60+m)-(sh*60+sm)+1440)%1440;};
   for(const day of days){const rows=CompanionLife.activitiesFor(this.doc,day,this.dayStart).slice().sort((x,y)=>mins(x.start)-mins(y.start)),head=this.node('h3',new Date(day+'T12:00:00').toLocaleDateString(undefined,{weekday:'long',month:'short',day:'numeric'}),this.host);head.className='cp-day-title';
    if(!rows.length){this.node('p',this.view==='week'?'Nothing planned.':'Nothing planned for this day.',this.host).className='cp-day-empty';continue;}
    const list=this.node('div',undefined,this.host);list.className='cp-day-list';
-   for(const a of rows){const card=this.node('details',undefined,list);card.className='cp-activity-row';card.dataset.status=a.status||'planned';card.dataset.activity=a.id;const workingNow=this.working?.activityId===a.id;if(workingNow)card.classList.add('cp-entry-working');card.open=this.openActivities.has(a.id);card.ontoggle=()=>card.open?this.openActivities.add(a.id):this.openActivities.delete(a.id);
+   for(const a of rows){const card=this.node('details',undefined,list);card.className='cp-activity-row';card.dataset.status=a.status||'planned';card.dataset.activity=a.id;const workingNow=this.working?.activityId===a.id;if(workingNow)card.classList.add('cp-entry-working');else if(!this.working&&underWayId===a.id)card.classList.add('cp-entry-now');card.open=this.openActivities.has(a.id);card.ontoggle=()=>card.open?this.openActivities.add(a.id):this.openActivities.delete(a.id);
     const color=tree.find(r=>r.id===this.root(a))?.color||'var(--border2)';card.style.setProperty('--cp-color',color);
     const summary=this.node('summary',undefined,card);const when=this.node('span',a.start,summary);when.className='cp-entry-start';
     const body=this.node('span',undefined,summary);body.className='cp-entry-heading';const name=choices.find(([id])=>id===a.categoryId)?.[1]||'Choose an activity';this.node('strong',name.split(' / ').at(-1),body);

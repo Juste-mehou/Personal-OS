@@ -165,6 +165,10 @@ assert.equal(errors.length,0,errors.join('\n'));
     {verdict:'breaks',text:'No exercise is planned today.'},
     {text:'Only 60 minutes of exercise; it does not meet the 90-minute minimum.'},
     {verdict:'at risk',text:'Work runs until 21:00, after the 20:00 cutoff for a light evening.'}].map(n=>PersonalOSSpirit.judgedAgainst(n))),[false,false,false,true,true,true]);
+   // Notes and briefs saved before the fix are not shown: the "meets the minimum but…" note is filtered, an old-format brief is rewritten.
+   assert.deepEqual(await p2.evaluate(()=>{const m=PersonalOSSpirit.memory,d='2026-11-13';m.decisions.judged[d]={key:'old',at:'',notes:[{id:'x1',text:'The planned exercise slot at 15:00 is only 90 minutes long, which meets the minimum but leaves no room for a longer session.'},{id:'x2',text:'No exercise is planned today.'}]};
+    const info=PersonalOSSpirit.dayInfo(d);m.briefs[d]={text:'Your rules and calendars ask nothing more of today. The planned exercise slot…',by:'rules',basis:info.basis,seen:false};
+    return [PersonalOSSpirit.dayInfo(d).notices.filter(n=>n.kind==='judgment').map(n=>n.text),PersonalOSSpirit.dayInfo(d).comments.length];}),[['No exercise is planned today.'],0]);
    console.log('PASS a rule draft survives switching tabs and is kept only on Save; a rule tagged "add without asking" writes its entries for the next 7 days once, and a deleted one comes back only as a proposal');
    await ctx2.close();
    console.log('PASS what Spirit cannot read itself, a local model fills in; Spirit checks the answer, matches the activity, and shows what the fields could not capture');

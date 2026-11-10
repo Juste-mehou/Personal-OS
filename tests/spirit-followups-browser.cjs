@@ -18,7 +18,7 @@ const e=(id,date,start,extra={})=>({id,title:'Work',categoryId:'work',date,start
    if(u.endsWith('/rpc/pos_companion_v1')&&q.action==='snapshot')return r.fulfill({json:{companion:{id:q.companionId,config:{name:'Legal',timezone:'America/New_York',status:'active'}},records:[]}});
    if(u.endsWith('/rpc/pos_companion_v1'))return r.fulfill({json:{companions:[{id:'c-legal',config:{name:'Legal',timezone:'America/New_York',status:'active'}}]}});
    if(u.endsWith('/rpc/pos_companion_plan_v1')){if(q.action==='plan_save'){assert.equal(q.expectedRevision,store[q.companionId].revision);store[q.companionId]={revision:q.expectedRevision+1,document:q.document};}return r.fulfill({json:structuredClone(store[q.companionId])});}
-   if(u.endsWith('/rpc/pos_companion_work_v1')){if(q.action==='work_run'){runs.push({id:runs.some(r=>r.id==='r-draft')?'r-draft-'+runs.length:'r-draft',activityId:q.activityId,state:'queued',updated_at:at,checkpoint:{}});return r.fulfill({json:{runId:'r-draft',state:'queued'}});}
+   if(u.endsWith('/rpc/pos_companion_work_v1')){if(q.action==='work_run'){runs.push({id:runs.some(r=>r.id==='r-draft')?'r-draft-'+runs.length:'r-draft',activityId:q.activityId,state:'queued',updated_at:'2026-11-10T23:'+String(runs.length).padStart(2,'0')+':00Z',checkpoint:{}});return r.fulfill({json:{runId:'r-draft',state:'queued'}});}
     return r.fulfill({json:{settings:{enabled:true,day_start:'06:30',daily_cents:500},worker:{ready:true,last_seen:at},todayCents:20,runs:structuredClone(runs)}});}
    return r.fulfill({status:503,json:{message:'offline in test'}});});
   await page.clock.install({time:new Date('2026-11-10T08:00:00-05:00')});
@@ -77,6 +77,23 @@ const e=(id,date,start,extra={})=>({id,title:'Work',categoryId:'work',date,start
   await card.getByLabel('The task in a line').fill('weekly summary for the lawyer');await card.getByRole('button',{name:'Send for drafting'}).click();await page.getByText('Sent. The draft comes back here for your review.').nth(0).waitFor();
   await shell.locator('.sp-draft').getByRole('button',{name:'Discard'}).click();for(let i=0;i<30&&acts().some(a=>a.taskDraft);i++)await page.waitForTimeout(100);
   assert.equal(acts().filter(a=>a.taskDraft).length,0);
+  // A draft whose run came back without one (a worker from before drafts): said plainly, with the
+  // worker warning, what it wrote, Ask again, and Use my line as is. One that never started: Send now.
+  acts().push({id:'d9',title:'Work',categoryId:'work',date:'2026-11-10',start:'17:00',duration:30,status:'planned',note:'Draft this task: check examples online',result:'AI run r9\nResearched examples of strong petitions.',autoRun:false,taskDraft:true,spiritQueued:true,spiritAdded:true},
+   {id:'d10',title:'Work',categoryId:'work',date:'2026-11-10',start:'17:30',duration:30,status:'planned',note:'Draft this task: check the fees',result:'',autoRun:false,taskDraft:true,spiritQueued:true,spiritAdded:true});
+  runs.push({id:'r9',activityId:'d9',state:'completed',updated_at:at,checkpoint:{summary:'Researched examples of strong petitions.'}});
+  await page.evaluate(()=>PersonalOSSpirit.refreshQuestions({force:true}));await page.evaluate(()=>PersonalOSSpirit.open('questions'));
+  await shell.getByText('Your companion worker needs redeploying').waitFor();
+  const d9=shell.locator('.sp-draft',{hasText:'check examples online'});await d9.getByText('Its AI ran it but sent no draft back. Your companion worker is out of date',{exact:false}).waitFor();
+  await d9.getByRole('button',{name:'Read what it wrote'}).click();await page.locator('.md-reader').getByText('Researched examples of strong petitions.').first().waitFor();await page.keyboard.press('Escape');
+  const before=calls.filter(c=>c.action==='work_run').length;await d9.getByRole('button',{name:'Ask again'}).click();
+  for(let i=0;i<50&&calls.filter(c=>c.action==='work_run').length===before;i++)await page.waitForTimeout(100);
+  assert.equal(calls.filter(c=>c.action==='work_run').at(-1).activityId,'d9');const e9=acts().find(a=>a.id==='d9');assert.equal(e9.result,'');assert.ok(e9.askedAt);
+  await shell.locator('.sp-draft',{hasText:'check examples online'}).getByText('Its AI is drafting it…').waitFor();
+  const d10=shell.locator('.sp-draft',{hasText:'check the fees'});await d10.getByText('It never reached its AI',{exact:false}).waitFor();await d10.getByRole('button',{name:'Send now'}).waitFor();
+  await d10.getByRole('button',{name:'Use my line as is'}).click();await page.getByText('Your line is the task now; it runs at its time.').waitFor();
+  const e10=acts().find(a=>a.id==='d10');assert.deepEqual([e10.note,e10.taskDraft,e10.autoRun,e10.duration],['check the fees',false,true,30]);
+  assert.deepEqual(await page.evaluate(()=>[PersonalOSSpirit.workerGeneration({worker:{model:'Provider profiles · follow-ups-2 · g55'}}),PersonalOSSpirit.workerGeneration({worker:{model:'Provider profiles'}})]),[55,0]);
   assert.equal(errors.length,0,errors.join('\n'));
   console.log('PASS follow-ups and drafted tasks: a next step is added once at the next free time, on its own, tagged, with a note (at most 3 in a row); notes show and clear; a one-line task is sent to the companion to draft, comes back for review with what it understood, Approve makes it ready to run, Discard removes it; tasks given through Spirit queue one after the other and move later when one grows; the companion\'s view shows them, including those added while it is open');
   await ctx.close();

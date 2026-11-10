@@ -294,7 +294,7 @@ const PersonalOSSpirit=(()=>{
    if(n>=3)notices.push({kind:'rejected-often',ruleId:rule.id,ruleText:rule.text,label:name(rule.activityId),text:`You turned down "${rule.text}" ${n} times in the last two weeks. Should the rule change?`});}
   const all=[mem.decisions,...Object.values(mem.peerDecisions||{})],judged=all.map(d=>d?.judged?.[date]).filter(Boolean).sort((a,b)=>(b.at||'').localeCompare(a.at||''))[0];
   const dismissed=new Set(all.flatMap(d=>Object.keys(d?.dismissed?.[date]||{})));
-  for(const j of judged?.notes||[])if(!dismissed.has(j.id))notices.push({kind:'judgment',noteId:j.id,text:j.text,ruleText:j.rule||'',label:''});
+  for(const j of judged?.notes||[])if(!dismissed.has(j.id)&&judgedAgainst(j))notices.push({kind:'judgment',noteId:j.id,text:j.text,ruleText:j.rule||'',label:''});
   const b=mem.briefs[date];let comments=[];
   const confirms=overdueOn(date,tax);
   if(date>=t&&date<=last)notices.push(...calendarChanges(date,tax));
@@ -306,7 +306,7 @@ const PersonalOSSpirit=(()=>{
   /* The brief is tied to the facts it was written from; once they change it is hidden at once, and
      a fresh one is written within seconds (see briefSoon). Dismissed comments stay hidden until then. */
   const basis=canon({p:proposals.map(p=>p.key||p.ruleId),c:confirms.map(c=>c.id),n:notices.map(n=>n.kind+':'+(n.count??'')+':'+(n.noteId||n.ruleId||''))});
-  if(b?.text&&b.basis===basis&&!b.dismissed)comments=[{kind:'brief',text:b.text,by:b.by,seen:!!b.seen}];
+  if(b?.text&&b.basis===basis&&b.v===BRIEF_V&&!b.dismissed)comments=[{kind:'brief',text:b.text,by:b.by,seen:!!b.seen}];
   return {date,proposals,confirms,notices,comments,basis,count:proposals.length+confirms.length+notices.length+comments.filter(c=>!c.seen).length};}
  function dismissComment(date){const b=mem.briefs[date];if(b){b.dismissed=true;remember();journal('action',`Comment dismissed for ${date}`);}}
  function seeComments(date){const b=mem.briefs[date];if(b&&!b.seen){b.seen=true;remember();UI.signal();}}
@@ -455,7 +455,7 @@ const PersonalOSSpirit=(()=>{
  /* "Keep in mind" rules: only a model can weigh them. On a device with a model server, Spirit checks
     today and tomorrow against them when the day or the rules change, and syncs its notes. */
  const judgmentRules=()=>rulesList().filter(r=>r.kind==='judgment'&&r.active!==false);
- function judgeKey(date){return canon({rules:judgmentRules().map(r=>r.text),day:log(date).map(e=>[e.activityId,e.startTime||'',e.durationMin,!!e.pending]),y:date===today()?summarize(addDays(date,-1),addDays(date,-1)).totalLogged:''});}
+ function judgeKey(date){return canon({v:2,rules:judgmentRules().map(r=>r.text),day:log(date).map(e=>[e.activityId,e.startTime||'',e.durationMin,!!e.pending]),y:date===today()?summarize(addDays(date,-1),addDays(date,-1)).totalLogged:''});}
  /* A note must say the day breaks the guidance or is at risk of it; one that says the day meets it
     (small models write those: "meets the minimum but…") is dropped. */
  function judgedAgainst(n){const v=String(n.verdict||'').toLowerCase().trim();if(v&&!/^(breaks|at risk|risk)$/.test(v))return false;
@@ -517,7 +517,7 @@ ${list}`;
     for(const c of list){companionQ.names.set(c.id,c.config?.name||'Companion');let saved;try{saved=await client.call({action:'plan_get',companionId:c.id});}catch(e){if(/schema cache|PGRST202/.test(e.message))continue;throw e;}
      let status=null;try{status=await client.call({action:'work_status',companionId:c.id});}catch{}statuses.set(c.id,status);(companionQ.dayStarts??=new Map()).set(c.id,status?.settings?.day_start||'00:00');
      try{saved=await applyRunOutputs(client,c,saved,status)||saved;}catch(e){console.info('Spirit could not add a companion\'s questions or document',e.message);}
-     const doc=planDoc(saved.document);docs.set(c.id,{doc,revision:saved.revision});drafts.push(...draftsFrom(doc,c,status?.runs||[]));
+     const doc=planDoc(saved.document);docs.set(c.id,{doc,revision:saved.revision});drafts.push(...draftsFrom(doc,c,status?.runs||[]));if(status?.worker)(companionQ.oldWorker??=new Set())[workerGeneration(status)<51?'add':'delete'](c.id);
      for(const q of doc.questions||[])if(OPEN_Q.includes(q.status)&&!(mem.later?.[c.id+':'+q.id]>Date.now()))items.push({companionId:c.id,companion:c.config?.name||'Companion',q,
       linked:[...(doc.activities||[]).filter(a=>(q.activityIds||[]).includes(a.id)).map(a=>a.title),...(doc.goals||[]).filter(g=>(q.goalIds||[]).includes(g.id)).map(g=>g.title)].filter(Boolean)});}
     items.sort((a,b)=>(!!b.q.blocking-!!a.q.blocking)||(a.companion.localeCompare(b.companion)));
@@ -714,16 +714,30 @@ ${list}`;
   const cats=[...(doc.categories||[]).filter(x=>!x.archived),...(doc.roots||[])],recent=[...(doc.activities||[])].reverse().find(a=>cats.some(x=>x.id===a.categoryId)),categoryId=recent?.categoryId||cats[0]?.id;
   if(!categoryId)return {ok:false,reason:'This companion has no activities in its taxonomy yet.'};
   const slot=queueSlot(doc,c?.config?.timezone,status?.settings?.day_start||'00:00',30)||{date:zoneNow(c?.config?.timezone,'00:00').date,start:'23:30'};
-  const a={id:crypto.randomUUID(),title:'New activity',categoryId,goalId:recent?.goalId||'',date:slot.date,start:slot.start,duration:30,status:'planned',note:TASK_PREFIX+' '+brief.slice(0,2000),writing:'',result:'',locked:false,autoRun:false,recordId:'',taskDraft:true,spiritQueued:true,spiritAdded:true};
+  const a={id:crypto.randomUUID(),title:'New activity',categoryId,goalId:recent?.goalId||'',date:slot.date,start:slot.start,duration:30,status:'planned',note:TASK_PREFIX+' '+brief.slice(0,2000),writing:'',result:'',locked:false,autoRun:false,recordId:'',taskDraft:true,spiritQueued:true,spiritAdded:true,askedAt:new Date().toISOString()};
   doc.activities.push(a);const r=await client.call({action:'plan_save',companionId,requestId:crypto.randomUUID(),expectedRevision:saved.revision,document:CompanionLife.normalize(doc)});
   try{await client.call({action:'work_run',companionId,activityId:a.id,planningRevision:r.revision,requestId:crypto.randomUUID()});}
   catch(e){journal('action',`Gave ${c?.config?.name||'the companion'} the task "${brief.slice(0,80)}", but its AI could not start drafting it: ${e.message}`);return {ok:false,reason:'Saved in its plan, but its AI could not start drafting it: '+e.message};}
   journal('action',`Gave ${c?.config?.name||'the companion'} the task "${brief.slice(0,80)}" to draft`);companionQ.at=0;return {ok:true};}
  /* Drafts that came back and wait for review. */
+ /* Where each drafted task stands: ready (a draft came back), pending (its AI is on it), failed,
+    nodraft (its AI ran it but sent no draft, e.g. a worker deployed before drafts existed), or
+    unsent (it never reached its AI). */
+ const byNewest=(x,y)=>String(y.updated_at||y.created_at).localeCompare(String(x.updated_at||x.created_at));
  function draftsFrom(doc,c,runs){const out=[];for(const a of doc.activities||[]){if(!a.taskDraft||!String(a.note||'').startsWith(TASK_PREFIX))continue;
-   const r=runs.filter(x=>x.activityId===a.id&&x.checkpoint?.taskDraft?.note).sort((x,y)=>String(y.updated_at).localeCompare(String(x.updated_at)))[0];
-   out.push({companionId:c.id,companion:c.config?.name||'Companion',entryId:a.id,brief:String(a.note).slice(TASK_PREFIX.length).trim(),date:a.date,start:a.start,draft:r?r.checkpoint.taskDraft:null,understood:r?.checkpoint?.summary||'',pending:!r&&runs.some(x=>x.activityId===a.id&&['queued','generating','checkpointed'].includes(x.state)),failed:!r&&runs.some(x=>x.activityId===a.id&&['failed','partial','cancelled'].includes(x.state))});}
+   const mine=runs.filter(x=>x.activityId===a.id).sort(byNewest),last=mine[0],r=mine.find(x=>x.checkpoint?.taskDraft?.note);
+   const state=last&&['queued','generating','checkpointed'].includes(last.state)?'pending':r?'ready':last&&['failed','partial','cancelled'].includes(last.state)?'failed':String(a.result||'').trim()||last?.state==='completed'?'nodraft':last?'pending':'unsent';
+   out.push({companionId:c.id,companion:c.config?.name||'Companion',entryId:a.id,brief:String(a.note).slice(TASK_PREFIX.length).trim(),date:a.date,start:a.start,draft:r?r.checkpoint.taskDraft:null,understood:r?.checkpoint?.summary||'',
+    state,pending:state==='pending',failed:state==='failed',wrote:String(a.result||'').trim()||last?.checkpoint?.summary||'',error:last?.error||''});}
   return out;}
+ /* The deployed worker's generation, from its status line ("… · g55"); 0 when it does not say (deployed before v0.9.55). */
+ const workerGeneration=status=>{const m=/\bg(\d+)\b/.exec(String(status?.worker?.model||''));return m?+m[1]:0;};
+ /* Ask its AI again (after a failure, a run that sent no draft, or one that never started). */
+ async function redraftTask(d){const client=companionClient();if(!client)return {ok:false,reason:'Sign in through Settings › Cloud sync first.'};
+  const saved=await client.call({action:'plan_get',companionId:d.companionId}),doc=planDoc(saved.document),a=(doc.activities||[]).find(x=>x.id===d.entryId);if(!a)return {ok:false,reason:'That task is no longer in the plan.'};
+  Object.assign(a,{result:'',askedAt:new Date().toISOString()});const r=await client.call({action:'plan_save',companionId:d.companionId,requestId:crypto.randomUUID(),expectedRevision:saved.revision,document:CompanionLife.normalize(doc)});
+  try{await client.call({action:'work_run',companionId:d.companionId,activityId:a.id,planningRevision:r.revision,requestId:crypto.randomUUID()});}catch(e){return {ok:false,reason:'Its AI could not start: '+e.message};}
+  journal('action',`Asked ${d.companion} again to draft "${d.brief.slice(0,80)}"`);companionQ.at=0;return {ok:true};}
  /* Approve: the entry becomes the drafted assignment, ready to run on its own at its time. */
  async function reviewDraft(d,{approve,note,doneWhen,minutes,date,start}){const client=companionClient();if(!client)return {ok:false,reason:'Sign in through Settings › Cloud sync first.'};
   for(let attempt=0;attempt<2;attempt++){const saved=await client.call({action:'plan_get',companionId:d.companionId}),doc=planDoc(saved.document),i=(doc.activities||[]).findIndex(a=>a.id===d.entryId);
@@ -1126,14 +1140,16 @@ ${list}`;
   if(/\b(usual|usually|pattern|habit|normally|tend)/.test(q)||/what.*(today|tomorrow)/.test(q)&&!/how (do|does)/.test(q)){const ps=analyze(today()).filter(p=>p.n>=2).slice(0,8);return (ps.length?'What you usually do today:\n'+ps.map(p=>`• ${toTime(p.start)} ${p.label} (${Math.round(p.p*100)}%, ${p.why})`).join('\n'):'I have not seen enough logged days to know your patterns yet.')+'\n\n('+why+'; open Settings to connect one.)';}
   if(topic)return MANUAL[topic]+'\n\n('+why+', so this is straight from my manual.)';
   return why+' right now, so I can only report patterns and the manual. Open Settings to connect Ollama or download the in-browser model.';}
+ /* Briefs written before v0.9.55 (which copied a notice into their text) are rewritten. */
+ const BRIEF_V=2;
  async function morningBrief(){const date=today(),info=dayInfo(date);if(!info)return null;
-  if(mem.briefs[date]?.basis===info.basis)return mem.briefs[date];
+  if(mem.briefs[date]?.basis===info.basis&&mem.briefs[date]?.v===BRIEF_V)return mem.briefs[date];
   let text=info.proposals.length?`Your rules and calendars suggest ${info.proposals.length} ${info.proposals.length===1?'thing':'things'} for today: `+info.proposals.map(p=>`${p.title||p.label||'an entry'} at ${xe(p.start)}`).join(', ')+'.':rulesList().length?'Your rules and calendars ask nothing more of today.':'You have no day rules yet. Add them under Spirit › Rules.';
   if(info.confirms.length)text+=` ${info.confirms.length} planned ${info.confirms.length===1?'entry ended':'entries ended'} today without being confirmed.`;
   if(info.notices.length)text+=` ${info.notices.length===1?'One notice':info.notices.length+' notices'} below.`;
-  const seen=mem.briefs[date]?.seen||false,basis=info.basis;mem.briefs[date]={text,at:new Date().toISOString(),by:'rules',basis,seen};remember();
+  const seen=mem.briefs[date]?.seen||false,basis=info.basis;mem.briefs[date]={text,at:new Date().toISOString(),by:'rules',basis,seen,v:BRIEF_V};remember();
   if(Runtime.status.kind==='server'&&leader)ask('Write my morning brief in 3 short sentences: what my rules, calendars and plans hold for today, one thing worth noticing from the last week, and anything that needs my attention. No greetings.',{purpose:'brief'})
-   .then(r=>{if(r.text&&!r.offline&&mem.briefs[date]?.basis===basis&&dayInfo(date)?.basis===basis){mem.briefs[date]={text:r.text,at:new Date().toISOString(),by:'model',basis,seen:mem.briefs[date]?.seen||false};remember();}}).catch(()=>{});
+   .then(r=>{if(r.text&&!r.offline&&mem.briefs[date]?.basis===basis&&dayInfo(date)?.basis===basis){mem.briefs[date]={text:r.text,at:new Date().toISOString(),by:'model',basis,seen:mem.briefs[date]?.seen||false,v:BRIEF_V};remember();}}).catch(()=>{});
   return mem.briefs[date];}
  /* After any change to the day, the brief is brought up to date a few seconds later (not only on the 10-minute check). */
  let briefTimer=null;function briefSoon(){clearTimeout(briefTimer);briefTimer=setTimeout(()=>{if(leader&&mem&&ready())morningBrief().catch(()=>{});},3000);}
@@ -1356,10 +1372,17 @@ ${list}`;
    if((companionQ.notes||[]).length){const sec=h('section',{class:'sp-card sp-notes'},h('h4',{text:'Notes'}));
     for(const n of companionQ.notes)sec.append(h('div',{class:'sp-item sp-note'},h('small',{text:n.text}),h('button',{type:'button',class:'sp-mini',onclick:()=>{n.seen=true;mem.companionNotes=(mem.companionNotes||[]).filter(x=>!x.seen);companionQ.notes=mem.companionNotes;remember();dataVersion++;UI.signal();this.render();}},'OK')));
     wrap.append(sec);}
+   if(companionQ.oldWorker?.size)wrap.append(h('section',{class:'sp-card sp-warn'},h('h4',{text:'Your companion worker needs redeploying'}),h('small',{text:'The worker running in Supabase is older than this app, so follow-ups and drafted tasks cannot come back. Paste supabase/functions/companion-worker/dashboard.ts into the companion-worker function in Supabase and deploy it.'})));
    if(companionQ.drafts.length){const sec=h('section',{class:'sp-card sp-drafts'},h('h4',{text:'Drafted tasks'}));
     for(const d of companionQ.drafts){const st=h('small',{class:'sp-muted',role:'status'});
-     if(!d.draft){sec.append(h('div',{class:'sp-item sp-draft'},h('div',{},h('b',{text:`${d.companion}: ${d.brief}`}),h('small',{class:'sp-muted',text:d.failed?'Its AI could not draft it. Check Work history, or discard it and try again.':d.pending?'Its AI is drafting it…':'Waiting for its AI to draft it.'})),
-       h('div',{class:'sp-row'},h('button',{type:'button',onclick:async()=>{await reviewDraft(d,{approve:false});this.render();}},'Discard'))));continue;}
+     if(!d.draft){const old=companionQ.oldWorker?.has(d.companionId),again=label=>h('button',{type:'button',class:'sp-primary',onclick:async ev=>{ev.target.disabled=true;st.textContent='Asking its AI…';const r=await redraftTask(d).catch(e=>({ok:false,reason:e.message}));if(r.ok){st.textContent='';await refreshQuestions({force:true}).catch(()=>{});this.render();}else{st.textContent=r.reason;ev.target.disabled=false;}}},label);
+      const asIs=h('button',{type:'button',title:'Use your line as the task, without the AI\'s draft',onclick:async ev=>{ev.target.disabled=true;const r=await reviewDraft(d,{approve:true,note:d.brief,minutes:30}).catch(e=>({ok:false,reason:e.message}));if(r.ok){this.toast('Your line is the task now; it runs at its time.');this.render();}else{st.textContent=r.reason;ev.target.disabled=false;}}},'Use my line as is');
+      const text={pending:'Its AI is drafting it…',failed:'Its AI could not draft it'+(d.error?': '+String(d.error).slice(0,160):'.'),unsent:'It never reached its AI (the start was refused).',
+       nodraft:'Its AI ran it but sent no draft back'+(old?'. Your companion worker is out of date: redeploy it (supabase/functions/companion-worker/dashboard.ts), then Ask again.':'. Ask again, or use your line as the task.')}[d.state]||'Waiting for its AI.';
+      sec.append(h('div',{class:'sp-item sp-draft'},h('div',{},h('b',{text:`${d.companion}: ${d.brief}`}),h('small',{class:'sp-muted',text}),st),
+       h('div',{class:'sp-row'},d.state==='pending'?null:again(d.state==='unsent'?'Send now':'Ask again'),d.state==='pending'?null:asIs,
+        d.wrote&&d.state==='nodraft'?h('button',{type:'button',onclick:()=>stage2OpenReader({title:d.companion+' · what its AI wrote',text:d.wrote})},'Read what it wrote'):null,
+        h('button',{type:'button',onclick:async()=>{await reviewDraft(d,{approve:false});this.render();}},'Discard'))));continue;}
      const note=h('textarea',{rows:6,'aria-label':'The drafted assignment'});note.value=d.draft.note;const done=h('input',{'aria-label':'Done when',value:d.draft.doneWhen||''});
      const mins=h('input',{type:'number',min:'5',max:'480','aria-label':'Minutes',value:String(Math.max(5,Math.min(480,+d.draft.minutes||30)))}),date=h('input',{type:'date','aria-label':'Date',value:d.date}),start=h('input',{type:'time','aria-label':'Start',value:d.start});
      sec.append(h('div',{class:'sp-item sp-draft sp-draft-ready'},h('div',{},h('b',{text:`${d.companion} drafted your task "${d.brief}"`}),d.understood?h('small',{class:'sp-muted',text:'What it understood: '+d.understood.split('\n')[0].slice(0,300)}):null,
@@ -1605,7 +1628,7 @@ tailscale serve --bg 11434
   catch(e){console.warn('Spirit could not start',e);}}
  start();
  return {analyze:(d)=>analyze(d),planDay,undoPlan,nudges,briefing,ask,runTool,graduationCandidates,graduate,open:v=>UI.open(v),Runtime,get memory(){return mem;},
-  rules:()=>rulesList(),judgedAgainst,applyRunOutputs,draftTask,reviewDraft,companionSlot,companionClient,replyToRun,readRun,companionState:id=>companionQ.states.get(id)||null,startClock,clockOnPurpose,clockNotice,checkClock,startNow,idleOf,openNotes,scheduleWriting,settleWriting,writingIntent,writingInWindow,refreshQuestions,openReview,draftAnswer,draftWaiting,answerQuestion,companionQuestions:()=>companionQ,evidence,resolveRuleConflict,linkRuleEntry,importRecurring,retireRecurring,autoAdd,exchanges:()=>mem.exchanges.slice(),refreshCalendars,acceptCalendarEvent,linkCalendarEvent,activities:()=>activityList().sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))),applyCalendarChange,rejectCalendarEvent,calendarProposals:d=>calendarProposals(d,taxonomy()),reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
+  rules:()=>rulesList(),judgedAgainst,redraftTask,workerGeneration,applyRunOutputs,draftTask,reviewDraft,companionSlot,companionClient,replyToRun,readRun,companionState:id=>companionQ.states.get(id)||null,startClock,clockOnPurpose,clockNotice,checkClock,startNow,idleOf,openNotes,scheduleWriting,settleWriting,writingIntent,writingInWindow,refreshQuestions,openReview,draftAnswer,draftWaiting,answerQuestion,companionQuestions:()=>companionQ,evidence,resolveRuleConflict,linkRuleEntry,importRecurring,retireRecurring,autoAdd,exchanges:()=>mem.exchanges.slice(),refreshCalendars,acceptCalendarEvent,linkCalendarEvent,activities:()=>activityList().sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))),applyCalendarChange,rejectCalendarEvent,calendarProposals:d=>calendarProposals(d,taxonomy()),reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
   logSession,endSession,withSpiritId,get leader(){return leader;},ModelQueue,Agenda,JOBS,pump,tick,get session(){return session;},
   judgeDay,dismissNote,dismissComment,now:()=>({...ModelQueue.list(),calendar:calendarReading}),openStrip:date=>{stripRequest=date;},takeStripRequest:date=>{if(stripRequest!==date)return false;stripRequest=null;return true;},
   discussNotice:(text)=>{mem.chat.push({role:'assistant',text,at:Date.now()});remember();UI.open('ask');}};

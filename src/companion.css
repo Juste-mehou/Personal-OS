@@ -71,3 +71,5 @@
 .cp-entry-working-flag{color:#0f6e52;border-color:#1D9E75;font-weight:600}
 @keyframes cp-pulse{0%,100%{opacity:1}50%{opacity:.3}}
 @media (prefers-reduced-motion:reduce){.cp-working-dot{animation:none}}
+.cp-working-idle{border-color:var(--border2);background:transparent;flex-wrap:wrap}
+.cp-activity-row.cp-entry-now{outline:2px dashed #1D9E75;outline-offset:1px}

@@ -33,9 +33,14 @@ const assert=require('assert/strict'),path=require('path'),{chromium}=require('p
   assert.equal(await view.locator('.cp-activity-row[data-activity=b1]').evaluate(d=>d.open),true,'opened');assert.equal(await view.locator('.cp-day-navigation input[type=date]').inputValue(),'2026-11-11');
   // Done: the line and the highlight go.
   runs=[{id:'r2',activityId:'b1',state:'completed',created_at:'2026-11-10T15:00:00Z',checkpoint:{}}];await page.clock.fastForward(31000);
-  await bar.waitFor({state:'detached'});assert.equal(await view.locator('.cp-entry-working').count(),0);
+  await view.locator('.cp-working-now.cp-working-idle').getByText(/^Nothing under way\. Last finished: 10:00 · Weekly summary for the lawyer\. at /).waitFor();assert.equal(await view.locator('.cp-entry-working').count(),0);
+  assert.equal(await view.locator('.cp-working-dot').count(),0,'no pulsing dot when nothing runs');
+  // By the clock: at 11:05 the 11:00 entry is under way; it is marked and named.
+  await view.getByRole('button',{name:'Back to today'}).click();await page.clock.fastForward('59:00');
+  await view.locator('.cp-working-idle').getByText('Now in its schedule: 11:00 · Check the filing fees. · not started yet').waitFor();
+  assert.equal(await view.locator('.cp-activity-row.cp-entry-now').getAttribute('data-activity'),'a2');
   assert.equal(errors.length,0,errors.join('\n'));
-  console.log('PASS working now: the schedule names the entry being worked on (time, note, for how long), highlights it, Show it opens it on its day; updated by the view every 30 seconds and by Spirit; gone when done');
+  console.log('PASS working now: the schedule names the entry being worked on (time, note, for how long), highlights it, Show it opens it on its day; updated by the view every 30 seconds and by Spirit; between AI steps it names the entry under way by the clock and the last one finished');
   await ctx.close();
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

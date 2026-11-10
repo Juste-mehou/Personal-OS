@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.46, November 10, 2026 (the entry a companion is working on is shown and highlighted in its schedule; v0.9.54)
+**Revision:** 6.47, November 10, 2026 (what is under way between AI steps; old notes and briefs; drafted tasks that do not come back; v0.9.55)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -583,6 +583,12 @@ Opening the menu or a companion asks Spirit for a fresh check (at most every 5 m
 **v0.9.54: what a companion is working on.** The companion's schedule shows a "Working now on" line: the entry's time and the first line of its note, and for how long (or "Starting" while queued). The entry itself is highlighted with "working on it now", and **Show it** opens it on its day when another day is shown. The view reads the work status every 30 seconds while open and in view; any work status read in the app (Spirit's included) updates it. The companion's sign says the same in its tooltip.
 
 *Also in v0.9.54, the brief and keep-in-mind notes.* The brief no longer copies a notice into its own text (the notice showed twice, the copy labelled "From your rules" although your local model wrote it); it says how many notices are below. A keep-in-mind note now carries a verdict ("breaks" or "at risk"), and a note saying the day meets the guidance ("meets the minimum but…", a small model's habit) is dropped.
+
+**v0.9.55: follow-through on 0.9.54.**
+- *Between AI steps.* An AI step takes a minute or two, so "Working now on" was rarely visible. When no step is running, the companion's schedule now names the entry its schedule has under way by the clock (marked with a dashed outline; "done", "not started yet" or "does not run on its own") and the last entry it finished, with the time. The line is refreshed every 30 seconds while open.
+- *The odd brief, already saved.* Notes and briefs saved before 0.9.54 stayed until something changed the day. Saved keep-in-mind notes now pass the same check before being shown, the day is weighed again with the new prompt, and briefs in the old format are rewritten.
+- *Drafted tasks that never come back.* Each one says where it stands: drafting, could not draft (with the error), ran but sent no draft back (with what it wrote), or never reached its AI. **Ask again**, **Send now**, **Use my line as is** and **Discard** are offered as they fit. The worker reports its generation in its status line ("… · g55"); a worker without it (deployed before 0.9.55) is reported in Spirit › Companions as needing redeploying.
+- *Deploy.* Redeploy the worker (`dashboard.ts`); no migration.
 
 ### 11.2 Handoffs: Spirit as your delegate
 
