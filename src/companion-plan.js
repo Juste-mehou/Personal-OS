@@ -228,6 +228,7 @@ class CompanionPlan {
     const body=this.node('span',undefined,summary);body.className='cp-entry-heading';const name=choices.find(([id])=>id===a.categoryId)?.[1]||'Choose an activity';this.node('strong',name.split(' / ').at(-1),body);
     const meta=this.node('span',a.start+'–'+this.end(a)+' · '+a.duration+'m'+(a.locked?' · 🔒':'')+(a.status&&a.status!=='planned'?' · '+a.status:''),body);meta.className='cp-entry-time';
     const blocked=CompanionLife.blockers(this.doc,a);if(blocked.length){const b=this.node('span','waiting on you',body);b.className='cp-entry-flag';}
+    if(a.taskDraft){const b=this.node('span','draft, waiting for your review in Spirit',body);b.className='cp-entry-flag';}else if(a.spiritAdded){const b=this.node('span','added by Spirit',body);b.className='cp-entry-flag cp-entry-spirit';}
     if(a.note){const short=this.node('span',a.note,body);short.className='cp-entry-note';}
     card.addEventListener('input',()=>{meta.textContent=a.start+'–'+this.end(a)+' · '+a.duration+'m'+(a.locked?' · 🔒':'');when.textContent=a.start;});
     const inner=this.node('div',undefined,card);inner.className='cp-entry-body';

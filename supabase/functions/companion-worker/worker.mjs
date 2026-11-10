@@ -1,6 +1,6 @@
 /* Portable worker core: Node testable, Deno deployable. No browser secrets. */
 export const OUTPUT_TOKENS=1600;
-export const WORKER_VERSION='questions-documents-1';
+export const WORKER_VERSION='follow-ups-1';
 function outputLimit(value){const n=value??OUTPUT_TOKENS;if(!Number.isInteger(n)||n<128||n>16000)throw Error('INVALID_OUTPUT_TOKEN_CONFIGURATION');return n;}
 function modelProblem(code,diagnostic){const error=Error(code);error.diagnostic=diagnostic;return error;}
 function responseDiagnostic(c,data,limit,text){
@@ -62,7 +62,14 @@ const draftInstructions=`Prepare a REVIEW-ONLY draft for input.draftDay and a sh
    a work-product version), so no record is created by the worker itself. */
 const questionsProperty={type:'array',maxItems:3,items:{type:'object',additionalProperties:false,required:['question','why','canInvestigate'],properties:{question:{type:'string'},why:{type:'string'},canInvestigate:{type:'boolean'}}}};
 const documentProperty={type:'object',additionalProperties:false,required:['title','markdown'],properties:{title:{type:'string'},markdown:{type:'string'}}};
-export const activitySchema={...outputSchema,required:[...outputSchema.required,'questions','document'],properties:{...outputSchema.properties,questions:questionsProperty,document:documentProperty}};
+/* followUp: whether a concrete next step for the same goal remains that the companion can do without
+   the owner (Spirit adds it to the plan and tells the owner). taskDraft: when the entry asks for a
+   task to be drafted, the full assignment written back for the owner's review. */
+const followUpProperty={type:'object',additionalProperties:false,required:['needed','note','minutes'],properties:{needed:{type:'boolean'},note:{type:'string'},minutes:{type:'integer'}}};
+const taskDraftProperty={type:'object',additionalProperties:false,required:['note','doneWhen','minutes'],properties:{note:{type:'string'},doneWhen:{type:'string'},minutes:{type:'integer'}}};
+export const activitySchema={...outputSchema,required:[...outputSchema.required,'questions','document','followUp','taskDraft'],properties:{...outputSchema.properties,questions:questionsProperty,document:documentProperty,followUp:followUpProperty,taskDraft:taskDraftProperty}};
+export const TASK_DRAFT_PREFIX='Draft this task:';
+export const followAndDraft=` Set followUp.needed true only when a concrete next step toward the same goal remains that you can do without the owner, with its instructions in followUp.note and realistic followUp.minutes (15 to 240); otherwise false, an empty note and 0. If input.activity.entry.note begins with "${'Draft this task:'}", do not do the task: rewrite the owner's brief that follows into a complete assignment for yourself in taskDraft.note (what to do, what to use, what to produce), observable taskDraft.doneWhen and realistic taskDraft.minutes (15 to 240), say in summary what you understood, and set followUp.needed false; otherwise taskDraft has empty strings and 0.`;
 export const askAndWrite=` When useful progress needs the owner, put up to three specific questions in questions: question is the exact question, why says what the answer unblocks, canInvestigate is true only if you could find the answer yourself from sources you can reach. Ask nothing you can answer from the input, and never repeat a recorded question. When the entry asks for a document (a report, memo, plan, timeline, comparison or table), write it in document.markdown as clean Markdown, using tables where they help, at most 9000 characters, with a short document.title; otherwise leave both empty. Keep summary to a short account of what you did; put the document itself only in document.`;
 const productProposalSchema={...outputSchema,required:[...outputSchema.required,'productProposal','questions'],properties:{...outputSchema.properties,questions:questionsProperty,productProposal:{type:'object',additionalProperties:false,required:['content','changes','openIssues'],properties:{content:{type:'string'},changes:{type:'string'},openIssues:{type:'string'}}}}};
 const productProposalInstructions=activityInstructions+` In productProposal.content return the full critique or the full revised work product, without status chatter. Keep it within 12,000 characters. In changes summarize findings or changes, and in openIssues list unresolved evidence and questions; each is limited to 2,000 characters. In summary return only a brief activity result, not a duplicate of the full proposal. The owner must approve the proposal before it becomes a saved version.`;
@@ -105,7 +112,7 @@ export async function callModel(c,input,fetcher=fetch){
  input=selectedFileContext(input);
  const productProposal=input?.mode==='activity'&&['critique','revision'].includes(input?.activity?.workProduct?.phase);
  const web=c.webCalls>0&&input?.mode==='activity'&&!!webAdapters[c.provider];
- const limit=outputLimit(c.maxOutputTokens),context=JSON.stringify(input),policy=productProposal?productProposalInstructions+askAndWrite.replace(/ When the entry asks for a document.*$/,''):input?.mode==='weeklyDraft'?weeklyInstructions:input?.mode==='tomorrowDraft'?draftInstructions:input?.mode==='activity'?activityInstructions+askAndWrite:instructions,schema=productProposal?productProposalSchema:input?.mode==='weeklyDraft'?weeklySchema:input?.mode==='tomorrowDraft'?draftSchema:input?.mode==='activity'?activitySchema:outputSchema;let url,headers={'content-type':'application/json'},body;
+ const limit=outputLimit(c.maxOutputTokens),context=JSON.stringify(input),policy=productProposal?productProposalInstructions+askAndWrite.replace(/ When the entry asks for a document.*$/,''):input?.mode==='weeklyDraft'?weeklyInstructions:input?.mode==='tomorrowDraft'?draftInstructions:input?.mode==='activity'?activityInstructions+askAndWrite+followAndDraft:instructions,schema=productProposal?productProposalSchema:input?.mode==='weeklyDraft'?weeklySchema:input?.mode==='tomorrowDraft'?draftSchema:input?.mode==='activity'?activitySchema:outputSchema;let url,headers={'content-type':'application/json'},body;
  if(c.provider==='openai'){
   url='https://api.openai.com/v1/responses';headers.Authorization='Bearer '+c.key;
   body={model:c.model,store:false,instructions:policy,input:context,max_output_tokens:limit,text:{format:{type:'json_schema',name:'companion_session',strict:true,schema}}};
