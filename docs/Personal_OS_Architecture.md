@@ -582,6 +582,8 @@ Opening the menu or a companion asks Spirit for a fresh check (at most every 5 m
 
 **v0.9.54: what a companion is working on.** The companion's schedule shows a "Working now on" line: the entry's time and the first line of its note, and for how long (or "Starting" while queued). The entry itself is highlighted with "working on it now", and **Show it** opens it on its day when another day is shown. The view reads the work status every 30 seconds while open and in view; any work status read in the app (Spirit's included) updates it. The companion's sign says the same in its tooltip.
 
+*Also in v0.9.54, the brief and keep-in-mind notes.* The brief no longer copies a notice into its own text (the notice showed twice, the copy labelled "From your rules" although your local model wrote it); it says how many notices are below. A keep-in-mind note now carries a verdict ("breaks" or "at risk"), and a note saying the day meets the guidance ("meets the minimum but…", a small model's habit) is dropped.
+
 ### 11.2 Handoffs: Spirit as your delegate
 
 Companions work while the owner is away. Spirit lets the owner's own tasks reach them without the owner having to assemble everything.
