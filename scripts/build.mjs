@@ -25,6 +25,12 @@ if (!test) {
   // response headers (_headers) and robots.txt.
   cpSync(path.join(ROOT, 'static'), site, { recursive: true });
 }
+// PDF reading (pdf.js) is loaded only when a PDF is read, from vendor/pdfjs next to the app (the
+// hosted site, and dist/ for the tests); it is not part of the single-file app.
+for (const where of test ? [dist] : [path.join(dist, 'site'), dist]) {
+  const dir = path.join(where, 'vendor', 'pdfjs');mkdirSync(dir, { recursive: true });
+  for (const f of ['pdf.min.mjs', 'pdf.worker.min.mjs']) cpSync(path.join(ROOT, 'node_modules/pdfjs-dist/build', f), path.join(dir, f));
+}
 console.log(name, version, build, Buffer.byteLength(html), 'bytes');
 
 if (args.has('--check')) {
