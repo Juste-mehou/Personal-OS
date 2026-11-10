@@ -24,7 +24,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=r
    p.doc.activities=[a];p.revision=0;p.render=()=>{};window.readerPlan=p;window.PersonalOSSpirit={Runtime:{status:{kind:'server',detail:'Local test model'},chatServer:async(messages,opts)=>{window.supplied={messages,opts};return {content:'The source says test source.'};}}};
    p.workProduct(h,a);p.attachments(h,a);
   });
-  const sources=page.locator('details').filter({has:page.locator('summary').getByText('Sources & outputs',{exact:true})});
+  const sources=page.locator('details').filter({has:page.locator('summary').getByText('Files & links',{exact:true})});
   await sources.locator('summary').click();
   const buf=Buffer.from('test source');
   await sources.locator('input[type=file]').setInputFiles({name:'source.txt',mimeType:'text/plain',buffer:buf});
@@ -49,16 +49,10 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=r
   await page.getByText('Work product · linked',{exact:true}).click();
   const version=page.locator('.cp-work-product .cp-record').filter({hasText:'v1 · Draft · current'});
   await version.getByText('Files for this version',{exact:true}).click();
-  await version.getByRole('button',{name:'Link GitHub version'}).click();
-  const d=page.getByRole('dialog',{name:'Link GitHub version'});
-  await d.getByLabel('File name').fill('Ledger.xlsx');
-  const href='https://github.com/example/private-repo/blob/'+'1'.repeat(40)+'/Ledger.xlsx';
-  await d.getByLabel('GitHub permalink').fill(href);
-  await d.getByRole('button',{name:'Link version',exact:true}).click();
-  assert.equal(await version.getByRole('link',{name:'Open in GitHub'}).getAttribute('href'),href);
-  assert.equal(await sources.getByText('Ledger.xlsx').count(),0);
-  assert.deepEqual(await page.evaluate(()=>calls.filter(c=>c.action==='files_register').map(c=>[c.activityId,c.versionId])),[['entry',''],['entry','v1']]);
-  assert.deepEqual(errors,[]);await page.close();console.log('PASS upload, verified download and exact GitHub version link at '+width+'px');
+  // Linking GitHub versions was removed from the interface (v0.9.36); uploads remain.
+  assert.equal(await version.getByRole('button',{name:'Link GitHub version'}).count(),0);
+  assert.deepEqual(await page.evaluate(()=>calls.filter(c=>c.action==='files_register').map(c=>[c.activityId,c.versionId])),[['entry','']]);
+  assert.deepEqual(errors,[]);await page.close();console.log('PASS upload and verified download at '+width+'px; no GitHub linking');
  }
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

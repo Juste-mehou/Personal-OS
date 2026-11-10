@@ -11,7 +11,7 @@ const taxonomy=[node('legal','Legal','work',0,node('imm','Immigration','work',1)
 const plans=()=>({
  'c-legal':{revision:7,document:{goals:[{id:'g1',title:'Evidence ledger complete',level:'monthly'}],activities:[{id:'a1',title:'Evidence ledger',categoryId:null,date:'2026-11-10'}],
   questions:[{id:'q2',title:'Which slide colour palette do you prefer?',kind:'owner',status:'open',blocking:false},
-   {id:'q1',title:'When was the I-140 petition filed, and what is its receipt number?',kind:'owner',status:'open',blocking:true,activityIds:['a1'],goalIds:[]},
+   {id:'q1',title:'When was the I-140 petition filed, and what is its receipt number?',kind:'owner',status:'open',blocking:true,activityIds:['a1'],goalIds:[],basis:'The ledger needs the filing date and receipt number for the timeline section.'},
    {id:'q0',title:'Old question',status:'validated',answer:'done'}]}},
  'c-coach':{revision:3,document:{goals:[],activities:[{id:'b1',title:'Weekly review',note:'The I-140 receipt notice arrived in April; the priority date is confirmed.'}],questions:[]}}});
 (async()=>{
@@ -20,7 +20,10 @@ const plans=()=>({
   const ctx=await browser.newContext({viewport:phone?{width:390,height:844}:{width:1280,height:900},timezoneId:'America/New_York'});
   const page=await ctx.newPage(),errors=[],saves=[],chats=[];let store=plans(),conflictOnce=true;page.on('pageerror',x=>errors.push(x.message));
   await page.route('https://proj.supabase.co/**',async r=>{const u=r.request().url();
-   if(u.endsWith('/rpc/pos_companion_v1'))return r.fulfill({json:{protocolVersion:1,configSchemaVersion:2,companions:[{id:'c-legal',config:{name:'Legal'}},{id:'c-coach',config:{name:'Coach'}}]}});
+   if(u.endsWith('/rpc/pos_companion_v1')){const q=r.request().postDataJSON().p_request;if(q.action==='snapshot')return r.fulfill({json:{companion:{id:q.companionId,config:{name:q.companionId==='c-legal'?'Legal':'Coach',timezone:'America/New_York'}},records:[]}});
+    return r.fulfill({json:{protocolVersion:1,configSchemaVersion:2,companions:[{id:'c-legal',config:{name:'Legal',timezone:'America/New_York'}},{id:'c-coach',config:{name:'Coach',timezone:'America/New_York'}}]}});}
+   if(u.endsWith('/rpc/pos_companion_work_v1')){const q=r.request().postDataJSON().p_request;return r.fulfill({json:{settings:{day_start:'06:30'},dayStartSupported:true,runs:q.companionId==='c-legal'?[{id:'run-t',state:'completed',draftDay:'2026-11-11',draftDayStart:'06:30',planningRevision:7,checkpoint:{summary:'Two evidence blocks and a cover letter pass.',draft:{activities:[],priorities:[],reflection:'Good progress.'}}}]:[]}});}
+   if(u.endsWith('/rpc/pos_companion_notify_v1'))return r.fulfill({json:{}});
    if(u.endsWith('/rpc/pos_companion_plan_v1')){const q=r.request().postDataJSON().p_request;
     if(q.action==='plan_get')return r.fulfill({json:structuredClone(store[q.companionId])});
     if(q.action==='plan_save'){saves.push(q);if(conflictOnce){conflictOnce=false;store[q.companionId].revision++;return r.fulfill({status:400,json:{message:'Planning changed on another device. Your draft is retained; reload the saved plan.'}});}
@@ -41,9 +44,11 @@ const plans=()=>({
   await page.evaluate(()=>PersonalOSSpirit.open('questions'));const shell=page.locator('.sp-shell');
   await shell.locator('.sp-question').nth(1).waitFor();
   assert.deepEqual(await shell.locator('.sp-question h4').allTextContents(),['When was the I-140 petition filed, and what is its receipt number?','Which slide colour palette do you prefer?']);
-  assert.match(await shell.locator('.sp-tabs').textContent(),/Questions · 2/);
+  assert.match(await shell.locator('.sp-tabs').textContent(),/Companions · 3/);
   const q1=shell.locator('.sp-question').first();await q1.getByText('Waiting on it: Evidence ledger').waitFor();await q1.getByText('blocking work').waitFor();
-  assert.equal(await page.evaluate(()=>PersonalOSSpirit.dayInfo('2026-11-10').notices.find(n=>n.kind==='questions')?.text),'2 questions from your companions are waiting for you (1 blocking work).');
+  await q1.getByText('What Legal knows so far').waitFor();await q1.getByText('The ledger needs the filing date and receipt number for the timeline section.').waitFor();
+  assert.equal(await page.evaluate(()=>PersonalOSSpirit.dayInfo('2026-11-10').notices.find(n=>n.kind==='questions')?.text),'Your companions need you: 2 questions (1 blocking work) and 1 plan or version to review.');
+  await shell.locator('.sp-review').getByText('Legal drafted its plan for tomorrow').waitFor();await shell.locator('.sp-review').getByText('Two evidence blocks and a cover letter pass.').waitFor();
   assert.equal(saves.length,0,'nothing sent by reading');
 
   // A question with no evidence gets no draft (and no model call).
@@ -77,9 +82,18 @@ const plans=()=>({
   // The model exchange is viewable under its line.
   await shell.locator('.sp-act',{hasText:'Drafted an answer for Legal'}).locator('.sp-exchange summary').click();
   await shell.locator('.sp-act',{hasText:'Drafted an answer for Legal'}).getByText('Use ONLY the numbered sources',{exact:false}).waitFor();
+  // Spirit keeps busy: a waiting question without a draft is drafted in the background.
+  // Spirit keeps busy: a minute after you last used it, the regular check drafts waiting questions in the background.
+  const drafts=()=>chats.filter(c=>/You draft an answer/.test(c.messages[0].content)).length,before=drafts(),savedBefore=saves.length;await page.clock.fastForward(11*60000);
+  await page.waitForTimeout(800);
+  assert.equal(drafts(),before+1,'only the question with evidence, and not drafted yet, reaches the model');assert.equal(await page.evaluate(()=>PersonalOSSpirit.draftWaiting()),0,'nothing left to draft');
+  await shell.getByRole('button',{name:/^Companions/}).click();await shell.locator('.sp-question').first().getByText('Drafted by Spirit from the sources below. Check it before sharing.').waitFor();
+  assert.equal(saves.length,savedBefore,'background drafting sends nothing');
+  // A drafted plan is brought to you; Review opens it in the companion's workspace.
+  await shell.locator('.sp-review').getByRole('button',{name:'Review'}).click();await page.getByRole('dialog',{name:'Review draft for 2026-11-11'}).waitFor();
   assert.equal(errors.length,0,errors.join('\n'));
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no sideways scrolling');
-  console.log(`PASS ${phone?'phone':'desktop'} companions' questions: listed (blocking first) and counted in the pill; drafts only from cited sources, none without evidence; nothing sent until Share; written into that question only with the version check; sources only when chosen; taken back from Activity`);
+  console.log(`PASS ${phone?'phone':'desktop'} companions' needs: drafted plans brought to review; questions shown in full: listed (blocking first) and counted in the pill; drafts only from cited sources, none without evidence; nothing sent until Share; written into that question only with the version check; sources only when chosen; taken back from Activity`);
   await ctx.close();
  }}finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});
