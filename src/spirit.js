@@ -667,13 +667,18 @@ ${list}`;
   if(s.enabled===false)return {...base,reason:'routine',text:`${name}'s work routine is off (Menu › Work routine).`,action:'open'};
   if(s.daily_cents!=null&&+status?.todayCents>=+s.daily_cents)return {...base,reason:'limit',text:`Today's spending limit is reached (${(+status.todayCents/100).toFixed(2)} of ${(+s.daily_cents/100).toFixed(2)} dollars). Raise it in Menu › Work routine, or it resumes tomorrow.`,action:'open'};
   const week=addDays(now.date,6),later=(doc.activities||[]).filter(a=>open(a)&&a.date&&a.date<=week&&(a.date>now.date||(a.date===now.date&&hm(a.start||'00:00')>nowMin))).sort((x,y)=>(x.date+x.start).localeCompare(y.date+y.start));
-  const kind=a=>CompanionLife.blockers(doc,a).length?'blocked':a.locked?'locked':CONDITIONAL.test(a.note||'')?'conditional':'ready';
-  const ready=later.filter(a=>kind(a)==='ready'),blocked=later.filter(a=>kind(a)==='blocked'),other=later.filter(a=>['locked','conditional'].includes(kind(a)));
+  /* The server runs an entry only when it is planned or doing, its activity exists in the companion's taxonomy, and no blocking question is open. */
+  const cats=new Set([...(doc.roots||[]).map(r=>r.id),...(doc.categories||[]).filter(x=>!x.archived).map(x=>x.id)]);
+  const kind=a=>CompanionLife.blockers(doc,a).length?'blocked':!cats.has(a.categoryId)?'uncategorised':a.locked?'locked':CONDITIONAL.test(a.note||'')?'conditional':'ready';
+  /* An entry's title is its activity; what it is about is the first line of its note. */
+  const what=a=>{const n=String(a.note||'').split('\n').map(x=>x.trim()).find(Boolean)||'';return `"${a.title}"`+(n?` (${n.length>90?n.slice(0,89)+'…':n})`:'');};
+  const ready=later.filter(a=>kind(a)==='ready'),blocked=later.filter(a=>kind(a)==='blocked'),other=later.filter(a=>['locked','conditional'].includes(kind(a))),nocat=later.filter(a=>kind(a)==='uncategorised');
   const pick=ready[0]||other[0];
   if(pick){const when=pick.date===now.date?'later today':pick.date===addDays(now.date,1)?'tomorrow':new Date(pick.date+'T12:00:00').toLocaleDateString([],{weekday:'long'});
-   const caveat=kind(pick)==='locked'?' It is locked to its time; start it early only if that does not matter.':kind(pick)==='conditional'?` Its note may depend on something: "${String(pick.note).slice(0,140)}".`:'';
+   const caveat=kind(pick)==='locked'?' It is locked to its time; start it early only if that does not matter.':kind(pick)==='conditional'?' Its note may depend on something, so check it first.':'';
    return {...base,reason:ready.length?'later':'only-conditional',entry:{id:pick.id,title:pick.title,date:pick.date,start:pick.start,duration:pick.duration},
-    text:`${later.length} ${later.length===1?'entry is':'entries are'} planned this week${blocked.length?` (${blocked.length} waiting on you)`:''}. Next: "${pick.title}" ${when} at ${pick.start}, ${pick.duration} min.${caveat}`,action:'start'};}
+    text:`${later.length} ${later.length===1?'entry is':'entries are'} planned this week${blocked.length?` (${blocked.length} waiting on you)`:''}. Next: ${what(pick)}, ${when} at ${pick.start}, ${pick.duration} min.${caveat}`,action:'start'};}
+  if(nocat.length&&!blocked.length)return {...base,reason:'uncategorised',text:`${nocat.length} ${nocat.length===1?'entry has':'entries have'} no activity from ${name}'s taxonomy (for example "${nocat[0].title}"), so ${name} cannot work on ${nocat.length===1?'it':'them'}. Choose an activity for ${nocat.length===1?'it':'each'} in the companion.`,action:'open'};
   if(blocked.length)return {...base,reason:'blocked',text:`Everything ${name} has this week is waiting on you (${blocked.length} ${blocked.length===1?'entry':'entries'}).`,action:'answer'};
   return {...base,reason:'empty',text:`${name} has nothing planned for the next 7 days.`,action:'draft'};}
  /* Moves an entry to now (rounded up to five minutes) in the companion's plan, then starts it. */
@@ -684,7 +689,8 @@ ${list}`;
   const before={date:a.date,start:a.start},start=hhmm(Math.ceil((hm(now.time)+1)/5)*5);a.date=now.date;a.start=start;
   const r=await client.call({action:'plan_save',companionId:item.companionId,requestId:crypto.randomUUID(),expectedRevision:saved.revision,document:doc});
   try{await client.call({action:'work_run',companionId:item.companionId,activityId:a.id,planningRevision:r.revision,requestId:crypto.randomUUID()});}
-  catch(e){journal('action',`Moved "${a.title}" of ${item.companion} from ${before.date} ${before.start} to now (${a.date} ${start}), but it could not start: ${e.message}`);return {ok:false,reason:'Moved to now, but it could not start: '+e.message};}
+  catch(e){let back='';try{const cur=await client.call({action:'plan_get',companionId:item.companionId}),d2=planDoc(cur.document),x=(d2.activities||[]).find(y=>y.id===a.id);if(x&&x.date===a.date&&x.start===start){x.date=before.date;x.start=before.start;await client.call({action:'plan_save',companionId:item.companionId,requestId:crypto.randomUUID(),expectedRevision:cur.revision,document:d2});back=' It was put back at its time.';}}catch{}
+   journal('action',`Could not start "${a.title}" of ${item.companion} now: ${e.message}.${back}`);return {ok:false,reason:`${item.companion} could not start it: ${e.message}.${back}`};}
   journal('action',`Moved "${a.title}" of ${item.companion} from ${before.date} ${before.start} to now (${a.date} ${start}) and started it`);
   companionQ.idle=companionQ.idle.filter(x=>x!==item);dataVersion++;UI.signal();return {ok:true};}
  /* The sign each companion carries: working, idle (and why), waiting on you, or about to work. */
