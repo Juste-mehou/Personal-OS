@@ -496,6 +496,13 @@ The owner adds external calendars (school, work, family) and sometimes forgets t
   - **Not now** hides that companion's idle notice for 2 hours.
 - *Visibility.* Idle companions are counted in the pill (today ±1) and listed first in Spirit › Companions.
 
+**v0.9.41: no clock running.**
+- *The check.* Every minute Spirit reads the schedule's timer (`timer-live`). A clock counts as running when it is running and its end is still ahead. Without one for `clockIdleMinutes` (Spirit › Settings, default 15, 0 turns it off), today's pill asks: "No clock has been running for N min (since T). Is that on purpose?" The time is measured from the last moment a clock was seen running, a finished timer's end, or when the app was opened.
+- *Answers.*
+  - **Start the clock** times the entry scheduled now until its end. It writes `timer-live` and `timer-signal` the way the schedule's own play button does.
+  - **Yes, on purpose** is remembered for that stretch, until a clock runs again.
+  - Both are written to the journal.
+
 ### 11.2 Handoffs: Spirit as your delegate
 
 Companions work while the owner is away. Spirit lets the owner's own tasks reach them without the owner having to assemble everything.
