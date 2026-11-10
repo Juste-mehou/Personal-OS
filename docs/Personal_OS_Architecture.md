@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.28, November 9, 2026 (companion workspace simplified; Spirit brings every companion need to the owner; v0.9.36)
+**Revision:** 6.29, November 10, 2026 (notes to be continued; entries Spirit adds directly are tagged; v0.9.37)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -449,6 +449,21 @@ The owner adds external calendars (school, work, family) and sometimes forgets t
   - **Rows:** ordered by time from the day start. Each opens to its activity, date, start, minutes, locked, status, goal, note, result, files and links, and More (duplicate, delete).
   - **One AI button:** the work product's next step (start it, critique the current version, revise from its critique), then "Review the AI's critique or revision".
   - **Removed from the screen:** the backend line (shown only on problems), the Stage notice, Refresh companions, the legacy records, Run AI on this entry, Activity history, Move up and down, the long-notes editor and Link GitHub version (Read with AI stays inside Files & links, since it is how a file reaches the companion's AI). The data stays on the server.
+
+**v0.9.37: notes to be continued.** The text lives in one place: the original entry.
+- *Finding notes.* Spirit looks at the last 120 days of entries whose quick note or longer notes contain `[to be continued]`, `[tbc]` or `to be continued…`.
+- *Adding a slot.* Each such note without a planned slot gets one, added directly and tagged:
+  - placed in the first free gap of at least 15 minutes in the next 7 days, at most two new slots a day;
+  - only between the writing hours (Settings › Notes to be continued, default 08:00 to 22:00), with the slot length from the same settings (default 15 minutes);
+  - logged under the same activity as the note, or under one chosen in Settings;
+  - the entry carries `spiritAdded: true` and `continues: {id, date}`. Rows with `spiritAdded` (and rule entries added without asking) show "✦ added by Spirit".
+- *Moving the text.* Once a slot is confirmed (no longer planned), what was written in its note or longer notes is moved into the original:
+  - it replaces the marker, under "(continued <date>)", in the longer notes, or in the quick note when the marker is there and there are no longer notes;
+  - the slot keeps "Continued the note on <activity> from <date>.";
+  - Undo restores both entries and marks the slot `kept`, so the move is not repeated.
+- *Finishing directly.* An empty planned slot is removed once the original no longer has the marker.
+- *In Chat.* "Add 2 of my writing between 7pm and 9pm, 20 minutes each" (or "tomorrow") places slots in that window for the oldest notes waiting, without the model.
+- *Companions' needs* now show in the pill on today and the days either side, including how many answers are drafted and waiting for review.
 
 ### 11.2 Handoffs: Spirit as your delegate
 

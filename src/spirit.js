@@ -298,8 +298,9 @@ const PersonalOSSpirit=(()=>{
   const b=mem.briefs[date];let comments=[];
   const confirms=overdueOn(date,tax);
   if(date>=t&&date<=last)notices.push(...calendarChanges(date,tax));
-  if(date===t&&(companionQ.items.length||companionQ.reviews.length)){const n=companionQ.items.length,b=companionQ.items.filter(x=>x.q.blocking).length,m=companionQ.reviews.length;
-   notices.unshift({kind:'questions',count:n+m,text:'Your companions need you: '+[n?`${n} ${n===1?'question':'questions'}${b?` (${b} blocking work)`:''}`:'',m?`${m} ${m===1?'plan or version':'plans or versions'} to review`:''].filter(Boolean).join(' and ')+'.'});}
+  /* What the companions are waiting on shows on today and the days either side (late nights, early mornings). */
+  if(date>=addDays(t,-1)&&date<=addDays(t,1)&&(companionQ.items.length||companionQ.reviews.length)){const n=companionQ.items.length,b=companionQ.items.filter(x=>x.q.blocking).length,m=companionQ.reviews.length,dr=companionQ.items.filter(x=>mem.qdrafts[x.companionId+':'+x.q.id]?.text).length;
+   notices.unshift({kind:'questions',count:n+m,text:'Your companions need you: '+[n?`${n} ${n===1?'question':'questions'}${b?` (${b} blocking work)`:''}${dr?`, ${dr===n?(n===1?'its answer':'all answers'):dr} drafted and ready to review`:''}`:'',m?`${m} ${m===1?'plan or version':'plans or versions'} to review`:''].filter(Boolean).join(' and ')+'.'});}
   if(date===t){const older=overdueBetween(scanFrom(),addDays(t,-1)).length;if(older)notices.unshift({kind:'unreconciled',count:older,text:`${older} planned ${older===1?'entry':'entries'} from earlier days ${older===1?'was':'were'} never confirmed.`});}
   /* The brief is tied to the facts it was written from; once they change it is hidden at once, and
      a fresh one is written within seconds (see briefSoon). Dismissed comments stay hidden until then. */
@@ -309,7 +310,7 @@ const PersonalOSSpirit=(()=>{
  function dismissComment(date){const b=mem.briefs[date];if(b){b.dismissed=true;remember();journal('action',`Comment dismissed for ${date}`);}}
  function seeComments(date){const b=mem.briefs[date];if(b&&!b.seen){b.seen=true;remember();UI.signal();}}
  function acceptProposal(date,ruleId,{auto=false}={}){const p=evaluate(date).proposals.find(x=>x.ruleId===ruleId);if(!p)return {ok:false,reason:'This proposal is no longer open.'};
-  const entry={id:uuidFrom('rule|'+ruleId+'|'+date),activityId:p.activityId,durationMin:p.minutes,requestedDurationMin:p.minutes,startTime:p.startTime,locked:false,pending:true,note:null,cost:null,loggedAt:new Date().toISOString(),spiritRule:ruleId};
+  const entry={id:uuidFrom('rule|'+ruleId+'|'+date),activityId:p.activityId,durationMin:p.minutes,requestedDurationMin:p.minutes,startTime:p.startTime,locked:false,pending:true,note:null,cost:null,loggedAt:new Date().toISOString(),spiritRule:ruleId,...(auto?{spiritAdded:true}:{})};
   const fit=PersonalOSKernel.fitEntry(log(date),dayStart(),entry,p.start);if(!fit.ok)return {ok:false,reason:'It no longer fits without moving something.'};
   repo().commit({['log:'+date]:fit.entries});journal('action',`${auto?'Added without asking':'Added'} ${label(taxonomy(),p.activityId)} ${whenOf(date,p.start)} for ${fmtDur(p.minutes)}, from your rule "${p.rule.text}"`);return {ok:true,entry};}
  /* Rules tagged "add without asking" are written into the next 7 days directly, once per day: an
@@ -601,6 +602,62 @@ ${list}`;
   (window.stage2CompanionPending??={})[r.companionId]=run;stage2OpenCompanions({companionId:r.companionId});}
  function reviewLater(r){(mem.later??={})['run:'+r.runId]=Date.now()+20*3600000;remember();companionQ.reviews=companionQ.reviews.filter(x=>x!==r);dataVersion++;UI.signal();}
  function questionLater(item){(mem.later??={})[item.companionId+':'+item.q.id]=Date.now()+20*3600000;remember();companionQ.items=companionQ.items.filter(x=>x!==item);dataVersion++;UI.signal();}
+ /* ── notes to be continued ──────────────────────────────────────────────────
+    A note (quick or long) that holds "[to be continued]" gets a writing slot: Spirit adds it in the
+    first free gap of 15 minutes or more in the next 7 days (between the writing hours in Settings),
+    tagged as added by Spirit. What is written in the slot (its note or its longer notes) is moved
+    into the original entry's longer notes, where the marker was, once the slot is confirmed; the
+    slot keeps a one-line pointer. Finishing the original directly drops an empty planned slot. */
+ const TBC=/\[\s*(?:to be continued|tbc)\s*\]|\bto be continued\s*(?:\.{3}|…)/i;
+ const POINTER=/^Continued the note on .* from \d{4}-\d{2}-\d{2}\.$/;
+ function openNotes(){const out=[],from=addDays(today(),-120),tax=taxonomy();
+  for(const [k,rows] of Object.entries(repo().snapshot())){if(!/^log:\d{4}-\d{2}-\d{2}$/.test(k)||k.slice(4)<from)continue;
+   for(const e of rows||[])if(!e?.continues&&(TBC.test(e?.note||'')||TBC.test(e?.longNote||'')))out.push({date:k.slice(4),id:e.id,activityId:e.activityId,label:label(tax,e.activityId)});}
+  return out.sort((a,b)=>a.date.localeCompare(b.date));}
+ function slotsFor(origId){const out=[];for(const [k,rows] of Object.entries(repo().snapshot()))if(/^log:/.test(k))for(const e of rows||[])if(e?.continues?.id===origId)out.push({date:k.slice(4),e});return out;}
+ const hm=t=>{const [h,m]=String(t).split(':').map(Number);return h*60+m;};
+ /* Free gaps of a day, in the day's minutes (from the day start, past midnight counting on), inside [from,to] and after now for today. */
+ function freeGaps(date,fromT,toT){const ds=dayStartMin(),lm=t=>{const v=hm(t);return v<ds?v+1440:v;};let lo=lm(fromT),hi=lm(toT);if(hi<=lo)hi+=1440;hi=Math.min(hi,ds+1440);
+  if(date===today())lo=Math.max(lo,nowMin()+5);const busy=planOf(log(date)).filter(r=>r.endMin>r.startMin).map(r=>[r.startMin,r.endMin]).sort((a,b)=>a[0]-b[0]);
+  const gaps=[];let t=lo;for(const [s,e] of busy){if(e<=t)continue;if(s>=hi)break;if(s-t>0)gaps.push([t,Math.min(s,hi)]);t=Math.max(t,e);}if(hi>t)gaps.push([t,hi]);return gaps;}
+ function placeSlot(date,note,start,minutes){const s=mem.settings,activityId=s.writingActivity&&taxonomy().has(s.writingActivity)?s.writingActivity:note.activityId;
+  const entry={id:uuidFrom('continue|'+note.id+'|'+date+'|'+start),activityId,durationMin:minutes,requestedDurationMin:minutes,startTime:toTime(start),locked:false,pending:true,note:'',cost:null,loggedAt:new Date().toISOString(),spiritAdded:true,continues:{id:note.id,date:note.date}};
+  const r=placeEntry(date,entry,start,[],{});if(!r.ok)return false;
+  journal('action',`Added without asking: ${fmtDur(minutes)} ${whenOf(date,start)} to finish your note on ${note.label} from ${note.date}`);return true;}
+ /* Each open note without a planned slot gets one, at most two new slots a day. */
+ function scheduleWriting(){if(!mem||!ready()||mem.settings.continueNotes===false)return 0;const s=mem.settings,len=s.writingMinutes||15,from=s.writingFrom||'08:00',to=s.writingTo||'22:00',perDay={};let n=0;
+  for(const note of openNotes()){if(slotsFor(note.id).some(x=>x.e.pending))continue;
+   for(let i=0;i<HORIZON;i++){const date=addDays(today(),i);if((perDay[date]||0)>=2)continue;const g=freeGaps(date,from,to).find(([a,b])=>b-a>=Math.max(15,len));
+    if(g&&placeSlot(date,note,g[0],len)){perDay[date]=(perDay[date]||0)+1;n++;break;}}}
+  if(n){dataVersion++;UI.signal();}return n;}
+ /* "Add 3 of my writing between 7pm and 9pm, 20 minutes each" (today, or tomorrow when said). */
+ function writingIntent(q){const s=String(q||'').toLowerCase();if(!/\bwrit|\bnotes?\b|to be continued/.test(s)||!/\bbetween\b/.test(s))return null;
+  const T='(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?',m=s.match(new RegExp('between\\s+'+T+'\\s*(?:and|-|to)\\s*'+T));if(!m)return null;
+  const tm=(h,mi,ap,fb)=>{h=+h;mi=+(mi||0);ap=ap||fb;if(ap==='pm'&&h<12)h+=12;if(ap==='am'&&h===12)h=0;return toTime(h*60+mi);};
+  const n=+(s.match(/\b(?:add|plan|schedule|put|give me)\s+(\d+)/)?.[1]||s.match(/(\d+)\s+(?:slots?|of|blocks?|sessions?)/)?.[1]||1),min=+(s.match(/(\d+)\s*(?:min|minutes?)\b/)?.[1]||mem.settings.writingMinutes||15);
+  return {date:/\btomorrow\b/.test(s)?addDays(today(),1):today(),from:tm(m[1],m[2],m[3],m[6]),to:tm(m[4],m[5],m[6],m[3]),n:Math.min(n,8),minutes:Math.max(5,Math.min(min,240))};}
+ function writingInWindow({date,from,to,n,minutes}){const notes=openNotes().filter(x=>!slotsFor(x.id).some(s=>s.e.pending&&s.date===date)),placed=[];
+  for(const note of notes){if(placed.length>=n)break;const g=freeGaps(date,from,to).find(([a,b])=>b-a>=minutes);if(!g)break;if(placeSlot(date,note,g[0],minutes))placed.push(note);}
+  if(placed.length){dataVersion++;UI.signal();}return {placed,open:notes.length};}
+ /* Moves what was written in a confirmed slot into the original, and drops slots no longer needed. */
+ function settleWriting(){if(!mem||!ready())return 0;let n=0;const snap=repo().snapshot(),find=id=>{for(const [k,rows] of Object.entries(snap))if(/^log:/.test(k)){const i=(rows||[]).findIndex(e=>e?.id===id);if(i>=0)return {key:k,rows,i};}return null;};
+  for(const [k,rows] of Object.entries(snap)){if(!/^log:/.test(k))continue;
+   for(const slot of rows||[]){const c=slot?.continues;if(!c||c.kept)continue;const text=[slot.note,slot.longNote].map(x=>String(x||'').trim()).filter(x=>x&&!POINTER.test(x)).join('\n\n');
+    const orig=find(c.id);
+    if(slot.pending){if(!text&&orig&&!TBC.test(orig.rows[orig.i].note||'')&&!TBC.test(orig.rows[orig.i].longNote||'')&&k.slice(4)>=today()){const cur=log(k.slice(4));repo().commit({[k]:cur.filter(e=>e.id!==slot.id)});journal('action',`Removed the writing slot ${whenOf(k.slice(4),PersonalOSKernel.minuteOfLogicalDay(slot.startTime,dayStartMin()))}: the note is finished`);n++;}continue;}
+    if(!text||!orig)continue;
+    const o=orig.rows[orig.i],tax=taxonomy(),stamp=`(continued ${k.slice(4)})`,where=TBC.test(o.longNote||'')?'longNote':TBC.test(o.note||'')&&!o.longNote?'note':'longNote';
+    const before={orig:{key:orig.key,id:o.id,note:o.note??null,longNote:o.longNote??null},slot:{key:k,id:slot.id,note:slot.note??null,longNote:slot.longNote??null}};
+    const add=stamp+'\n'+text,base=String(o[where]||''),merged=TBC.test(base)?base.replace(TBC,add):(base?base+'\n\n':'')+add;
+    const nextOrig=log(orig.key.slice(4)).map(e=>e.id===o.id?{...e,[where]:merged}:e);
+    const pointer=`Continued the note on ${label(tax,o.activityId)} from ${orig.key.slice(4)}.`;
+    const updates={[orig.key]:nextOrig};const slotRows=(orig.key===k?nextOrig:log(k.slice(4))).map(e=>e.id===slot.id?{...e,note:pointer,longNote:null}:e);updates[k]=slotRows;
+    repo().commit(updates);const undoId=crypto.randomUUID().slice(0,8);mem.undos[undoId]={at:Date.now(),kind:'continue',before};remember();
+    journal('action',`Moved what you wrote ${whenOf(k.slice(4),PersonalOSKernel.minuteOfLogicalDay(slot.startTime,dayStartMin()))} into your note on ${label(tax,o.activityId)} from ${orig.key.slice(4)}`,{undo:undoId});n++;}}
+  if(n){dataVersion++;UI.signal();}return n;}
+ function undoContinue(id){const u=mem.undos[id];if(!u||u.kind!=='continue'||u.undone)return false;const ups={};
+  for(const b of [u.before.orig,u.before.slot]){const date=b.key.slice(4),rows=ups[b.key]||log(date);ups[b.key]=rows.map(e=>e.id===b.id?{...e,note:b.note,longNote:b.longNote,...(b===u.before.slot?{continues:{...e.continues,kept:true}}:{})}:e);}
+  repo().commit(ups);u.undone=true;remember();journal('action','Put the written text back in its writing slot; it stays there');return true;}
  /* ── time with Spirit is logged as "With Spirit" entries ───────────────────
     Counted on this device: the Spirit tab while it is open and used, and the day strip when
     touched. Ends 5 minutes after the last sign of use (or on leaving); under 2 minutes is not
@@ -838,6 +895,11 @@ ${list}`;
     is connected, directly otherwise), and each exchange is summarised in the journal. */
  const modelName=()=>Runtime.status.kind==='server'?Runtime.status.model||'the model server':Runtime.status.kind==='browser'?Runtime.engineModel||'the in-browser model':'no model';
  async function ask(question,{onToken,onTool,purpose='chat'}={}){const t0=Date.now(),used=[];lastBatch=null;
+  const wi=purpose==='chat'?writingIntent(question):null;
+  if(wi){const r=writingInWindow(wi),span=`between ${xe(PersonalOSKernel.minuteOfLogicalDay(wi.from,dayStartMin()))} and ${xe(PersonalOSKernel.minuteOfLogicalDay(wi.to,dayStartMin()))}${wi.date===today()?' today':' tomorrow'}`;
+   const text=r.placed.length?`Added ${r.placed.length} writing ${r.placed.length===1?'slot':'slots'} of ${fmtDur(wi.minutes)} ${span}, for your notes on ${r.placed.map(x=>x.label+' ('+x.date+')').join(', ')}. What you write in them goes into those notes once you confirm them.${r.placed.length<wi.n?(r.open>r.placed.length?' There was no more free time in that window.':' That is every note waiting to be continued.'):''}`
+    :r.open?`No free ${fmtDur(wi.minutes)} ${span}.`:'No note is waiting to be continued (marked [to be continued]).';
+   journal('conversation','Conversation: you asked for writing time; Spirit did it directly (no model needed)');return {text};}
   const intent=purpose==='chat'?reconcileIntent(question):null;
   if(intent&&Runtime.status.kind!=='server'){const items=overdueBetween(intent.from,intent.to);
    const text=items.length?(()=>{const r=reconcile(items.map(i=>({date:i.date,id:i.id,happened:true})),'chat');lastBatch=r.undo;
@@ -1046,7 +1108,7 @@ ${list}`;
     const tag=i.kind==='message'?(i.role==='user'?'You':'Spirit'):{action:'Spirit',model:'Model',conversation:'Chat'}[i.kind]||i.kind;
     card.append(h('div',{class:'sp-act','data-kind':i.kind},h('span',{class:'sp-act-time',text:time}),h('span',{class:'sp-act-tag',text:tag}),
      h('span',{class:'sp-act-text',text:i.text+(i.mine?'':' (another device)')}),
-     undo&&mem.undos[undo]&&!mem.undos[undo].undone?h('button',{type:'button',class:'sp-mini',onclick:async ev=>{if(mem.undos[undo].kind==='answer'){ev.target.disabled=true;const ok=await undoAnswer(undo).catch(()=>false);this.toast(ok?'Answer taken back.':'Could not take it back: the companion already changed the question.');}else{undoBatch(undo);this.toast('Undone.');}this.render();}},'Undo'):null,
+     undo&&mem.undos[undo]&&!mem.undos[undo].undone?h('button',{type:'button',class:'sp-mini',onclick:async ev=>{if(mem.undos[undo].kind==='continue'){undoContinue(undo);this.toast('Undone.');}else if(mem.undos[undo].kind==='answer'){ev.target.disabled=true;const ok=await undoAnswer(undo).catch(()=>false);this.toast(ok?'Answer taken back.':'Could not take it back: the companion already changed the question.');}else{undoBatch(undo);this.toast('Undone.');}this.render();}},'Undo'):null,
      i.mine?this.exchangeView(i.data?.exchanges):null));}
    return wrap;},
   /* The model calls behind one journal line: each message sent and the reply, folded away. */
@@ -1131,6 +1193,16 @@ tailscale serve --bg 11434
     h('section',{class:'sp-card'},h('h4',{text:'Presence'}),h('p',{class:'sp-muted',text:'Drag a day\'s Spirit pill to put it anywhere on the screen. Each device remembers its own place.'}),h('div',{class:'sp-actions'},h('button',{type:'button',onclick:()=>{SpiritPlaces.set('pill',null);const pill=document.querySelector('section.sp-day');if(pill)SpiritPlaces.apply(pill,'pill');this.toast('The pill is back in its usual place.');}},'Put the pill back in its usual place')),
      h('div',{class:'sp-actions'},h('button',{type:'button',onclick:()=>{if(confirm('Forget what Spirit has learned (its daily ledger, your answers to proposals and suggestions) on all your devices, and this device\'s conversation? Your rules and your OS data are kept.')){Memory.forget();mem=Memory.load();this.render();}}},'Forget what Spirit has learned'))));
    if(Runtime.serverInfo)setTimeout(()=>{modelSel.replaceChildren(h('option',{value:''},'Automatic'),...(Runtime.serverInfo.models||[]).map(m=>h('option',{value:m},m)));modelSel.value=st.serverModel;},0);
+   /* Notes to be continued: when writing slots go in, how long, and under which activity. */
+   {const tax=taxonomy(),on=h('input',{type:'checkbox','aria-label':'Add writing slots for notes to be continued',onchange:e=>{save('continueNotes',e.target.checked);}});on.checked=st.continueNotes!==false;
+    const time=(k,d,l)=>{const i=h('input',{type:'time','aria-label':l,onchange:e=>{if(e.target.value)save(k,e.target.value);}});i.value=st[k]||d;return i;};
+    const mins=h('input',{type:'number',min:'5',max:'240',step:'5','aria-label':'Minutes per writing slot',onchange:e=>{const v=Math.round(+e.target.value);if(v>=5&&v<=240)save('writingMinutes',v);}});mins.value=String(st.writingMinutes||15);
+    const act=h('select',{'aria-label':'Writing slots are logged under',onchange:e=>save('writingActivity',e.target.value)},h('option',{value:''},'The same activity as the note'),...[...tax.values()].filter(r=>!r.archived).sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))).map(r=>h('option',{value:r.id},r.path.join(' › '))));act.value=st.writingActivity||'';
+    wrap.append(h('section',{class:'sp-card'},h('h4',{text:'Notes to be continued'}),
+     h('p',{class:'sp-muted',text:'When a note says [to be continued], Spirit adds a writing slot in the first free gap of the next 7 days (tagged as added by Spirit). What you write in the slot moves into that note once you confirm the slot. In Chat you can also ask: "add 2 of my writing between 7pm and 9pm, 20 minutes each".'}),
+     h('label',{class:'sp-check'},on,h('span',{text:'Add writing slots automatically'})),
+     h('div',{class:'sp-row'},h('label',{},h('span',{text:'Between '}),time('writingFrom','08:00','Writing from')),h('label',{},h('span',{text:' and '}),time('writingTo','22:00','Writing until')),h('label',{},h('span',{text:' Minutes '}),mins)),
+     h('label',{},h('span',{text:'Logged under '}),act)));}
    return wrap;},
   toast(text){stage2Workspaces.message(text);setTimeout(()=>stage2Workspaces.message(''),4000);}
  };
@@ -1144,7 +1216,7 @@ tailscale serve --bg 11434
  let ticking=false,leader=!navigator.locks;
  function claimLeadership(){if(!navigator.locks)return;navigator.locks.request('pos-spirit-leader:'+repo().info().id,{mode:'exclusive'},()=>{leader=true;tick();return new Promise(()=>{});}).catch(()=>{leader=true;});}
  async function tick(){if(!ready()||ticking)return;ticking=true;try{const date=today(),fresh=date!==lastDay;lastDay=date;let changed=fresh;
-   if(leader){importRecurring();retireRecurring();autoAdd();if(document.visibilityState==='visible'){await refreshQuestions().catch(()=>{});await draftWaiting().catch(()=>{});}if(document.visibilityState==='visible')await refreshCalendars().catch(e=>console.info('Spirit calendars',e.message));await morningBrief();
+   if(leader){importRecurring();retireRecurring();autoAdd();settleWriting();scheduleWriting();if(document.visibilityState==='visible'){await refreshQuestions().catch(()=>{});await draftWaiting().catch(()=>{});}if(document.visibilityState==='visible')await refreshCalendars().catch(e=>console.info('Spirit calendars',e.message));await morningBrief();
     if(document.visibilityState==='visible'&&judgmentRules().length&&!ModelQueue.ownerBusy()){if(Runtime.status.kind==='none')await Runtime.resolve().catch(()=>{});for(const d of [date,addDays(date,1)])await judgeDay(d);}}
    UI.signal();if(changed&&stage2Workspaces.isActive('spirit'))UI.render();}catch(e){console.warn('Spirit tick failed',e);}finally{ticking=false;}}
  async function start(){for(let i=0;i<240&&!(ready()&&document.querySelector('.pos-launchers'));i++)await new Promise(r=>setTimeout(r,500));if(!ready())return;
@@ -1155,7 +1227,7 @@ tailscale serve --bg 11434
   catch(e){console.warn('Spirit could not start',e);}}
  start();
  return {analyze:(d)=>analyze(d),planDay,undoPlan,nudges,briefing,ask,runTool,graduationCandidates,graduate,open:v=>UI.open(v),Runtime,get memory(){return mem;},
-  rules:()=>rulesList(),refreshQuestions,openReview,draftAnswer,draftWaiting,answerQuestion,companionQuestions:()=>companionQ,evidence,resolveRuleConflict,linkRuleEntry,importRecurring,retireRecurring,autoAdd,exchanges:()=>mem.exchanges.slice(),refreshCalendars,acceptCalendarEvent,linkCalendarEvent,activities:()=>activityList().sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))),applyCalendarChange,rejectCalendarEvent,calendarProposals:d=>calendarProposals(d,taxonomy()),reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
+  rules:()=>rulesList(),openNotes,scheduleWriting,settleWriting,writingIntent,writingInWindow,refreshQuestions,openReview,draftAnswer,draftWaiting,answerQuestion,companionQuestions:()=>companionQ,evidence,resolveRuleConflict,linkRuleEntry,importRecurring,retireRecurring,autoAdd,exchanges:()=>mem.exchanges.slice(),refreshCalendars,acceptCalendarEvent,linkCalendarEvent,activities:()=>activityList().sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))),applyCalendarChange,rejectCalendarEvent,calendarProposals:d=>calendarProposals(d,taxonomy()),reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
   logSession,endSession,withSpiritId,get leader(){return leader;},ModelQueue,tick,get session(){return session;},
   judgeDay,dismissNote,dismissComment,now:()=>({...ModelQueue.list(),calendar:calendarReading}),openStrip:date=>{stripRequest=date;},takeStripRequest:date=>{if(stripRequest!==date)return false;stripRequest=null;return true;},
   discussNotice:(text)=>{mem.chat.push({role:'assistant',text,at:Date.now()});remember();UI.open('ask');}};
