@@ -503,7 +503,7 @@ ${list}`;
     reflections, other companions' work, and this companion's earlier validated answers, each cited.
     Nothing reaches a companion until the owner presses Share; the answer is then written into that
     question only, with the plan's version check, and recorded as validated by the owner. */
- const companionQ={items:[],reviews:[],idle:[],list:[],docs:new Map(),names:new Map(),at:0,error:null,loading:null};
+ const companionQ={items:[],reviews:[],idle:[],list:[],states:new Map(),docs:new Map(),names:new Map(),at:0,error:null,loading:null};
  const OPEN_Q=['open','proposed'];
  const planDoc=d=>CompanionLife.normalize({activities:[],goals:[],questions:[],roots:[],categories:[],...(d||{})});
  function companionClient(){const t=stage2Sync?.transport;if(!t?.config||!t.session)return null;return new CompanionClient(t);}
@@ -517,10 +517,11 @@ ${list}`;
     items.sort((a,b)=>(!!b.q.blocking-!!a.q.blocking)||(a.companion.localeCompare(b.companion)));
     /* What else is waiting on the owner: plans the companion drafted (tomorrow, next week) and
        versions its AI proposed, none of them applied yet. */
-    const reviews=[],idle=[],t=today();
+    const reviews=[],idle=[],states=new Map(),t=today();
     for(const c of list){const plan=docs.get(c.id);if(!plan)continue;const doc=plan.doc,name=c.config?.name||'Companion',applied=id=>[...(doc.activities||[]),...(doc.reflections||[])].some(r=>r.sourcePlanningRunId===id);
      let status=null;try{status=await client.call({action:'work_status',companionId:c.id});}catch{}
-     if(status&&!(mem.later?.['idle:'+c.id]>Date.now())){const i=idleOf(c,doc,status);if(i)idle.push(i);}
+     const i=status?idleOf(c,doc,status):null;if(i&&!(mem.later?.['idle:'+c.id]>Date.now()))idle.push(i);
+     states.set(c.id,companionState(c,doc,status,i,items.filter(x=>x.companionId===c.id)));
      const done=r=>['completed','partial'].includes(r.state)&&!applied(r.id)&&!(mem.later?.['run:'+r.id]>Date.now());
      const day=(status?.runs||[]).filter(r=>r.draftDay&&r.checkpoint?.draft&&r.draftDay>=t&&done(r)).sort((a,b)=>b.draftDay.localeCompare(a.draftDay))[0];
      if(day)reviews.push({companionId:c.id,companion:name,kind:'tomorrow',runId:day.id,title:`${name} drafted its plan for ${day.draftDay===addDays(t,1)?'tomorrow':day.draftDay}`,detail:day.checkpoint.summary||`${(day.checkpoint.draft.activities||[]).length} entries proposed`});
@@ -529,7 +530,7 @@ ${list}`;
      for(const a of (doc.activities||[]).filter(a=>['critique','revision'].includes(a.productStage)).slice(0,6)){let r=null;try{r=await client.call({action:'plan_product_proposals',companionId:c.id,activityId:a.id});}catch{continue;}
       const p=(r?.proposals||[]).find(p=>p.stage===a.productStage&&p.baseVersionId===a.baseVersionId&&!(a.dismissedProposalRunIds||[]).includes(p.runId)&&!(doc.productVersions||[]).some(v=>v.sourceRunId===p.runId)&&!(mem.later?.['run:'+p.runId]>Date.now()));
       if(p){const prod=(doc.products||[]).find(x=>x.id===a.productId);reviews.push({companionId:c.id,companion:name,kind:'version',runId:p.runId,activityId:a.id,title:`${name}'s AI wrote a ${p.stage} of "${prod?.title||'a work product'}"`,detail:String(p.proposal?.changes||'').slice(0,300)});}}}
-    Object.assign(companionQ,{items,reviews,idle,list,docs,at:Date.now(),error:null});}
+    Object.assign(companionQ,{items,reviews,idle,list,states,docs,at:Date.now(),error:null});try{dispatchEvent(new Event('pos-companion-status'));}catch{}}
    catch(e){companionQ.error='Could not read your companions: '+e.message;}finally{companionQ.loading=null;dataVersion++;UI.signal();}return companionQ;})();
   return companionQ.loading;}
  const STOP=new Set('a an the and or but if of to in on at for from by with about into over after before is are was were be been being do does did have has had i me my mine you your it its this that these those what which who whom when where why how can could should would will shall may might must not no yes any all some there their they them we our us as so than then also just only very more most up out'.split(' '));
@@ -686,6 +687,14 @@ ${list}`;
   catch(e){journal('action',`Moved "${a.title}" of ${item.companion} from ${before.date} ${before.start} to now (${a.date} ${start}), but it could not start: ${e.message}`);return {ok:false,reason:'Moved to now, but it could not start: '+e.message};}
   journal('action',`Moved "${a.title}" of ${item.companion} from ${before.date} ${before.start} to now (${a.date} ${start}) and started it`);
   companionQ.idle=companionQ.idle.filter(x=>x!==item);dataVersion++;UI.signal();return {ok:true};}
+ /* The sign each companion carries: working, idle (and why), waiting on you, or about to work. */
+ function companionState(c,doc,status,idle,questions){const runs=status?.runs||[],run=runs.find(r=>['queued','generating'].includes(r.state));
+  if(run){const a=(doc.activities||[]).find(x=>x.id===run.activityId);return {state:'working',label:'Working',title:a?`Working on "${a.title}"`:run.draftDay?'Drafting its plan':run.weekStart?'Drafting its week':'Working'};}
+  if(!status)return {state:'unknown',label:'Unknown',title:'Spirit could not read its work status.'};
+  if(idle){const map={paused:['paused','Paused'],offline:['offline','Offline'],routine:['paused','Routine off'],limit:['limit','Limit reached'],blocked:['waiting','Waiting on you'],review:['waiting','Waiting on you']};const [state,label]=map[idle.reason]||['idle','Idle'];
+   return {state,label:state==='idle'?'Idle':label,title:idle.since+'. '+idle.text};}
+  const blocking=questions.filter(q=>q.q.blocking).length;
+  return {state:'active',label:'Active',title:'Worked in the last 15 minutes or has an entry under way.'+(blocking?` ${blocking} blocking ${blocking===1?'question':'questions'} waiting on you.`:'')};}
  function idleLater(item){(mem.later??={})['idle:'+item.companionId]=Date.now()+2*3600000;remember();companionQ.idle=companionQ.idle.filter(x=>x!==item);dataVersion++;UI.signal();}
  /* ── notes to be continued ──────────────────────────────────────────────────
     A note (quick or long) that holds "[to be continued]" gets a writing slot: Spirit adds it in the
@@ -1333,7 +1342,7 @@ tailscale serve --bg 11434
   catch(e){console.warn('Spirit could not start',e);}}
  start();
  return {analyze:(d)=>analyze(d),planDay,undoPlan,nudges,briefing,ask,runTool,graduationCandidates,graduate,open:v=>UI.open(v),Runtime,get memory(){return mem;},
-  rules:()=>rulesList(),startClock,clockOnPurpose,clockNotice,checkClock,startNow,idleOf,openNotes,scheduleWriting,settleWriting,writingIntent,writingInWindow,refreshQuestions,openReview,draftAnswer,draftWaiting,answerQuestion,companionQuestions:()=>companionQ,evidence,resolveRuleConflict,linkRuleEntry,importRecurring,retireRecurring,autoAdd,exchanges:()=>mem.exchanges.slice(),refreshCalendars,acceptCalendarEvent,linkCalendarEvent,activities:()=>activityList().sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))),applyCalendarChange,rejectCalendarEvent,calendarProposals:d=>calendarProposals(d,taxonomy()),reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
+  rules:()=>rulesList(),companionState:id=>companionQ.states.get(id)||null,startClock,clockOnPurpose,clockNotice,checkClock,startNow,idleOf,openNotes,scheduleWriting,settleWriting,writingIntent,writingInWindow,refreshQuestions,openReview,draftAnswer,draftWaiting,answerQuestion,companionQuestions:()=>companionQ,evidence,resolveRuleConflict,linkRuleEntry,importRecurring,retireRecurring,autoAdd,exchanges:()=>mem.exchanges.slice(),refreshCalendars,acceptCalendarEvent,linkCalendarEvent,activities:()=>activityList().sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))),applyCalendarChange,rejectCalendarEvent,calendarProposals:d=>calendarProposals(d,taxonomy()),reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
   logSession,endSession,withSpiritId,get leader(){return leader;},ModelQueue,tick,get session(){return session;},
   judgeDay,dismissNote,dismissComment,now:()=>({...ModelQueue.list(),calendar:calendarReading}),openStrip:date=>{stripRequest=date;},takeStripRequest:date=>{if(stripRequest!==date)return false;stripRequest=null;return true;},
   discussNotice:(text)=>{mem.chat.push({role:'assistant',text,at:Date.now()});remember();UI.open('ask');}};
