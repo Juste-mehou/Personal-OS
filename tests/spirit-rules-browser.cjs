@@ -157,6 +157,14 @@ assert.equal(errors.length,0,errors.join('\n'));
    assert.equal(await p2.evaluate(()=>PersonalOSSpirit.autoAdd()),0,'a deleted entry is not put back');
    assert.deepEqual(await p2.evaluate(id=>PersonalOSSpirit.dayInfo('2026-11-12').proposals.map(p=>p.ruleId),sleepId),[sleepId],'it shows as a proposal instead');
    assert.equal(await p2.evaluate(id=>PersonalOSSpirit.dayInfo('2026-11-13').proposals.filter(p=>p.ruleId===id).length,sleepId),0);
+   // A keep-in-mind note must say the day breaks the guidance or is at risk; a "meets it, but…" note is dropped.
+   assert.deepEqual(await p2.evaluate(()=>[
+    {verdict:'at risk',text:'The planned exercise slot at 15:00 is only 90 minutes long, which meets the minimum but leaves no room for a longer session.'},
+    {text:'The planned exercise slot at 15:00 is only 90 minutes long, which meets the minimum but leaves no room for a longer session.'},
+    {verdict:'fine',text:'Exercise is planned.'},
+    {verdict:'breaks',text:'No exercise is planned today.'},
+    {text:'Only 60 minutes of exercise; it does not meet the 90-minute minimum.'},
+    {verdict:'at risk',text:'Work runs until 21:00, after the 20:00 cutoff for a light evening.'}].map(n=>PersonalOSSpirit.judgedAgainst(n))),[false,false,false,true,true,true]);
    console.log('PASS a rule draft survives switching tabs and is kept only on Save; a rule tagged "add without asking" writes its entries for the next 7 days once, and a deleted one comes back only as a proposal');
    await ctx2.close();
    console.log('PASS what Spirit cannot read itself, a local model fills in; Spirit checks the answer, matches the activity, and shows what the fields could not capture');
