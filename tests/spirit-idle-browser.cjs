@@ -18,6 +18,7 @@ const plans=()=>({
  try{const ctx=await browser.newContext({viewport:{width:1280,height:900},timezoneId:'America/New_York'}),page=await ctx.newPage(),errors=[],calls=[];let store=plans();page.on('pageerror',x=>errors.push(x.message));
   const names={'c-legal':'Legal','c-coach':'Coach','c-busy':'Busy','c-cond':'Waiting'};
   await page.route('https://proj.supabase.co/**',async r=>{const u=r.request().url(),q=r.request().postDataJSON()?.p_request||{};calls.push(q);
+   if(u.endsWith('/rpc/pos_companion_v1')&&q.action==='snapshot')return r.fulfill({json:{companion:{id:q.companionId,config:{name:names[q.companionId],timezone:'America/New_York',status:'active'}},records:[]}});
    if(u.endsWith('/rpc/pos_companion_v1'))return r.fulfill({json:{companions:Object.entries(names).map(([id,name])=>({id,config:{name,timezone:'America/New_York',status:'active'}}))}});
    if(u.endsWith('/rpc/pos_companion_plan_v1')){if(q.action==='plan_save')store[q.companionId]={revision:q.expectedRevision+1,document:q.document};return r.fulfill({json:structuredClone(store[q.companionId])});}
    if(u.endsWith('/rpc/pos_companion_work_v1')){if(q.action==='work_run')return r.fulfill({json:{runId:'r-new',state:'queued'}});
@@ -45,8 +46,16 @@ const plans=()=>({
   // Not now hides it for a while.
   await shell.getByRole('button',{name:/^Companions/}).click();await shell.locator('.sp-idle-item',{hasText:'Coach'}).getByRole('button',{name:'Not now'}).click();
   assert(!(await page.evaluate(()=>PersonalOSSpirit.companionQuestions().idle.some(i=>i.companion==='Coach'))));
+  // Each companion carries its sign: in the Companions menu and in its own header.
+  assert.deepEqual(await page.evaluate(()=>['c-legal','c-coach','c-busy','c-cond'].map(id=>PersonalOSSpirit.companionState(id).label)),['Idle','Limit reached','Working','Idle']);
+  await page.keyboard.press('Escape');await page.locator('.pos-launchers').getByRole('button',{name:'Companions'}).click();
+  const menu=page.locator('#pos-companion-menu');await menu.locator('.cp-state').nth(3).waitFor();
+  assert.deepEqual(await menu.locator('button').evaluateAll(bs=>bs.map(b=>b.textContent)),['Legal Idle','Coach Limit reached','Busy Working','Waiting Idle','Create a new companion']);
+  assert.match(await menu.locator('.cp-state').first().getAttribute('title'),/^Idle since .*Next: "Draft the timeline"/);
+  await menu.getByRole('button',{name:/^Busy/}).click();await page.locator('.cp-shell .cp-header .cp-state[data-state=working]').waitFor();
+  assert.equal(await page.locator('.cp-shell .cp-header .cp-state').textContent(),'Working');
   assert.equal(errors.length,0,errors.join('\n'));
-  console.log('PASS idle companions: shown with the reason read from their state (limit, ready work later this week, only conditional work), not when running; Start it now moves the entry to now in the plan and starts it; nothing done before you ask; Not now');
+  console.log('PASS idle companions: shown with the reason read from their state (limit, ready work later this week, only conditional work), not when running; Start it now moves the entry to now in the plan and starts it; nothing done before you ask; Not now; each companion shows its sign (Working, Idle, Limit reached) in the menu and its header');
   await ctx.close();
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

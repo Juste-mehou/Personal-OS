@@ -22,7 +22,7 @@ const doc=()=>({roots:[{id:'work',name:'Work'},{id:'relationships',name:'Relatio
   await page.clock.install({time:new Date('2026-11-10T08:00:00-05:00')});
   await page.goto('file://'+path.resolve(__dirname,'../dist/test.html'));await page.waitForFunction(()=>window.PersonalOSSpirit?.memory);
   await page.evaluate(()=>{const t=stage2Test.sync.transport;t.config={url:'https://proj.supabase.co',key:'k'};t.session={access_token:'t',refresh_token:'r',expires_at:Date.now()/1000+3600,user:{id:'u',email:'me@example.com'}};});
-  await page.locator('.pos-launchers').getByRole('button',{name:'Companions'}).click();const item=page.getByRole('menuitem',{name:'Legal'});await (await item.count()?item:page.getByRole('button',{name:'Legal',exact:true})).click();
+  await page.locator('.pos-launchers').getByRole('button',{name:'Companions'}).click();const item=page.getByRole('menuitem',{name:'Legal'});await (await item.count()?item:page.getByRole('button',{name:/^Legal/})).click();
   const shell=page.locator('.cp-shell');await shell.locator('.cp-activity-row').nth(1).waitFor();
   // One header and the schedule's views; nothing else above the day.
   assert.equal(await shell.locator('.cp-header h2').textContent(),'Legal');

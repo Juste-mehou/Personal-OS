@@ -503,6 +503,16 @@ The owner adds external calendars (school, work, family) and sometimes forgets t
   - **Yes, on purpose** is remembered for that stretch, until a clock runs again.
   - Both are written to the journal.
 
+**v0.9.42: each companion's sign.** Spirit's check of the companions also gives each one a state, shown as a small sign in the Companions menu and in the companion's own header. Hovering it shows the reason. The states are:
+- **Working:** a run is queued or generating, with the entry or draft named;
+- **Active:** worked in the last 15 minutes, or an entry's window is open;
+- **Idle:** for the reasons above, including when the idle notice was put off with "Not now";
+- **Waiting on you:** everything is blocked by questions, or a finished run is unsaved;
+- **Limit reached**, **Paused** (also when the routine is off), **Offline** (worker not checking in);
+- **Unknown:** the work status could not be read.
+
+Opening the menu or a companion asks Spirit for a fresh check (at most every 5 minutes), and the signs update when it ends (`pos-companion-status`).
+
 ### 11.2 Handoffs: Spirit as your delegate
 
 Companions work while the owner is away. Spirit lets the owner's own tasks reach them without the owner having to assemble everything.
