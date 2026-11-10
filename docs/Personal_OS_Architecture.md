@@ -517,6 +517,19 @@ Opening the menu or a companion asks Spirit for a fresh check (at most every 5 m
 - *Start it now.* An entry counts as ready only when the server would run it: planned or doing, its activity in the companion's taxonomy (`activity_scope`), and no open blocking question. Entries without such an activity are reported as their own idle reason. When the run is refused, the move is undone (if nothing changed it since), and the server's reason is shown and journaled. Entries are described by their activity and the first line of their note, since a companion entry's title is its activity.
 - *Web lookup* (worker `web-lookup-3`). The activity instructions said "You have no web or messaging tools", which contradicted the web tool. With web lookup on, that line now says the model has a web search tool.
 
+**v0.9.45: reading companions' work.**
+- *Where things live.* A companion's work lives in its plan in the owner's Supabase database (`pos_companion.planning`, with every revision kept in `planning_versions`): entry results, work-product versions, questions. Files and shared documents live in the private storage bucket `pos-companion-files`. Nothing goes to GitHub.
+- *The reader* (`markdown-reader.js`):
+  - Markdown and plain text are built from DOM nodes, never HTML from the text: headings, paragraphs, lists and task lists, tables with alignment, quotes, code, bold, italic, inline code, and http(s) links only.
+  - It has Show source and Download .md.
+  - **Get a link (24 h)** saves the document into the companion's private files on its entry (or version) and makes a storage signed URL valid 86,400 seconds. The bucket stays private.
+  - It opens from an entry's result ("Read the result"), from each work-product version ("Read"), and from Spirit.
+- *Why companions stopped asking.* Since the day plan, entry work is told to return no records, so a companion can only flag `waitingForOwner`. The run then ends in state `waiting_for_owner`, but what it needs stays in its summary and handover.
+- *Waiting on you* (bridge until questions are structured). Spirit lists those runs, showing the handover formatted. **Send reply** adds an answered, validated, **non-blocking** question linked to that entry, so the companion reads it on its next run. **Nothing to add** dismisses it.
+- *New results.* Entry runs completed in the last 3 days, with Read (and a link) and Seen.
+- *Visibility.* Both are counted in the pill (today ±1).
+- *Next, needing a migration.* Structured questions from entry work (non-blocking until the owner says so), and documents as work-product versions.
+
 ### 11.2 Handoffs: Spirit as your delegate
 
 Companions work while the owner is away. Spirit lets the owner's own tasks reach them without the owner having to assemble everything.

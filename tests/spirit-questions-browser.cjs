@@ -47,7 +47,7 @@ const plans=()=>({
   assert.match(await shell.locator('.sp-tabs').textContent(),/Companions · 3/);
   const q1=shell.locator('.sp-question').first();await q1.getByText('Waiting on it: Evidence ledger').waitFor();await q1.getByText('blocking work').waitFor();
   await q1.getByText('What Legal knows so far').waitFor();await q1.getByText('The ledger needs the filing date and receipt number for the timeline section.').waitFor();
-  assert.equal(await page.evaluate(()=>PersonalOSSpirit.dayInfo('2026-11-10').notices.find(n=>n.kind==='questions')?.text),'Your companions need you: 2 questions (1 blocking work) and 1 plan or version to review.');
+  assert.equal(await page.evaluate(()=>PersonalOSSpirit.dayInfo('2026-11-10').notices.find(n=>n.kind==='questions')?.text),'Your companions need you: 2 questions (1 blocking work) and 1 thing to review.');
   await shell.locator('.sp-review').getByText('Legal drafted its plan for tomorrow').waitFor();await shell.locator('.sp-review').getByText('Two evidence blocks and a cover letter pass.').waitFor();
   assert.equal(saves.length,0,'nothing sent by reading');
 
