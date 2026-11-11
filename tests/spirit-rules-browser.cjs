@@ -49,7 +49,7 @@ const taxonomy=[node('health','Health','self',0,node('gym','Gym','self',1),node(
   const decided=await page.evaluate(()=>{const s=stage2Test.repository.read('spirit-v1'),d=Object.entries(s).find(([k])=>k.startsWith('decisions:'));return d&&d[1].rejected['2026-11-10'];});
   assert.equal(decided[ids.night].reason,'wrong-time');
   assert.equal(await page.evaluate(()=>PersonalOSSpirit.dayInfo('2026-11-10').proposals.length),0);
-  await strip.getByRole('button',{name:'Ignore'}).click();
+  await strip.getByRole('button',{name:'OK',exact:true}).click();
   assert.deepEqual(await page.evaluate(()=>PersonalOSSpirit.dayInfo('2026-11-10').notices.map(n=>n.kind)),['conflict']);
   console.log(`PASS ${phone?'phone':'desktop'} day strip: proposals, conflict and missed notices; accepting adds a planned entry without moving anything; rejecting records an optional reason; ignoring clears a notice`);
 

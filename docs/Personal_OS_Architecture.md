@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.48, November 10, 2026 (companions work through a list, not a calendar; v0.9.56, migration 030)
+**Revision:** 6.49, November 10, 2026 (the pill acts in place; keep-in-mind notes suggest entries; open editors close by themselves; v0.9.57)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -598,6 +598,12 @@ Opening the menu or a companion asks Spirit for a fresh check (at most every 5 m
 - *Spirit.* Follow-ups go first in the list; tasks given through Spirit go last; approving a draft keeps its place. Idle now means nothing is ready: on hold, waiting on an answer, not before a later time, the budget, or an empty list. An empty list asks the companion, once a day, to propose its next tasks (its plan draft, now worded as an ordered list), reviewed in Spirit. Ready work that has not started 3 minutes after Spirit saw it is reported as stuck. The due-time checks and "Start it now" are gone, and so is the list of time checks in Coming up.
 - *Switching.* Migration 030 puts every planned, not-done task that ran on its own on hold (new revision and saved version); the owner resumes or removes them.
 - *Deploy.* Apply migration 030, then redeploy the worker (`dashboard.ts`, `queue-1`, generation 56).
+
+**v0.9.57: the pill acts in place; open editors close by themselves.**
+- *Did it happen?* Besides Yes and No, **Adjust** opens start, end and note in the pill; **Save, it happened** writes them (the entry moves to its place by time) and confirms it, undoable from Activity. **Edit** now opens the entry's own editor (it was finding the wrong button).
+- *Keep-in-mind notes suggest an entry.* The model may add `add: {activity, start, minutes}` when one entry would fix the note; it must be a listed activity and a time not yet passed. The pill shows **✓ Add <activity> <start>–<end>**, **Adjust** (start, end, note, then Add, into free time only) and **Not now**. A note without a suggestion, or whose time has passed, is only noted (**OK**); a missed rule entry is noted the same way. Discuss and Dismiss are gone from these notes.
+- *Open entry editors.* Editing recovery kept an entry's editor open across reloads indefinitely. Now an editor restored by a reload, or left untouched for 10 minutes while the owner is elsewhere, is saved with its own Update button and closes (`entry-forms.js`). The editor being typed in is never touched. One that cannot be saved (something required is missing) stays open and shows in today's pill with **Show it**.
+- *Companion worker offline.* The message says when the worker last checked in and the error it reported, with **How to check** (deployment and logs, `worker_health`, the cron runs, the HTTP responses). The "needs redeploying" banner appears only for a worker that is checking in.
 
 ### 11.2 Handoffs: Spirit as your delegate
 
