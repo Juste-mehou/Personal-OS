@@ -18,6 +18,15 @@ The new diagnostics showed the real cause of INVALID_OR_EXCESS_USAGE on research
 
 Verified end to end in production: both Legal EB-2 NIW research tasks were reset to fresh attempts and completed on queue-4 (4 searches each, 61 to 83 sources read, 5 cents each), with real research results written to the plan.
 
+## v0.9.62 and migration 037 (11 November, applied to production)
+
+- Editing a companion's list no longer stops its work. The server checks only the task being run: edits to other tasks, reorders and added tasks are kept and the result is still written. If the running task itself is changed, its result is written and a second pass (with the task as it is now) takes its place first in the list. Before, any save of the plan cancelled the next run or kept the running one's result off its task (5 times on 11 November).
+- When a device saves over a plan that changed in the cloud (a result written, a second pass added), the owner's edits are merged into the newer plan instead of blocking the save.
+- Answering a question (or replying to a run waiting on you) adds a "continue with your answer" task first in the companion's list, after the task that asked, unless that task is still in the list (it then runs with the answer). Undo removes it if it has not run.
+- A run that ended waiting on the owner no longer blocks Try again on that task.
+- Seen results and declined drafted plans are kept in the companion's plan (a new "seen" collection), so they are gone from Spirit on every device. Drafted plans for tomorrow or the week can be declined.
+- Each companion shows a Documents section: everything it wrote, newest first, with the task it was for, and every version readable.
+
 ## Remaining checks and owner setup
 
 1. Reload the app after v0.9.61 is deployed. An open v0.9.60 tab was observed restoring an old drafting summary into an approved research task.

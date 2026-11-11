@@ -19,7 +19,8 @@ const table='## Evidence timeline\n\n| Date | Event | Source |\n|---|:---:|---:|
    if(u.endsWith('/rpc/pos_companion_files_v1'))return r.fulfill({json:{path:U+'/'+C+'/'+F,available:false}});
    if(u.endsWith('/rpc/pos_companion_work_v1'))return r.fulfill({json:{settings:{enabled:true,day_start:'06:30',daily_cents:500},worker:{ready:true,last_seen:'2026-11-10T13:00:00Z'},todayCents:0,runs:[
     {id:'run-w',state:'waiting_for_owner',activityId:A,updated_at:'2026-11-10T12:50:00Z',checkpoint:{summary:table,handover:'I need the **biometrics appointment date** to finish the timeline.',waitingForOwner:true}},
-    {id:'run-c',state:'completed',activityId:A,updated_at:'2026-11-10T11:00:00Z',checkpoint:{summary:'# Draft\n\nAll good.',handover:'Review the draft.'}}]}});
+    {id:'run-c',state:'completed',activityId:A,updated_at:'2026-11-10T11:00:00Z',checkpoint:{summary:'# Draft\n\nAll good.',handover:'Review the draft.'}},
+    {id:'run-t',state:'completed',draftDay:'2026-11-11',updated_at:'2026-11-10T07:00:00Z',checkpoint:{summary:'Three tasks for tomorrow.',draft:{reflection:'r',taxonomyProposal:'',activities:[]}}}]}});
    return r.fulfill({status:503,json:{message:'offline in test'}});});
   await page.clock.install({time:new Date('2026-11-10T08:00:00-05:00')});
   await page.goto('file://'+path.resolve(__dirname,'../dist/test.html'));await page.waitForFunction(()=>window.PersonalOSSpirit?.memory);
@@ -39,7 +40,11 @@ const table='## Evidence timeline\n\n| Date | Event | Source |\n|---|:---:|---:|
   await need.getByLabel('Link to give with your answer').fill('https://my.uscis.gov/');await need.getByRole('button',{name:'Add link'}).click();
   assert.deepEqual(await need.locator('.sp-chip').allTextContents(),['📄 appointment.txt✕','🔗 https://my.uscis.gov/✕']);
   await need.getByRole('button',{name:'Send reply'}).click();await page.getByText('Reply sent to Legal.').waitFor();
-  const q=store.document.questions[0];assert.equal(q.status,'validated');assert.equal(q.blocking,false);assert.deepEqual(q.activityIds,[A]);assert.equal(q.answer,'The biometrics appointment is on 2026-12-02.\n\nDocuments attached to "Work": appointment.txt\n\nLinks: https://my.uscis.gov/');
+  const q=store.document.questions[0];assert.equal(q.status,'validated');assert.equal(q.blocking,false);
+  /* The companion continues with the reply: a task first in its list, after the one that asked. */
+  const cont=store.document.activities.find(a=>a.followUpOfEntry===A&&a.continuesQuestion===q.id);assert.ok(cont,'a continue task was added');assert.deepEqual(q.activityIds,[A,cont.id]);
+  assert.match(cont.note,/^Continue with the owner's answer\./);assert.match(cont.note,/biometrics appointment is on 2026-12-02/);assert.equal(cont.autoRun,true);assert.equal(cont.result,'');
+  assert.equal(store.document.seen?.[0]?.kind,'seen','the reply also counts as seen on every device');assert.equal(q.answer,'The biometrics appointment is on 2026-12-02.\n\nDocuments attached to "Work": appointment.txt\n\nLinks: https://my.uscis.gov/');
   assert.match(store.document.activities[0].aiSources[0].text,/Alexandria ASC/,'the text file is in the entry\'s AI context');
   assert.match(q.title,/^About "Work" \(Build the evidence timeline\) on 2026-11-10: I need the \*\*biometrics appointment date\*\*/);
   // New results open in the reader: formatted table, Download .md, a 24-hour link.
@@ -51,6 +56,13 @@ const table='## Evidence timeline\n\n| Date | Event | Source |\n|---|:---:|---:|
   assert(calls.includes('files_register'),'saved privately first');
   await reader.getByRole('button',{name:'Show source'}).click();await reader.locator('.md-reader-source').getByText('# Draft',{exact:false}).waitFor();
   await reader.getByRole('button',{name:'Close'}).click();await res.getByRole('button',{name:'Seen'}).click();assert.equal(await shell.locator('.sp-result').count(),0);
+  // Seen is kept in the companion's plan, so another device does not show it either.
+  await page.waitForFunction(()=>true);await page.waitForTimeout(300);assert.deepEqual((store.document.seen||[]).map(x=>[x.id,x.kind]),[['run-w','seen'],['run-c','seen']]);
+  // A drafted plan can be declined: gone here and on every device.
+  const rev=shell.locator('.sp-review[data-kind="tomorrow"]');await rev.getByRole('button',{name:'Decline'}).click();await rev.waitFor({state:'detached'});
+  await page.waitForTimeout(300);assert.deepEqual(store.document.seen.at(-1).id,'run-t');assert.equal(store.document.seen.at(-1).kind,'declined');
+  await page.evaluate(async()=>{PersonalOSSpirit.memory.later={};await PersonalOSSpirit.refreshQuestions({force:true});PersonalOSSpirit.open('questions');});
+  await shell.locator('.sp-q-head').waitFor();assert.equal(await shell.locator('.sp-result').count(),0,'seen on another device');assert.equal(await shell.locator('.sp-need').count(),0);assert.equal(await shell.locator('.sp-review').count(),0,'declined on another device');
   // Questions and documents returned by entry work become plan records once, questions not blocking.
   await page.evaluate(()=>{});
   const run={id:'run-d',state:'completed',activityId:A,updated_at:'2026-11-10T12:55:00Z',checkpoint:{summary:'Built the timeline.',handover:'',questions:[{question:'Which date did biometrics happen?',why:'The timeline needs it.',canInvestigate:false},{question:'Is the 2026-03-14 filing final?',why:'Confirms the start.',canInvestigate:true}],document:{title:'Evidence timeline',markdown:table}}};
@@ -63,7 +75,7 @@ const table='## Evidence timeline\n\n| Date | Event | Source |\n|---|:---:|---:|
   const prod=applied.doc.products.find(p=>p.title==='Evidence timeline'),ver=applied.doc.productVersions.find(v=>v.sourceRunId==='run-d:document');
   assert(prod&&ver&&prod.currentVersionId===ver.id&&ver.stage==='draft'&&ver.content===table);assert.equal(applied.doc.activities[0].productId,prod.id,'linked to the entry');
   assert.equal(errors.length,0,errors.join('\n'));
-  console.log('PASS Markdown reader: tables, lists, code and links render, no HTML or javascript: links; waiting-on-you runs shown, reply (with a document and a link) saved as an answered non-blocking question on the entry; results read, downloaded as .md and shared by a 24-hour private link; questions (not blocking) and documents from entry work become plan records once, never while a run is under way');
+  console.log('PASS Markdown reader: tables, lists, code and links render, no HTML or javascript: links; waiting-on-you runs shown, reply (with a document and a link) saved as an answered non-blocking question on the entry; results read, seen on every device, drafted plans declined everywhere, downloaded as .md and shared by a 24-hour private link; questions (not blocking) and documents from entry work become plan records once, never while a run is under way');
   await ctx.close();
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

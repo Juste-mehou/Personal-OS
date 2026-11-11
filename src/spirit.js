@@ -577,17 +577,17 @@ ${list}`;
        versions its AI proposed, none of them applied yet. */
     const reviews=[],idle=[],needs=[],results=[],states=new Map(),t=today();
     for(const c of list){const plan=docs.get(c.id);if(!plan)continue;const doc=plan.doc,name=c.config?.name||'Companion',applied=id=>[...(doc.activities||[]),...(doc.reflections||[])].some(r=>r.sourcePlanningRunId===id);
-     const status=statuses.get(c.id);
+     const status=statuses.get(c.id),seen=new Set((doc.seen||[]).map(x=>x.id));
      const i=status?idleOf(c,doc,status):null;if(i&&!(mem.later?.['idle:'+c.id]>Date.now()))idle.push(i);
      if(i?.reason==='empty'&&leader)proposeIfEmpty(client,c,{revision:plan.revision},status).catch(()=>{});
      states.set(c.id,companionState(c,doc,status,i,items.filter(x=>x.companionId===c.id)));
      /* Runs that ended waiting on you, and results of the last 3 days you have not seen. */
      const describe=id=>{const a=(doc.activities||[]).find(x=>x.id===id);if(!a)return 'an entry';const n=String(a.note||'').split('\n').map(x=>x.trim()).find(Boolean)||'';return `"${a.title}"`+(n?` (${n.length>80?n.slice(0,79)+'…':n})`:'')+` on ${a.date}`;};
-     for(const r of (status?.runs||[]).filter(r=>r.activityId&&r.checkpoint?.summary&&!(mem.later?.['seen:'+r.id]>Date.now()))){if(r.state==='waiting_for_owner'&&r.checkpoint.questions?.length)continue;/* its questions are listed as questions */
+     for(const r of (status?.runs||[]).filter(r=>r.activityId&&r.checkpoint?.summary&&!seen.has(r.id)&&!(mem.later?.['seen:'+r.id]>Date.now()))){if(r.state==='waiting_for_owner'&&r.checkpoint.questions?.length)continue;/* its questions are listed as questions */
       const at=Date.parse(r.updated_at||r.created_at)||0;
       if(r.state==='waiting_for_owner')needs.push({companionId:c.id,companion:name,runId:r.id,activityId:r.activityId,what:describe(r.activityId),summary:r.checkpoint.summary,handover:r.checkpoint.handover||'',at});
       else if(['completed','partial'].includes(r.state)&&at>Date.now()-3*864e5&&!r.checkpoint?.taskDraft?.note)results.push({companionId:c.id,companion:name,runId:r.id,activityId:r.activityId,what:describe(r.activityId),summary:r.checkpoint.summary,handover:r.checkpoint.handover||'',document:r.checkpoint.document?.markdown?r.checkpoint.document:null,at});}
-     const done=r=>['completed','partial'].includes(r.state)&&!applied(r.id)&&!(mem.later?.['run:'+r.id]>Date.now());
+     const done=r=>['completed','partial'].includes(r.state)&&!applied(r.id)&&!seen.has(r.id)&&!(mem.later?.['run:'+r.id]>Date.now());
      const day=(status?.runs||[]).filter(r=>r.draftDay&&r.checkpoint?.draft&&r.draftDay>=t&&done(r)).sort((a,b)=>b.draftDay.localeCompare(a.draftDay))[0];
      if(day)reviews.push({companionId:c.id,companion:name,kind:'tomorrow',runId:day.id,title:`${name} drafted its plan for ${day.draftDay===addDays(t,1)?'tomorrow':day.draftDay}`,detail:day.checkpoint.summary||`${(day.checkpoint.draft.activities||[]).length} entries proposed`});
      const week=(status?.runs||[]).filter(r=>r.weekStart&&r.checkpoint?.weekly&&r.weekStart>=addDays(t,-7)&&done(r)).sort((a,b)=>b.weekStart.localeCompare(a.weekStart))[0];
@@ -662,6 +662,17 @@ ${list}`;
     while(sources.length>4||sources.reduce((k,x)=>k+x.text.length,0)>16000)sources.shift();entry.aiSources=sources;}}
   return att;}
  const cleanLinks=links=>(links||[]).map(l=>{try{const u=new URL(String(l).trim());return u.protocol==='https:'||u.protocol==='http:'?u.href:null;}catch{return null;}}).filter(Boolean);
+ /* After the owner answers, the companion continues: a task first in its list that carries the answer
+    (and follows the task that asked, so its earlier result is in the history). Not when the task that
+    asked is still in the list: that task runs next with the answer anyway. */
+ function continueAfterAnswer(doc,companionId,{entryId,q,answer}){const src=(doc.activities||[]).find(a=>a.id===entryId);if(src&&CompanionLife.inQueue(src))return null;
+  const c=companionQ.list.find(x=>x.id===companionId),day=CompanionLife.today(c?.config?.timezone||'America/New_York',companionQ.dayStarts?.get(companionId)||'00:00');
+  const cats=[...(doc.categories||[]).filter(x=>!x.archived),...(doc.roots||[])],known=a=>a&&cats.some(x=>x.id===a.categoryId),recent=known(src)?src:[...(doc.activities||[])].reverse().find(known);
+  const was=src?String(src.note||'').replace(/^Draft this task:\s*/,'').trim():'';
+  const note=['Continue with the owner\'s answer.',src?'The task you were working on:\n\n'+was.slice(0,1500):null,'Your question: '+q.title,'The owner\'s answer:\n\n'+String(answer||'').slice(0,4000),
+   src?'Your earlier result is in the history (the entry this one follows). Pick up where you stopped and use the answer.':'Use the answer to move the work forward.'].filter(Boolean).join('\n\n');
+  const a={id:crypto.randomUUID(),title:'New activity',categoryId:recent?.categoryId||'work',goalId:src?.goalId||(q.goalIds||[])[0]||'',date:day,start:'00:00',duration:30,status:'planned',note,writing:'',result:'',locked:false,autoRun:true,recordId:'',spiritAdded:true,continuesQuestion:q.id,...(src?{followUpOfEntry:src.id}:{})};
+  CompanionLife.queueInsert(doc,a,{first:true,date:day});q.activityIds=[...new Set([...(q.activityIds||[]),a.id])];return a;}
  async function answerQuestion(item,text,{withSources=false,decline=false,files=[],links=[]}={}){const client=companionClient();if(!client)return {ok:false,reason:'Sign in through Settings › Cloud sync first.'};
   links=(links||[]).map(l=>{try{const u=new URL(String(l).trim());return u.protocol==='https:'||u.protocol==='http:'?u.href:null;}catch{return null;}}).filter(Boolean);
   let up=null;if(!decline&&files.length){try{up=await uploadForAnswer(client,item,files);}catch(e){return {ok:false,reason:e.message};}}
@@ -673,18 +684,19 @@ ${list}`;
    const before={status:q.status,answer:q.answer??null,basis:q.basis??null};
    if(decline){q.status='declined';q.basis=[q.basis,'Declined by the owner.'].filter(Boolean).join('\n\n');}
    else{const att=attachToEntry(doc,up,links,'your answer to "'+q.title+'"');
-    q.answer=[text,...att].join('\n\n');q.status='validated';
+    q.answer=[text,...att].join('\n\n');q.status='validated';var cont=continueAfterAnswer(doc,item.companionId,{entryId:(q.activityIds||[])[0],q,answer:q.answer});
     q.basis=['Answered and validated by the owner'+(d?.text?' (drafted by Spirit'+(used.length?' from: '+used.map(s=>s.label).join('; '):'')+')':'')+'.',
      withSources&&used.length?'Sources shared for this answer:\n'+used.map(s=>`[${s.n}] ${s.label}: ${s.excerpt}`).join('\n'):null].filter(Boolean).join('\n\n');}
    try{const r=await client.call({action:'plan_save',companionId:item.companionId,requestId:crypto.randomUUID(),expectedRevision:saved.revision,document:doc});
-    const undoId=crypto.randomUUID().slice(0,8);mem.undos[undoId]={at:Date.now(),kind:'answer',companionId:item.companionId,qid:q.id,before,after:{status:q.status,answer:q.answer??null}};delete mem.qdrafts[item.companionId+':'+item.q.id];remember();
-    journal('action',decline?`Declined ${item.companion}'s question "${q.title}"`:`Sent your answer to ${item.companion}: "${q.title}"${withSources&&used.length?` with ${used.length} ${used.length===1?'source':'sources'}`:''}${up?.files.length?`, ${up.files.length} ${up.files.length===1?'document':'documents'}`:''}${links.length?`, ${links.length} ${links.length===1?'link':'links'}`:''}`,{undo:undoId});
+    const undoId=crypto.randomUUID().slice(0,8);mem.undos[undoId]={at:Date.now(),kind:'answer',companionId:item.companionId,qid:q.id,before,after:{status:q.status,answer:q.answer??null},cont:decline?null:cont?.id||null};delete mem.qdrafts[item.companionId+':'+item.q.id];remember();
+    journal('action',decline?`Declined ${item.companion}'s question "${q.title}"`:`Sent your answer to ${item.companion}: "${q.title}"${withSources&&used.length?` with ${used.length} ${used.length===1?'source':'sources'}`:''}${up?.files.length?`, ${up.files.length} ${up.files.length===1?'document':'documents'}`:''}${links.length?`, ${links.length} ${links.length===1?'link':'links'}`:''}${!decline&&cont?'; it continues with it first in its list':''}`,{undo:undoId});
     companionQ.items=companionQ.items.filter(x=>!(x.companionId===item.companionId&&x.q.id===item.q.id));companionQ.docs.set(item.companionId,{doc,revision:r.revision});dataVersion++;UI.signal();return {ok:true};}
    catch(e){if(attempt===0&&/changed on another device|revision/i.test(e.message))continue;return {ok:false,reason:e.message};}}
   return {ok:false,reason:'The plan kept changing; try again.'};}
  async function undoAnswer(id){const u=mem.undos[id],client=companionClient();if(!u||u.kind!=='answer'||u.undone||!client)return false;
   const saved=await client.call({action:'plan_get',companionId:u.companionId}),doc=planDoc(saved.document),q=(doc.questions||[]).find(x=>x.id===u.qid);
   if(!q||q.status!==u.after.status||(q.answer??null)!==u.after.answer)return false;Object.assign(q,u.before);
+  if(u.cont){const i=(doc.activities||[]).findIndex(a=>a.id===u.cont&&CompanionLife.inQueue(a));if(i>=0)doc.activities.splice(i,1);q.activityIds=(q.activityIds||[]).filter(id=>id!==u.cont);}
   await client.call({action:'plan_save',companionId:u.companionId,requestId:crypto.randomUUID(),expectedRevision:saved.revision,document:doc});u.undone=true;remember();journal('action',`Took back your answer to "${q.title}"`);await refreshQuestions({force:true});return true;}
  /* Spirit keeps busy: questions without a draft are drafted in the background (the owner's own
     requests go first), so a draft is usually waiting when the owner opens Questions. Only with the
@@ -874,13 +886,25 @@ ${list}`;
    if(!(doc.activities||[]).some(a=>a.id===n.activityId))return {ok:false,reason:'That entry is no longer in the plan.'};
    const ask=(String(n.handover||n.summary).split('\n').map(x=>x.trim()).find(Boolean)||'What do you need from me?').slice(0,180);
    const att=attachToEntry(doc,up,links,'your reply about '+n.what);
-   doc.questions=[...(doc.questions||[]),{id:crypto.randomUUID(),title:('About '+n.what.slice(0,120)+': '+ask).slice(0,200),kind:'owner',status:'validated',blocking:false,activityIds:[n.activityId],goalIds:[],proposedAnswer:'',answer:[text,...att].join('\n\n'),basis:`Asked through AI run ${n.runId}, which ended waiting for the owner. Answered and validated by the owner through Spirit.`}];
+   const rq={id:crypto.randomUUID(),title:('About '+n.what.slice(0,120)+': '+ask).slice(0,200),kind:'owner',status:'validated',blocking:false,activityIds:[n.activityId],goalIds:[],proposedAnswer:'',answer:[text,...att].join('\n\n'),basis:`Asked through AI run ${n.runId}, which ended waiting for the owner. Answered and validated by the owner through Spirit.`};
+   doc.questions=[...(doc.questions||[]),rq];continueAfterAnswer(doc,n.companionId,{entryId:n.activityId,q:rq,answer:rq.answer});addSeen(doc,n.runId);
    try{await client.call({action:'plan_save',companionId:n.companionId,requestId:crypto.randomUUID(),expectedRevision:saved.revision,document:CompanionLife.normalize(doc)});}
    catch(e){if(attempt===0&&/changed on another device|revision/i.test(e.message))continue;return {ok:false,reason:e.message};}
    (mem.later??={})['seen:'+n.runId]=Date.now()+30*864e5;remember();journal('action',`Replied to ${n.companion} about ${n.what}${up?.files.length?`, ${up.files.length} ${up.files.length===1?'document':'documents'}`:''}${links.length?`, ${links.length} ${links.length===1?'link':'links'}`:''}`);
    companionQ.needs=companionQ.needs.filter(x=>x!==n);dataVersion++;UI.signal();return {ok:true};}
   return {ok:false,reason:'The plan kept changing; try again.'};}
- function markSeen(r){(mem.later??={})['seen:'+r.runId]=Date.now()+30*864e5;remember();companionQ.results=companionQ.results.filter(x=>x!==r);companionQ.needs=companionQ.needs.filter(x=>x!==r);dataVersion++;UI.signal();}
+ /* What the owner has dealt with (a result seen, a drafted plan declined) is kept in the companion's
+    plan, so it is gone from Spirit on every device. */
+ const seenRow=(runId,kind)=>({id:runId,title:kind==='declined'?'Declined':'Seen',kind,at:new Date().toISOString()});
+ function addSeen(doc,runId,kind='seen'){doc.seen=[...(doc.seen||[]).filter(x=>x.id!==runId),seenRow(runId,kind)].slice(-500);}
+ async function rememberSeen(companionId,runId,kind='seen'){const client=companionClient();if(!client)return false;
+  for(let attempt=0;attempt<3;attempt++){const saved=await client.call({action:'plan_get',companionId}),doc=planDoc(saved.document);if((doc.seen||[]).some(x=>x.id===runId))return true;addSeen(doc,runId,kind);
+   try{const r=await client.call({action:'plan_save',companionId,requestId:crypto.randomUUID(),expectedRevision:saved.revision,document:doc});companionQ.docs.set(companionId,{doc,revision:r.revision});return true;}
+   catch(e){if(!/changed on another device|revision/i.test(e.message))throw e;}}return false;}
+ function markSeen(r){(mem.later??={})['seen:'+r.runId]=Date.now()+30*864e5;remember();companionQ.results=companionQ.results.filter(x=>x!==r);companionQ.needs=companionQ.needs.filter(x=>x!==r);dataVersion++;UI.signal();
+  rememberSeen(r.companionId,r.runId).catch(e=>console.info('Spirit could not keep "seen" for every device',e.message));}
+ function declineReview(r){companionQ.reviews=companionQ.reviews.filter(x=>x!==r);dataVersion++;UI.signal();journal('action',`Declined ${r.title.replace(/^\S+ drafted /,r.companion+'\'s drafted ')}`);
+  return rememberSeen(r.companionId,r.runId,'declined');}
  function readRun(r){const client=companionClient();stage2OpenReader({title:r.document?`${r.companion} · ${r.document.title||'Document'}`:`${r.companion} · ${r.what}`,text:r.document?r.document.markdown:r.summary+(r.handover?'\n\n---\n\n**Next:** '+r.handover:''),share:client?(name,text)=>stage2CompanionShareLink(client,{companionId:r.companionId,activityId:r.activityId},name,text):null});}
  /* Questions and documents a companion returned with its entry work become plan records, once each:
     questions start open and non-blocking (you decide blocking), linked to the entry; a document
@@ -1464,7 +1488,8 @@ ${list}`;
     wrap.append(sec);}
    if(companionQ.reviews.length){const sec=h('section',{class:'sp-card sp-reviews'},h('h4',{text:'To review'}));
     for(const r of companionQ.reviews)sec.append(h('div',{class:'sp-item sp-review','data-kind':r.kind},h('div',{},h('b',{text:r.title}),r.detail?h('small',{class:'sp-muted',text:r.detail}):null),
-     h('div',{class:'sp-row'},h('button',{type:'button',class:'sp-primary',onclick:()=>openReview(r)},'Review'),h('button',{type:'button',onclick:()=>{reviewLater(r);this.render();}},'Not now'))));
+     h('div',{class:'sp-row'},h('button',{type:'button',class:'sp-primary',onclick:()=>openReview(r)},'Review'),h('button',{type:'button',onclick:()=>{reviewLater(r);this.render();}},'Not now'),
+      ['tomorrow','week'].includes(r.kind)?h('button',{type:'button',onclick:async ev=>{ev.target.disabled=true;await declineReview(r).catch(e=>this.toast('Could not decline: '+e.message));this.render();}},'Decline'):null)));
     wrap.append(sec);}
    if(companionQ.items.length)wrap.append(h('h4',{class:'sp-q-section',text:'Questions'}));
    if(!companionQ.items.length&&!companionQ.reviews.length&&!companionQ.idle.length&&!companionQ.needs.length&&!companionQ.results.length&&!companionQ.error)wrap.append(h('p',{class:'sp-muted',text:companionQ.at?'Nothing from your companions is waiting for you.':'Checking your companions…'}));

@@ -8,7 +8,11 @@ const t=(id,start,note,extra={})=>({id,title:'Evidence',categoryId:'ev',date:'20
 const doc=()=>({roots:[{id:'work',name:'Work'},{id:'relationships',name:'Relationships / Others'},{id:'self',name:'Self'},{id:'overhead',name:'Overhead'}],categories:[{id:'ev',title:'Evidence',root:'work',parentId:null}],
  activities:[t('a2','00:01','Draft the cover letter outline.'),t('a1','00:00','Review the I-140 receipt.'),t('a3','00:02','Old task from before.',{autoRun:false,heldOnSwitch:true}),t('a5','00:03','Retry me.',{attempt:1,attemptAt:'2026-11-10T12:00:00Z'}),
   t('a4','00:00','Collect the USCIS notices.',{result:'AI run r0\nCollected 4 notices into a table.',began:'2026-11-10T14:02:00Z',ended:'2026-11-10T14:05:00Z'})],
- goals:[{id:'g1',title:'Evidence ledger complete',level:'monthly'}],reflections:[],questions:[{id:'q1',title:'When was the I-140 filed?',kind:'owner',status:'open',blocking:true,activityIds:['a1']}],products:[],productVersions:[]});
+ goals:[{id:'g1',title:'Evidence ledger complete',level:'monthly'}],reflections:[],questions:[{id:'q1',title:'When was the I-140 filed?',kind:'owner',status:'open',blocking:true,activityIds:['a1']}],
+ products:[{id:'p1',title:'USCIS notice timeline',currentVersionId:'v2',readyVersionId:''},{id:'p2',title:'Cover letter notes',currentVersionId:'v3',readyVersionId:''}],
+ productVersions:[{id:'v1',productId:'p1',title:'First draft',stage:'draft',content:'# Timeline, first draft',createdAt:'2026-11-08T15:00:00Z'},
+  {id:'v2',productId:'p1',title:'Written by AI run',stage:'draft',content:'# Timeline\n\n| Date | Notice |\n|---|---|\n| 2026-11-01 | I-797C |',sourceActivityId:'a4',createdAt:'2026-11-10T14:05:00Z'},
+  {id:'v3',productId:'p2',title:'Written by AI run',stage:'draft',content:'Notes.',createdAt:'2026-11-09T12:00:00Z'}]});
 (async()=>{
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--disable-gpu','--disable-dev-shm-usage']});
  try{for(const phone of [false,true]){
@@ -67,9 +71,16 @@ const doc=()=>({roots:[{id:'work',name:'Work'},{id:'relationships',name:'Relatio
   // Done: when it began and ended, and what it did.
   const done=shell.locator('.cp-done .cp-done-item');await done.first().waitFor();
   assert.match(await done.first().textContent(),/09:02.*09:05.*Collect the USCIS notices\..*What it did: Collected 4 notices into a table\./);await done.first().getByRole('button',{name:'Read'}).waitFor();
+  // Documents: everything it wrote, newest first, with the task it was for; every version can be read.
+  const docs=shell.locator('.cp-docs .cp-doc');assert.deepEqual(await docs.locator('.cp-queue-what').allTextContents(),['USCIS notice timeline','Cover letter notes']);
+  assert.match(await docs.first().locator('.cp-entry-did').textContent(),/Nov 10 · 2 versions · for: Collect the USCIS notices\./);
+  await docs.first().getByRole('button',{name:'Read'}).first().click();const reader=page.locator('dialog.md-reader');await reader.locator('table').waitFor();
+  assert.equal(await reader.locator('h2').first().textContent(),'USCIS notice timeline');await page.keyboard.press('Escape');await reader.waitFor({state:'detached'}).catch(()=>{});
+  await docs.first().locator('summary',{hasText:'All versions'}).click();assert.equal(await docs.first().locator('.cp-doc-versions li').count(),2);
+  assert.equal(await docs.nth(1).locator('.cp-doc-versions').count(),0,'one version: no list of versions');
   assert.equal(errors.length,0,errors.join('\n'));
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no sideways scrolling');
-  console.log(`PASS ${phone?'phone':'desktop'} companion screen: Now, Next (in order; ↑ ↓, Run now, Hold/Resume, Remove; a task opens to note, not before, files, More), Done (began–ended, what it did); no calendar, times or extra buttons`);
+  console.log(`PASS ${phone?'phone':'desktop'} companion screen: Now, Next (in order; ↑ ↓, Run now, Hold/Resume, Remove; a task opens to note, not before, files, More), Done (began–ended, what it did), Documents (newest first, every version readable); no calendar, times or extra buttons`);
   await ctx.close();
  }}finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

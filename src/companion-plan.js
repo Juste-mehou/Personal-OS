@@ -2,7 +2,7 @@ const companionPlanningState=new Map();
 /* A newer cloud plan (saved by Spirit, the worker, or another device) replaces what an open view
    shows, unless the owner has unsaved edits in it; those save first and meet the version check. */
 function stage2AdoptCompanionPlan(companionId,revision,document){for(const [key,st] of companionPlanningState){if(!key.endsWith(':'+companionId)||!st.doc||st.dirty||st.saving||st.pending||!(revision>(st.revision??-1)))continue;
-  st.revision=revision;st.doc=CompanionLife.normalize(structuredClone(document));for(const v of st.views)if(v.host?.isConnected&&!v.host.contains(document.activeElement))v.render();}}
+  st.revision=revision;st.base=structuredClone(document);st.doc=CompanionLife.normalize(structuredClone(document));for(const v of st.views)if(v.host?.isConnected&&!v.host.contains(document.activeElement))v.render();}}
 /* What the companion is working on now: the entry of its queued or running AI run. Any read of its
    work status (this view's own check every 30 seconds while open, or Spirit's) updates it. */
 function stage2CompanionWorking(runs){const r=(runs||[]).find(x=>x.state==='generating')||(runs||[]).find(x=>x.state==='queued');
@@ -14,7 +14,7 @@ try{addEventListener('pos-companion-work',e=>{const w=stage2CompanionWorking(e.d
 try{addEventListener('pos-companion-plan',e=>stage2AdoptCompanionPlan(e.detail.companionId,e.detail.revision,e.detail.document));}catch{}
 /* Companion planning and explicit, owner-selected AI entry runs. */
 class CompanionPlan {
- constructor(client,id,records,host,timezone='America/New_York',dayStart='00:00'){Object.assign(this,{client,id,records,host,timezone,dayStart});this.key='pos:companion-plan:'+client.identity+':'+id;this.day=CompanionLife.today(timezone,dayStart);this.view='tasks';if(!companionPlanningState.has(this.key))companionPlanningState.set(this.key,{saving:false,dirty:false,views:new Set()});this.shared=companionPlanningState.get(this.key);this.shared.views.add(this);for(const name of ['doc','revision','dirty','pending','saving'])Object.defineProperty(this,name,{get:()=>this.shared[name],set:value=>this.shared[name]=value});this.openActivities=new Set();this.reactRoots=[];
+ constructor(client,id,records,host,timezone='America/New_York',dayStart='00:00'){Object.assign(this,{client,id,records,host,timezone,dayStart});this.key='pos:companion-plan:'+client.identity+':'+id;this.day=CompanionLife.today(timezone,dayStart);this.view='tasks';if(!companionPlanningState.has(this.key))companionPlanningState.set(this.key,{saving:false,dirty:false,views:new Set()});this.shared=companionPlanningState.get(this.key);this.shared.views.add(this);for(const name of ['doc','revision','dirty','pending','saving','base'])Object.defineProperty(this,name,{get:()=>this.shared[name],set:value=>this.shared[name]=value});this.openActivities=new Set();this.reactRoots=[];
   if(!this.shared.watch)this.shared.watch=setInterval(()=>{const live=[...this.shared.views].filter(v=>v.host?.isConnected);if(!live.length||document.visibilityState!=='visible')return;this.client.call({action:'work_status',companionId:this.id}).catch(()=>{}).finally(()=>{for(const v of live)if(v.doc&&(v.underWay()?.id||'')!==v.shownUnderWay&&!(v.host.contains(document.activeElement)&&/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)))v.render();});},30000);}
  get working(){return this.shared.working||null;}
  /* The entry whose time includes now, in the companion's timezone (not done, not a draft). */
@@ -24,7 +24,7 @@ class CompanionPlan {
  /* Shows the entry being worked on: its day, open, in view. */
  showWorking(){const w=this.working,a=w&&this.doc?.activities.find(x=>x.id===w.activityId);if(!a)return;this.view='tasks';this.day=a.date;this.openActivities.add(a.id);this.render();
   this.host.querySelector(`[data-activity="${CSS.escape(a.id)}"]`)?.scrollIntoView({block:'center'});}
- async open(){if(this.doc){this.render();if(this.dirty||this.saving||this.pending)return;try{await this.client.call({action:'plan_get',companionId:this.id});}catch{}return;}try{const saved=await this.client.call({action:'plan_get',companionId:this.id});this.revision=saved.revision;this.doc=CompanionLife.normalize(saved.document);this.dirty=false;let draft;try{draft=JSON.parse(localStorage.getItem(this.key));}catch{}
+ async open(){if(this.doc){this.render();if(this.dirty||this.saving||this.pending)return;try{await this.client.call({action:'plan_get',companionId:this.id});}catch{}return;}try{const saved=await this.client.call({action:'plan_get',companionId:this.id});this.revision=saved.revision;this.base=structuredClone(saved.document);this.doc=CompanionLife.normalize(saved.document);this.dirty=false;let draft;try{draft=JSON.parse(localStorage.getItem(this.key));}catch{}
   /* A local draft older than the cloud plan would hide what was added since: keep it aside, show the cloud. */
   if(draft&&!(draft.revision>=saved.revision)){try{localStorage.setItem(this.key+':older',JSON.stringify(draft));localStorage.removeItem(this.key);}catch{}draft=null;this.message='Unsaved edits made on this device before the plan last changed were set aside; the current cloud plan is shown.';}
   if(draft){this.doc=CompanionLife.normalize(draft.document);this.revision=draft.revision;this.dirty=true;this.message='Recovered local draft. Changes save automatically; conflicting cloud versions remain protected.';}this.render();}catch(e){this.host.textContent=/schema cache|PGRST202|pos_companion_plan_v1/.test(e.message)?'Planning setup needed: run 012_companion_planning.sql in Supabase, then reopen this view. Existing companion records are unchanged.':e.message;}}
@@ -33,7 +33,14 @@ class CompanionPlan {
  setStatus(text){for(const view of this.shared.views)if(view.status?.isConnected)view.status.textContent=text;}
  changed(){this.dirty=true;this.shared.blocked=false;try{localStorage.setItem(this.key,JSON.stringify({revision:this.revision,document:this.doc}));this.setStatus('Saved on this device · saving to cloud…');}catch{this.setStatus('Local draft storage unavailable · saving to cloud…');}clearTimeout(this.shared.timer);this.shared.timer=setTimeout(()=>this.save(),900);}
  save(){if(this.shared.saveFlight)return this.shared.saveFlight;const flight=this.saveDraft();this.shared.saveFlight=flight;const clear=()=>{if(this.shared.saveFlight===flight)this.shared.saveFlight=null;};flight.then(clear,clear);return flight;}
- async saveDraft(){if(this.saving||!this.dirty||this.shared.blocked)return;this.saving=true;this.setStatus('Saving…');const doc=structuredClone(CompanionLife.normalize(this.doc));let accepted=false;try{if(!this.pending)this.pending={action:'plan_save',companionId:this.id,requestId:crypto.randomUUID(),expectedRevision:this.revision,document:doc};const sent=this.pending;const saved=await this.client.call(sent);this.revision=saved.revision;this.pending=null;accepted=true;this.shared.saveError=null;if(JSON.stringify(this.doc)===JSON.stringify(sent.document)){this.dirty=false;localStorage.removeItem(this.key);this.setStatus('Saved');}else{localStorage.setItem(this.key,JSON.stringify({revision:this.revision,document:this.doc}));}}catch(e){this.shared.saveError=e.message;this.shared.blocked=true;if(e.status===400)this.pending=null;this.setStatus(e.message+' Draft retained on this device. Open Other tools → Recovery if needed.');}finally{this.saving=false;if(accepted&&this.dirty)this.shared.timer=setTimeout(()=>this.save(),200);}}
+ async saveDraft(){if(this.saving||!this.dirty||this.shared.blocked)return;this.saving=true;this.setStatus('Saving…');const doc=structuredClone(CompanionLife.normalize(this.doc));let accepted=false;try{if(!this.pending)this.pending={action:'plan_save',companionId:this.id,requestId:crypto.randomUUID(),expectedRevision:this.revision,document:doc};const sent=this.pending;const saved=await this.client.call(sent);this.revision=saved.revision;this.base=structuredClone(saved.document||sent.document);this.pending=null;accepted=true;this.shared.saveError=null;this.shared.merges=0;if(JSON.stringify(this.doc)===JSON.stringify(sent.document)){this.dirty=false;localStorage.removeItem(this.key);this.setStatus('Saved');}else{localStorage.setItem(this.key,JSON.stringify({revision:this.revision,document:this.doc}));}}catch(e){
+   /* The plan changed in the cloud since this device read it (a companion finished a task, another
+      device saved): merge the owner's edits into the newer plan and save again. */
+   if(/changed on another device/i.test(e.message)&&this.base&&(this.shared.merges||0)<3){try{this.shared.merges=(this.shared.merges||0)+1;const latest=await this.client.call({action:'plan_get',companionId:this.id});
+     this.doc=CompanionLife.normalize(CompanionLife.merge3(this.base,this.doc,latest.document));this.revision=latest.revision;this.base=structuredClone(latest.document);this.pending=null;
+     try{localStorage.setItem(this.key,JSON.stringify({revision:this.revision,document:this.doc}));}catch{}accepted=true;this.setStatus('Merged with the newer cloud plan · saving…');
+     for(const v of this.shared.views)if(v.host?.isConnected&&!v.host.contains(document.activeElement))v.render();return;}catch{}}
+   this.shared.saveError=e.message;this.shared.blocked=true;if(e.status===400)this.pending=null;this.setStatus(e.message+' Draft retained on this device. Open Other tools → Recovery if needed.');}finally{this.saving=false;if(accepted&&this.dirty)this.shared.timer=setTimeout(()=>this.save(),200);}}
  async runActivity(entry){if(this.shared.running)return;
   this.shared.running=true;
   try{
@@ -57,7 +64,7 @@ class CompanionPlan {
     if(!this.dirty&&!this.saving&&this.revision===revision){
      const saved=await this.client.call({action:'plan_get',companionId:this.id});
      if(!this.dirty&&!this.saving&&this.revision===revision){
-      this.revision=saved.revision;this.doc=CompanionLife.normalize(saved.document);
+      this.revision=saved.revision;this.base=structuredClone(saved.document);this.doc=CompanionLife.normalize(saved.document);
       for(const view of this.shared.views)if(view.host.isConnected)view.render();
      }
     }
@@ -201,7 +208,7 @@ class CompanionPlan {
    await this.requireSavedPlan();const revision=this.revision;
    const saved=await this.client.call({action:'plan_get',companionId:this.id});
    if(this.dirty||this.saving||this.revision!==revision)throw Error('The plan changed while refreshing. Save your edits and try again.');
-   this.revision=saved.revision;this.doc=CompanionLife.normalize(saved.document);
+   this.revision=saved.revision;this.base=structuredClone(saved.document);this.doc=CompanionLife.normalize(saved.document);
    for(const view of this.shared.views)if(view.host.isConnected)view.render();
    this.setStatus('Cloud plan refreshed.');
   }catch(e){this.setStatus(e.message);}
@@ -341,7 +348,21 @@ class CompanionPlan {
    const said=String(a.result||'').replace(/^AI run \S+\s*/,'').split('\n').map(x=>x.trim()).find(Boolean)||'';
    const t=this.node('div',undefined,li);t.className='cp-queue-text';this.node('span',(ended&&ended.slice(0,10)!==today?'Yesterday ':'')+(began?fmt(began)+'–':'')+fmt(ended)+(ended?'':a.date),t).className='cp-queue-when';
    this.node('span',first(a).slice(0,160),t).className='cp-queue-what';if(said)this.node('small','What it did: '+said.slice(0,200),t).className='cp-entry-did';
-   if(String(a.result||'').trim())this.button('Read',()=>stage2OpenReader({title:first(a).slice(0,80),text:a.result,share:(name,text)=>stage2CompanionShareLink(this.client,{companionId:this.id,activityId:a.id},name,text)}),li);}}
+   if(String(a.result||'').trim())this.button('Read',()=>stage2OpenReader({title:first(a).slice(0,80),text:a.result,share:(name,text)=>stage2CompanionShareLink(this.client,{companionId:this.id,activityId:a.id},name,text)}),li);}
+  /* Documents: everything it has written, newest first; each with its versions. */
+  const prods=(this.doc.products||[]).map(p=>{const vs=(this.doc.productVersions||[]).filter(v=>v.productId===p.id).sort((x,y)=>String(y.createdAt||'').localeCompare(String(x.createdAt||'')));return {p,vs,cur:vs.find(v=>v.id===p.currentVersionId)||vs[0]};}).filter(x=>x.cur).sort((x,y)=>String(y.cur.createdAt||'').localeCompare(String(x.cur.createdAt||'')));
+  const ds=this.node('section',undefined,this.host);ds.className='cp-docs';this.node('h3','Documents',ds);
+  if(!prods.length)this.node('p','Nothing written yet. Documents it writes for a task appear here.',ds).className='cp-now-text';
+  const dl=this.node('ul',undefined,ds);dl.className='cp-queue cp-doc-list';
+  const day=t=>t?new Date(t).toLocaleDateString([],{month:'short',day:'numeric'}):'';
+  const read=(p,v)=>stage2OpenReader({title:p.title+(v.id===p.currentVersionId?'':' · '+(v.title||v.stage||'version')),text:v.content||v.text||''});
+  for(const {p,vs,cur} of prods){const li=this.node('li',undefined,dl);li.className='cp-queue-item cp-doc';li.dataset.product=p.id;
+   const t=this.node('div',undefined,li);t.className='cp-queue-text';this.node('span',p.title,t).className='cp-queue-what';
+   const from=this.doc.activities.find(x=>x.id===cur.sourceActivityId);
+   this.node('small',[day(cur.createdAt),vs.length>1?vs.length+' versions':null,p.readyVersionId===cur.id?'marked ready':null,from?'for: '+first(from).slice(0,80):null].filter(Boolean).join(' · '),t).className='cp-entry-did';
+   this.button('Read',()=>read(p,cur),li);
+   if(vs.length>1){const all=this.node('details',undefined,li);all.className='cp-doc-versions';this.node('summary','All versions',all);const ol2=this.node('ol',undefined,all);
+    for(const v of vs){const vi=this.node('li',undefined,ol2);this.node('span',[v.title||v.stage||'Version',day(v.createdAt),v.id===p.currentVersionId?'current':null].filter(Boolean).join(' · ')+' ',vi);this.button('Read',()=>read(p,v),vi);}}}}
  /* One AI button per entry: the next step of its work product (start it, critique the current
     version, revise from the critique), run by the companion's AI; when the AI's version is ready,
     the same place offers it for review. */

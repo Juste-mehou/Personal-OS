@@ -22,6 +22,23 @@ const CompanionLife={
  /* Moves a task to a position in the list (0 = first). */
  queueMove(doc,id,to,date){const q=this.queue(doc),k=q.findIndex(a=>a.id===id);if(k<0)return q;const [a]=q.splice(k,1);q.splice(Math.max(0,Math.min(q.length,to)),0,a);return this.rekey(q,date);},
  /* Whether a task can start now: not held, not a draft, not waiting on a blocking question, has a note and an activity, and past its "not before" (companion's local time, "YYYY-MM-DDTHH:MM"). */
+ /* Three-way merge of a plan: base is what this device last read from the cloud, local is it with the
+    owner's edits, latest is the cloud's newer version (a companion's result, another device). What
+    only one side changed is taken from that side; where both changed the same field, the owner's
+    edit wins. Lists of records with ids merge record by record: a record added on either side is
+    kept; one removed on one side is removed unless the other side changed it, except that the
+    owner's removal always wins. */
+ merge3(base,local,latest){const same=(x,y)=>JSON.stringify(x)===JSON.stringify(y),obj=v=>v&&typeof v==='object'&&!Array.isArray(v),byId=v=>Array.isArray(v)&&v.length>0&&v.every(x=>obj(x)&&typeof x.id==='string');
+  if(same(local,base))return structuredClone(latest);if(same(latest,base)||same(local,latest))return structuredClone(local);
+  if(Array.isArray(local)&&Array.isArray(latest)&&(byId(local)||byId(latest))&&[local,latest,base||[]].every(a=>!a.length||byId(a))){
+   const B=new Map((base||[]).map(x=>[x.id,x])),L=new Map(local.map(x=>[x.id,x])),out=[];
+   for(const r of latest){const l=L.get(r.id),b=B.get(r.id);if(l)out.push(this.merge3(b,l,r));else if(!b)out.push(structuredClone(r));}
+   for(const l of local)if(!latest.some(r=>r.id===l.id)){const b=B.get(l.id);if(!b||!same(l,b))out.push(structuredClone(l));}
+   return out;}
+  if(obj(local)&&obj(latest)){const out={};for(const k of new Set([...Object.keys(latest),...Object.keys(local)])){const b=obj(base)?base[k]:undefined,l=local[k],r=latest[k];
+    if(!(k in local)&&obj(base)&&k in base)continue;/* the owner removed it */
+    const v=!(k in latest)?(obj(base)&&k in base&&same(l,b)?undefined:l):!(k in local)?r:this.merge3(b,l,r);if(v!==undefined)out[k]=v;}return out;}
+  return structuredClone(local);},
  /* The last try of this attempt (031: the server tries a task once per attempt; Resume and Try again raise it). */
  lastTry(a,runs){return (runs||[]).filter(r=>r.activityId===a.id&&(!a.attemptAt||String(r.created_at||'')>=a.attemptAt)).sort((x,y)=>String(y.created_at).localeCompare(String(x.created_at)))[0]||null;},
  /* Raises the attempt so the server tries the task again. */
