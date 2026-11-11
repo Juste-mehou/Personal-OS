@@ -26,7 +26,7 @@ const plans=()=>({
    if(u.endsWith('/rpc/pos_companion_plan_v1')){if(q.action==='plan_save')store[q.companionId]={revision:q.expectedRevision+1,document:q.document};return r.fulfill({json:structuredClone(store[q.companionId])});}
    if(u.endsWith('/rpc/pos_companion_work_v1')){if(q.action==='work_run')return r.fulfill({json:{runId:'r-new',state:'queued'}});
     const runs=q.companionId==='c-busy'?[{id:'r1',activityId:'b1',state:'generating',created_at:at,updated_at:at}]:[{id:'r0',state:'completed',updated_at:hourAgo}];
-    return r.fulfill({json:{settings:{enabled:true,day_start:'06:30',daily_cents:q.companionId==='c-limit'?5:500},worker:{ready:true,last_seen:new Date().toISOString(),model:'Provider profiles · queue-1 · g56'},todayCents:20,runs}});}
+    return r.fulfill({json:{settings:{enabled:true,day_start:'06:30',daily_cents:q.companionId==='c-limit'?5:500},worker:{ready:true,last_seen:new Date().toISOString(),model:'Provider profiles · queue-2 · g56',error:'Web lookup is off for "openai": its number of web lookups must be a whole number from 1 to 5 (it is "two")'},todayCents:20,runs}});}
    return r.fulfill({status:503,json:{message:'offline in test'}});});
   await page.clock.install({time:new Date('2026-11-10T08:00:00-05:00')});
   await page.goto('file://'+path.resolve(__dirname,'../dist/test.html'));await page.waitForFunction(()=>window.PersonalOSSpirit?.memory);
@@ -36,6 +36,7 @@ const plans=()=>({
   // Ready work is not idle yet (it starts within a minute); the rest says why nothing is ready.
   assert.deepEqual(await idle(),[['Blocked','blocked'],['Empty','empty'],['Held','held'],['Limit','limit']],'a running companion and one with ready work are not idle');
   await page.evaluate(()=>PersonalOSSpirit.open('questions'));const shell=page.locator('.sp-shell');
+  await shell.getByText('The companion worker is running, with a warning').waitFor();await shell.getByText('Web lookup is off for "openai"',{exact:false}).waitFor();
   await shell.locator('.sp-idle-item',{hasText:'Held · '}).getByText('Held has nothing ready: 2 on hold. Resume one in its list.').waitFor();
   await shell.locator('.sp-idle-item',{hasText:'Blocked · '}).getByText('Blocked has nothing ready: 1 waiting on your answer.').waitFor();
   await shell.locator('.sp-idle-item',{hasText:'Blocked · '}).getByRole('button',{name:'See the questions'}).waitFor();

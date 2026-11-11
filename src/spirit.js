@@ -544,7 +544,7 @@ ${list}`;
     for(const c of list){companionQ.names.set(c.id,c.config?.name||'Companion');let saved;try{saved=await client.call({action:'plan_get',companionId:c.id});}catch(e){if(/schema cache|PGRST202/.test(e.message))continue;throw e;}
      let status=null;try{status=await client.call({action:'work_status',companionId:c.id});}catch{}statuses.set(c.id,status);(companionQ.dayStarts??=new Map()).set(c.id,status?.settings?.day_start||'00:00');
      try{saved=await applyRunOutputs(client,c,saved,status)||saved;}catch(e){console.info('Spirit could not add a companion\'s questions or document',e.message);}
-     const doc=planDoc(saved.document);docs.set(c.id,{doc,revision:saved.revision});drafts.push(...draftsFrom(doc,c,status?.runs||[]));if(status?.worker){const fresh=status.worker.ready&&Date.now()-Date.parse(status.worker.last_seen||0)<10*60000;(companionQ.oldWorker??=new Set())[fresh&&workerGeneration(status)<51?'add':'delete'](c.id);}
+     const doc=planDoc(saved.document);docs.set(c.id,{doc,revision:saved.revision});drafts.push(...draftsFrom(doc,c,status?.runs||[]));if(status?.worker){const fresh=status.worker.ready&&Date.now()-Date.parse(status.worker.last_seen||0)<10*60000;companionQ.workerWarning=fresh&&status.worker.error?String(status.worker.error):'';(companionQ.oldWorker??=new Set())[fresh&&workerGeneration(status)<51?'add':'delete'](c.id);}
      for(const q of doc.questions||[])if(OPEN_Q.includes(q.status)&&!(mem.later?.[c.id+':'+q.id]>Date.now()))items.push({companionId:c.id,companion:c.config?.name||'Companion',q,
       linked:[...(doc.activities||[]).filter(a=>(q.activityIds||[]).includes(a.id)).map(a=>a.title),...(doc.goals||[]).filter(g=>(q.goalIds||[]).includes(g.id)).map(g=>g.title)].filter(Boolean)});}
     items.sort((a,b)=>(!!b.q.blocking-!!a.q.blocking)||(a.companion.localeCompare(b.companion)));
@@ -1388,6 +1388,7 @@ ${list}`;
    if((companionQ.notes||[]).length){const sec=h('section',{class:'sp-card sp-notes'},h('h4',{text:'Notes'}));
     for(const n of companionQ.notes)sec.append(h('div',{class:'sp-item sp-note'},h('small',{text:n.text}),h('button',{type:'button',class:'sp-mini',onclick:()=>{n.seen=true;mem.companionNotes=(mem.companionNotes||[]).filter(x=>!x.seen);companionQ.notes=mem.companionNotes;remember();dataVersion++;UI.signal();this.render();}},'OK')));
     wrap.append(sec);}
+   if(companionQ.workerWarning)wrap.append(h('section',{class:'sp-card sp-warn'},h('h4',{text:'The companion worker is running, with a warning'}),h('small',{text:companionQ.workerWarning})));
    if(companionQ.oldWorker?.size)wrap.append(h('section',{class:'sp-card sp-warn'},h('h4',{text:'Your companion worker needs redeploying'}),h('small',{text:'The worker running in Supabase is older than this app, so follow-ups and drafted tasks cannot come back. Paste supabase/functions/companion-worker/dashboard.ts into the companion-worker function in Supabase and deploy it.'})));
    if(companionQ.drafts.length){const sec=h('section',{class:'sp-card sp-drafts'},h('h4',{text:'Drafted tasks'}));
     for(const d of companionQ.drafts){const st=h('small',{class:'sp-muted',role:'status'});
