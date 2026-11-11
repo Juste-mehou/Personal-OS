@@ -135,7 +135,7 @@ export async function callModel(c,input,fetcher=fetch){
  }
  if(new TextEncoder().encode(JSON.stringify(body)).length>70000)throw Error('CONTEXT_TOO_LARGE');
  // No automatic retry, redirect, fallback provider or credential forwarding.
- const response=await fetcher(url,{method:'POST',headers,body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(c.provider==='local'?90000:50000)});
+ const response=await fetcher(url,{method:'POST',headers,body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(c.provider==='local'?90000:75000)});
  if(!response.ok)throw Error('MODEL_HTTP_'+response.status);
  const data=await response.json();let text,usage;
  if(c.provider==='openai'){
@@ -172,7 +172,7 @@ export function createWorker(env,fetcher=fetch){
    const result=await callModel(c,job.input,fetcher);
    await rpc({action:'checkpoint',runId:job.id,lease:job.lease,...result});return {workerVersion:WORKER_VERSION,ready:true,processed:'checkpoint'};
   }catch(e){
-   const code=/^(MODEL_[A-Z_0-9]+|WORKER_RPC_[0-9]+|INVALID_OR_EXCESS_USAGE|CONTEXT_TOO_LARGE)$/.test(e.message)?e.message:'REQUEST_INTERRUPTED_OR_INVALID_OUTPUT';
+   const code=['TimeoutError','AbortError'].includes(e.name)?'MODEL_REQUEST_TIMEOUT':/^(MODEL_[A-Z_0-9]+|WORKER_RPC_[0-9]+|INVALID_OR_EXCESS_USAGE|CONTEXT_TOO_LARGE)$/.test(e.message)?e.message:'REQUEST_INTERRUPTED_OR_INVALID_OUTPUT';
    await rpc({action:'fail',runId:job.id,lease:job.lease,error:(code+(e.diagnostic?'; '+e.diagnostic:'')+'. The request may have executed; reservation retained. No automatic retry or provider fallback.').slice(0,500)}).catch(()=>{});
    return {workerVersion:WORKER_VERSION,ready:true,processed:'failed'};
   }
