@@ -12,12 +12,17 @@ Production app: https://os.jmsquared.work (Cloudflare Pages). GitHub is the sour
 - Worker queue-3 reports numerical usage limits safely, distinguishes request timeouts, and allows up to 75 seconds for cloud model calls. Spending ceilings and the no-automatic-paid-retry rule remain enforced.
 - Staging and production have migrations through 036. The notification-device foreign key is indexed.
 
+## Worker queue-4 (deployed 11 November, 19:26 UTC)
+
+The new diagnostics showed the real cause of INVALID_OR_EXCESS_USAGE on research tasks: asked for at most 3 web searches, the model made 4 (OpenAI treats `max_tool_calls` as a target), and the worker threw the finished, already-billed reply away. Queue-4 still asks for the chosen number, reserves money for two more searches, charges only the searches made, and refuses a reply only past that ceiling. The reservation for a 3-search run rises from 5 to 8 cents.
+
+Verified end to end in production: both Legal EB-2 NIW research tasks were reset to fresh attempts and completed on queue-4 (4 searches each, 61 to 83 sources read, 5 cents each), with real research results written to the plan.
+
 ## Remaining checks and owner setup
 
 1. Reload the app after v0.9.61 is deployed. An open v0.9.60 tab was observed restoring an old drafting summary into an approved research task.
-2. Retry one research task after reloading. The first repair verification confirmed seven history entries and one evidence excerpt reached the worker, then reached the former 50-second request timeout. A successful end-to-end research result has not yet been verified. Older INVALID_OR_EXCESS_USAGE failures lacked enough diagnostics to identify the precise limit.
-3. Configure notification delivery. The companion-notify function is deployed with token authentication, but delivery still requires server secrets, verified email sending, the notification schedule, owner channel preferences, and phone subscription. No delivery test has been sent.
-4. Enable leaked-password protection if supported by the project's Auth plan; the connector does not expose that setting.
+2. Configure notification delivery. The companion-notify function is deployed with token authentication, but delivery still requires server secrets, verified email sending, the notification schedule, owner channel preferences, and phone subscription. No delivery test has been sent.
+3. Enable leaked-password protection if supported by the project's Auth plan; the connector does not expose that setting.
 
 ## Validation
 
