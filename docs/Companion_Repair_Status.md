@@ -1,0 +1,26 @@
+# Companion repair status, 11 November 2026
+
+Production app: https://os.jmsquared.work (Cloudflare Pages). GitHub is the source of truth; Netlify is no longer the deployment target.
+
+## Implemented in v0.9.61
+
+- Generated documents save as draft work-product versions, validated against their retained execution record. Full retained text is preserved; existing immutable versions cannot be edited. Changing the current version clears stale readiness.
+- Seven previously rejected documents were recovered in production, with exact text and original run/activity provenance. One draft refers to a removed entry; the entry was not recreated.
+- Same-goal context includes completed activity history even when queue times or categories change, recorded answers, and deduplicated owner-approved file excerpts. Earlier blockers remain contextual unless linked to the current entry or goal.
+- History excerpts and sources have explicit bounds and available-count metadata. Optional reflections and oldest history are trimmed incrementally before reaching the request-size ceiling; source excerpts and recorded answers remain intact.
+- Old drafting results and earlier attempts cannot complete a newly approved/retried task. Follow-ups retain the originating work-product reference instead of relying on matching titles.
+- Worker queue-3 reports numerical usage limits safely, distinguishes request timeouts, and allows up to 75 seconds for cloud model calls. Spending ceilings and the no-automatic-paid-retry rule remain enforced.
+- Staging and production have migrations through 036. The notification-device foreign key is indexed.
+
+## Remaining checks and owner setup
+
+1. Reload the app after v0.9.61 is deployed. An open v0.9.60 tab was observed restoring an old drafting summary into an approved research task.
+2. Retry one research task after reloading. The first repair verification confirmed seven history entries and one evidence excerpt reached the worker, then reached the former 50-second request timeout. A successful end-to-end research result has not yet been verified. Older INVALID_OR_EXCESS_USAGE failures lacked enough diagnostics to identify the precise limit.
+3. Configure notification delivery. The companion-notify function is deployed with token authentication, but delivery still requires server secrets, verified email sending, the notification schedule, owner channel preferences, and phone subscription. No delivery test has been sent.
+4. Enable leaked-password protection if supported by the project's Auth plan; the connector does not expose that setting.
+
+## Validation
+
+Local checks cover migration application, provenance, immutable history, exact document recovery, taxonomy preservation, context isolation, recorded answers, retry behavior, worker web-search contracts, backup validation, and deterministic release bytes. The workspace cannot launch Chromium; the complete browser suite runs in GitHub Actions before merge.
+
+All original taxonomy names and owner records are retained. Context excerpts are bounded views of saved records, not replacements for the full notes or source files. No legal conclusion or filing readiness is inferred from a generated draft.

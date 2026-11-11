@@ -750,12 +750,13 @@ ${list}`;
  function followDepth(doc,a){let d=0,cur=a;const seen=new Set();while(cur?.followUpOfEntry&&!seen.has(cur.id)&&d<10){seen.add(cur.id);d++;cur=(doc.activities||[]).find(x=>x.id===cur.followUpOfEntry);}return d;}
  function addFollowUps(doc,c,runs,status){const notes=[],tz=c.config?.timezone,dayStart=status?.settings?.day_start||'00:00',today0=zoneNow(tz,dayStart).date;
   for(const r of runs){const k=r.checkpoint||{},f=k.followUp;if(r.state!=='completed'||!r.activityId||!f?.needed||!String(f.note||'').trim())continue;
-   if((doc.activities||[]).some(a=>a.followUpOf===r.id))continue;const src=(doc.activities||[]).find(a=>a.id===r.activityId);if(!src||src.taskDraft||k.taskDraft?.note||src.followUpStopped===r.id)continue;
+   if((doc.activities||[]).some(a=>a.followUpOf===r.id))continue;const src=(doc.activities||[]).find(a=>a.id===r.activityId);if(!src||src.taskDraft||k.taskDraft?.note||src.followUpStopped===r.id||(src.attemptAt&&String(r.created_at||'')<src.attemptAt))continue;
    if(followDepth(doc,src)>=FOLLOW_DEPTH){notes.push(`${c.config?.name} suggested another follow-up of "${src.title}" ${src.date}, but ${FOLLOW_DEPTH} in a row have been added already; plan it yourself if you want it.`);doc.activities.find(a=>a.id===src.id).followUpStopped=r.id;continue;}
    if((doc.activities||[]).filter(a=>a.followUpOf&&a.addedOn===today0).length>=FOLLOW_DAY)continue;
    const minutes=Math.max(15,Math.min(240,Math.round(+f.minutes||30)));
    const a={id:crypto.randomUUID(),title:src.title,categoryId:src.categoryId,goalId:src.goalId||'',date:today0,start:'00:00',duration:minutes,status:'planned',
     note:String(f.note).trim().slice(0,4000)+`\n\n(Follow-up of "${src.title}" on ${src.date} at ${src.start}; added by Spirit.)`,writing:'',result:'',locked:false,autoRun:true,recordId:'',followUpOf:r.id,followUpOfEntry:src.id,spiritAdded:true,addedOn:today0};
+   if(src.productId&&src.baseVersionId)Object.assign(a,{productId:src.productId,baseVersionId:src.baseVersionId,productStage:'reference',critiqueVersionId:''});
    /* A follow-up goes first in the list: the companion carries on with it next. */
    CompanionLife.queueInsert(doc,a,{first:true,date:zoneNow(tz,'00:00').date});const n=String(f.note).trim().split('\n')[0].slice(0,120).replace(/[.;:,]+$/,'');
    notes.push(`${c.config?.name} finished "${src.title}" and continues next with: ${n}.`);}
@@ -892,16 +893,16 @@ ${list}`;
    /* The record of what was done when: the run's start and end on the task. A run whose result could
       not be saved (the plan changed while it ran) gets its summary written here, so the task leaves the list. */
    const ta=doc.activities.find(x=>x.id===r.activityId);
-   if(ta&&!ta.taskDraft&&!ta.ended){ta.began=r.created_at||'';ta.ended=r.updated_at||'';tn++;if(!String(ta.result||'').trim()&&String(k.summary||'').trim())ta.result='AI run '+r.id+'\n'+String(k.summary).trim().slice(0,20000);}
+   if(ta&&!ta.taskDraft&&!ta.ended&&(!ta.attemptAt||String(r.created_at||'')>=ta.attemptAt)&&!k.taskDraft?.note){ta.began=r.created_at||'';ta.ended=r.updated_at||'';tn++;if(!String(ta.result||'').trim()&&String(k.summary||'').trim())ta.result='AI run '+r.id+'\n'+String(k.summary).trim().slice(0,20000);}
    if(Array.isArray(k.questions)&&k.questions.length&&!doc.questions.some(q=>q.sourceRunId===r.id)){
     for(const x of k.questions.slice(0,3)){const title=String(x?.question||'').trim().slice(0,200);if(!title)continue;
      if(doc.questions.some(q=>OPEN_Q.includes(q.status)&&q.title.trim().toLowerCase()===title.toLowerCase()))continue;
      doc.questions.push({id:crypto.randomUUID(),title,kind:x.canInvestigate?'investigable':'owner',status:'open',blocking:false,activityIds:[r.activityId],goalIds:[],proposedAnswer:'',answer:'',basis:[String(x.why||'').trim().slice(0,1500),`(Asked by AI run ${r.id}.)`].filter(Boolean).join(' '),sourceRunId:r.id});qn++;}}
    const md=String(k.document?.markdown||'').trim();
    if(md&&!doc.productVersions.some(v=>v.sourceRunId===r.id+':document')){const title=(String(k.document.title||'').trim()||'Document').slice(0,200);
-    let p=doc.products.find(x=>x.title.trim().toLowerCase()===title.toLowerCase());const vid=crypto.randomUUID();
-    if(!p){p={id:crypto.randomUUID(),title,currentVersionId:vid,readyVersionId:''};doc.products.push(p);}else p.currentVersionId=vid;
-    doc.productVersions.push({id:vid,productId:p.id,title:'Written by AI run',stage:'draft',content:md.slice(0,12000),changes:'',openIssues:'',sourceActivityId:r.activityId,sourceRunId:r.id+':document',createdAt:new Date().toISOString()});
+    let p=doc.products.find(x=>x.id===ta?.productId);const vid=crypto.randomUUID();
+    if(!p){p={id:crypto.randomUUID(),title,currentVersionId:vid,readyVersionId:''};doc.products.push(p);}else{p.currentVersionId=vid;p.readyVersionId='';}
+    doc.productVersions.push({id:vid,productId:p.id,title:'Written by AI run',stage:'draft',content:md,changes:'',openIssues:'',sourceActivityId:r.activityId,sourceRunId:r.id+':document',createdAt:new Date().toISOString()});
     const a=doc.activities.find(x=>x.id===r.activityId);if(a&&!a.productId)Object.assign(a,{productId:p.id,baseVersionId:vid,productStage:'reference',critiqueVersionId:''});
     dn++;notes.push(title);}}
   const fnotes=addFollowUps(doc,c,runs,status);for(const n of fnotes)journal('action',n);(companionQ.pendingNotes??=[]).push(...fnotes);
@@ -1839,3 +1840,4 @@ function Stage2SpiritMark({dateKey,corner,onOpen}){
  if(onOpen)return e('button',{type:'button',className:'sp-mark','aria-label':label,title:label,onClick:ev=>{ev.stopPropagation();window.PersonalOSSpirit.openStrip(dateKey);onOpen();}},'✦ '+info.count);
  return e('span',{className:'sp-mark'+(corner?' sp-mark-corner':''),title:label,'aria-label':label},'✦'+(info.count>1?info.count:''));
 }
+
