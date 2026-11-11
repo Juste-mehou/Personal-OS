@@ -41,10 +41,11 @@ const scope={crypto};vm.runInNewContext(fs.readFileSync(require('path').join(__d
   const run=(await work(op('work_status'))).runs.find(r=>r.id===queued.runId);
   assert.equal(run.state,'completed');assert.equal(run.planningRevision,1);assert.deepEqual(run.checkpoint.draft,output.draft);
   const d=before.document;
-  assert.throws(()=>scope.life.approveTomorrow(d,run,[{...candidate,start:'09:10'}],''),/overlap/);
   assert.throws(()=>scope.life.approveTomorrow(d,run,[{...candidate,sourceActivityId:'blocked'}],''),/blocked/);
   assert.equal(d.activities.length,3);
-  assert.equal(scope.life.approveTomorrow(d,run,[{...candidate,note:'Owner revised instructions'}],output.draft.reflection),1);
+  assert.equal(scope.life.approveTomorrow(d,run,[{...candidate,start:'09:10',note:'Owner revised instructions'}],output.draft.reflection),1);
+  /* In a list its time does not matter: it joins the end of the list and runs on its own. */
+  {const q=scope.life.queue(d),a=q.at(-1);assert.equal(a.note,'Owner revised instructions');assert.equal(a.autoRun,true);}
   assert.throws(()=>scope.life.approveTomorrow(d,run,[candidate],''),/already been added/);
   await plan('plan_save',{requestId:crypto.randomUUID(),expectedRevision:1,document:d});
   const after=await plan('plan_get');assert.equal(after.document.activities.length,4);assert.equal(after.document.activities.at(-1).note,'Owner revised instructions');
@@ -55,6 +56,6 @@ const scope={crypto};vm.runInNewContext(fs.readFileSync(require('path').join(__d
    const body=JSON.parse(opts.body);assert(body.text.format.schema.required.includes('draft'));assert.match(body.instructions,/REVIEW-ONLY/);
    return Response.json({status:'completed',usage:{input_tokens:1,output_tokens:1},output:[{content:[{type:'output_text',text:JSON.stringify(output)}]}]});
   });
-  console.log('PASS: scoped draft context, old worker gating, blocked and unknown proposals rejected, review-only generation, owner edits and approval, overlap and duplicate protection');
+  console.log('PASS: scoped draft context, old worker gating, blocked and unknown proposals rejected, review-only generation, owner edits and approval into the end of the list, duplicate protection');
  }finally{await db.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

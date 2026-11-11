@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.51, November 10, 2026 (tasks tried before can run again; v0.9.59, migration 031)
+**Revision:** 6.52, November 11, 2026 (a taken time: replace, move after, add then at any time; drafts approved into the list; v0.9.60)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -607,6 +607,10 @@ Opening the menu or a companion asks Spirit for a fresh check (at most every 5 m
 
 **v0.9.59: tasks tried before can run again (migration 031).** In a list, the server still started a task on its own only if the task had never had any run. A task whose run had failed, or that 030 cancelled when it put it on hold, therefore stayed first in line forever and the companion showed **Stuck**. Now a task is tried once per *attempt*: its automatic run is keyed `activity-auto:<id>:<attempt>`. **Resume** and **Try again** raise the attempt (with `attemptAt`); a run that fails is not retried by itself, and the task shows **last try failed** with **Try again** (its error in the tooltip); a run waiting on the owner still holds it. 031 gives every planned, not-done task attempt 1, so today's list is tried once more. Spirit names a failed next task and its error instead of calling the companion stuck, and the stuck message points to migrations 030 and 031 and Run now. Apply 031; no worker change.
 **v0.9.58: a web-lookup setting never stops the worker.** The worker refused to start when `COMPANION_WEB_SEARCH_MAX_CALLS` (or a profile's `webSearch`) was not a whole number from 1 to 5, so every companion went offline with `INVALID_WEB_SEARCH_CONFIGURATION`. It now reads "2", " 2 " and '"2"' as 2, caps values above 5 at 5, and turns web lookup off for that profile (with a warning) when it cannot read the value or the provider has no web lookup. Warnings are in the worker's status, and Spirit › Companions shows them ("The companion worker is running, with a warning"). Worker `queue-2`; redeploy it.
+
+**v0.9.60: a taken time, and drafts in a list.**
+- *When a proposed entry's time is taken* (a rule's entry or a calendar event), the pill offers **Replace it** (removes what overlaps, whatever its status, locked or confirmed), **Move it after** (puts it there and pushes what overlaps and what follows later, as far as needed, locked entries too, keeping their lock at the new time), **Add then** (splits the entry it lands in into two around it, notes on both parts, cost on the first; anything else it overlaps is pushed) and **Other time…**. For another time, the pill first says what is already there ("At 1 PM there is already Reading …; the choices below apply at 1 PM"), and the same three choices then apply at that time; a free time gets a plain **Add at …**. Before, choosing another time that was also taken failed, and the remaining buttons acted at the original time.
+- *Drafts in a list.* Proposed tasks (the daily draft, or the proposals asked for when a list is empty) are approved into the end of the list, in order, running on their own; their times are not asked for. A plan changed since the draft no longer blocks approval (Spirit's own saves changed it constantly, so drafts could never be approved); the review says the list has changed and that approving adds to it as it is now. The weekly review is approved the same way.
 
 ### 11.2 Handoffs: Spirit as your delegate
 

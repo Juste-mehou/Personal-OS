@@ -110,13 +110,12 @@ class CompanionPlan {
   finally{this.shared.running=false;}
  }
  reviewTomorrow(run){
-  const dialog=this.node('dialog'),title='Review draft for '+run.draftDay;
+  const dialog=this.node('dialog'),title='Review proposed tasks';
   dialog.className='period-review activity-note-editor';dialog.setAttribute('aria-label',title);
   const body=this.node('div',undefined,dialog);body.className='an-body';
   this.node('h2',title,body);
   this.node('p',run.checkpoint.summary||'',body);
-  this.node('p','Day starts at '+(run.draftDayStart||'00:00')+'. Earlier times are on the following calendar morning.',body);
-  this.node('p','Only the included items will be added. Existing activities stay in place.',body);
+  this.node('p','The included tasks join the end of the list, in this order, and run one after another. Nothing else in the list changes.',body);
   const draft=run.checkpoint.draft;
   const input=(parent,label,value,tag='input',type='text')=>{
    const wrap=this.node('label',undefined,parent);wrap.className='cp-field';this.node('span',label,wrap);
@@ -127,8 +126,6 @@ class CompanionPlan {
    const field=input(parent,label,'','select');
    for(const [id,name]of choices){const o=this.node('option',name,field);o.value=id;}field.value=value??'';return field;
   };
-  const automatic=toggle(body,'Run these activities automatically at their scheduled times');automatic.checked=false;
-  this.node('p','Automatic runs use your existing AI budget. Blocked entries and missed time windows are skipped.',body);
   const keepReflection=toggle(body,'Include reflection on today');
   const reflection=input(body,'Reflection',draft.reflection,'textarea');reflection.rows=5;reflection.maxLength=4000;
   if(draft.taxonomyProposal){
@@ -142,22 +139,23 @@ class CompanionPlan {
    this.node('legend','Activity '+(i+1),section);
    const include=toggle(section,'Include activity '+(i+1));
    const categoryId=select(section,'Category',a.categoryId,categories),goalId=select(section,'Goal',a.goalId,goals);
-   const start=input(section,'Start',a.start,'input','time'),duration=input(section,'Duration (minutes)',a.duration,'input','number');
+   const legend=section.querySelector('legend');if(legend)legend.textContent='Task '+(i+1);
    const note=input(section,'Activity instructions',a.note,'textarea');note.rows=3;note.maxLength=1500;
-   return{include,read:()=>({...a,categoryId:categoryId.value,goalId:goalId.value,start:start.value,duration:duration.value,note:note.value})};
+   return{include,read:()=>({...a,categoryId:categoryId.value,goalId:goalId.value,note:note.value})};
   });
   const message=this.node('p','',body);message.setAttribute('role','status');
-  const canApply=()=>run.state==='completed'&&!this.dirty&&!this.saving&&run.planningRevision===this.revision&&(run.draftDayStart||'00:00')===this.dayStart;
+  /* In a list, proposed tasks only add to it: a plan changed since the draft does not stop approval. */
+  const canApply=()=>['completed','partial'].includes(run.state)&&!!run.checkpoint?.draft;
   const apply=this.button('Approve selected items',()=>{
    try{
     this.client.check();
-    if(!canApply())throw Error('This draft was based on an older plan or there are unsaved edits. Generate a fresh draft.');
-    if(run.draftDay<CompanionLife.today(this.timezone,this.dayStart))throw Error('The draft day has passed. Generate a fresh draft.');
-    CompanionLife.approveTomorrow(this.doc,run,rows.filter(row=>row.include.checked).map(row=>row.read()),keepReflection.checked?reflection.value:'',{autoRun:automatic.checked});
+    if(!canApply())throw Error('This draft did not finish. Ask for new proposals.');
+    CompanionLife.approveTomorrow(this.doc,run,rows.filter(row=>row.include.checked).map(row=>row.read()),keepReflection.checked?reflection.value:'',{date:this.nowHere().date});
     this.view='tasks';dialog.close();this.render();this.changed();
    }catch(e){message.textContent=e.message;}
   },body);
-  if(!canApply()){apply.disabled=true;message.textContent=run.error||'The plan has changed since this draft was created. Generate a fresh draft to approve it.';}
+  if(!canApply()){apply.disabled=true;message.textContent=run.error||'This draft did not finish. Ask for new proposals.';}
+  else if(run.planningRevision!==this.revision)message.textContent='The list has changed since these were proposed; approving adds them to the list as it is now.';
   this.button('Close',()=>dialog.close(),body);
   dialog.onclose=()=>dialog.remove();
   document.body.append(dialog);dialog.showModal();
@@ -184,17 +182,18 @@ class CompanionPlan {
    return{include,read:()=>({goalId:goal.value,...Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.value]))})};
   });
   const notice=this.node('p','',body);notice.setAttribute('role','status');
-  const current=()=>run.state==='completed'&&!this.dirty&&!this.saving&&run.planningRevision===this.revision&&(run.draftDayStart||'00:00')===this.dayStart;
+  /* Approving adds a reflection and priorities; a plan changed since the draft does not stop it. */
+  const current=()=>['completed','partial'].includes(run.state)&&!!run.checkpoint?.weekly;
   const approve=this.button('Approve weekly review and priorities',()=>{
    try{
     this.client.check();
-    if(!current())throw Error('The saved plan or day start changed. Generate a fresh weekly draft.');
+    if(!current())throw Error('This weekly draft did not finish.');
     if(CompanionLife.offsetDay(run.weekStart,6)<CompanionLife.today(this.timezone,this.dayStart))throw Error('This planning week has passed.');
     CompanionLife.approveWeekly(this.doc,run,items.filter(x=>x.include.checked).map(x=>x.read()),reflection.value);
     dialog.close();this.render();this.changed();
    }catch(e){notice.textContent=e.message;}
   },body);
-  if(!current()){approve.disabled=true;notice.textContent=run.error||'The saved plan or day start changed. Generate a fresh weekly draft.';}
+  if(!current()){approve.disabled=true;notice.textContent=run.error||'This weekly draft did not finish.';}
   this.button('Close',()=>dialog.close(),body);dialog.onclose=()=>dialog.remove();document.body.append(dialog);dialog.showModal();
  }
  async refreshResults(){

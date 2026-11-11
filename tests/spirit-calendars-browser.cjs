@@ -105,7 +105,7 @@ const SECRET='https://calendar.google.com/calendar/ical/me%40example.com/private
   await strip.getByRole('button',{name:'Same event: Team sync is the Meetings entry'}).click();
   await strip.getByRole('button',{name:'Replace Work with Board meeting'}).click();
   await strip.getByRole('button',{name:'Add Doctor and move Work after it'}).click();
-  await strip.getByRole('button',{name:'Add Lunch with Ana at another time'}).click();await strip.getByLabel('Other time for Lunch with Ana').fill('17:30');await strip.getByRole('button',{name:'Add then'}).click();
+  await strip.getByRole('button',{name:'Add Lunch with Ana at another time'}).click();await strip.getByLabel('Other time for Lunch with Ana').fill('17:30');await strip.getByRole('button',{name:/^✓ Add at 5:30\s?PM$/}).click();
   const day=await page.evaluate(()=>stage2Test.Kernel.plan(stage2Test.repository.read('log:2026-11-10'),'06:30').map(r=>[r.entry.id.length>8?r.entry.note:r.entry.id,stage2Test.Kernel.formatTime(r.startMin),stage2Test.Kernel.formatTime(r.endMin),r.entry.calendarKey||'']));
   assert.deepEqual(day,[['w1','09:30','10:00','sync'],['[Calendar · Work calendar] Board meeting','11:00','12:00','board'],['[Calendar · Work calendar] Doctor','13:00','14:00','doctor'],['y','14:00','14:30',''],
    ['z','15:00','17:00',''],['[Calendar · Work calendar] Lunch with Ana','17:30','18:30','lunch']],JSON.stringify(day));

@@ -90,7 +90,7 @@ const plans=()=>({
   await shell.getByRole('button',{name:/^Companions/}).click();await shell.locator('.sp-question').first().getByText('Drafted by Spirit from the sources below. Check it before sharing.').waitFor();
   assert.equal(saves.length,savedBefore,'background drafting sends nothing');
   // A drafted plan is brought to you; Review opens it in the companion's workspace.
-  await shell.locator('.sp-review').getByRole('button',{name:'Review'}).click();await page.getByRole('dialog',{name:'Review draft for 2026-11-11'}).waitFor();
+  await shell.locator('.sp-review').getByRole('button',{name:'Review'}).click();await page.getByRole('dialog',{name:'Review proposed tasks'}).waitFor();
   assert.equal(errors.length,0,errors.join('\n'));
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no sideways scrolling');
   console.log(`PASS ${phone?'phone':'desktop'} companions' needs: drafted plans brought to review; questions shown in full: listed (blocking first) and counted in the pill; drafts only from cited sources, none without evidence; nothing sent until Share; written into that question only with the version check; sources only when chosen; taken back from Activity`);
