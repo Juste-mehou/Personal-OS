@@ -2,7 +2,7 @@
 // Paste this complete file into the Supabase companion-worker editor.
 /* Portable worker core: Node testable, Deno deployable. No browser secrets. */
 export const OUTPUT_TOKENS=1600;
-export const WORKER_VERSION='queue-1';
+export const WORKER_VERSION='queue-2';
 /* The app reads this generation from the worker's status line to know what the deployed worker can do (51+: follow-ups and drafted tasks). */
 export const WORKER_GENERATION=56;
 function outputLimit(value){const n=value??OUTPUT_TOKENS;if(!Number.isInteger(n)||n<128||n>16000)throw Error('INVALID_OUTPUT_TOKEN_CONFIGURATION');return n;}
@@ -30,7 +30,13 @@ export const webAdapters={
    return {calls:calls.length,sources:[...seen.values()]};}
  }
 };
-function webLimit(p){if(p.webSearch==null)return 0;const m=p.webSearch?.maxCalls;if(!Number.isInteger(m)||m<1||m>5)throw Error('INVALID_WEB_SEARCH_CONFIGURATION');if(!webAdapters[p.provider])throw Error('WEB_SEARCH_UNSUPPORTED_FOR_PROVIDER');return m;}
+/* A web-lookup setting never stops the worker: a value it cannot read turns web lookup off for that
+   profile, with a warning in the worker's status; "2", " 2 ", '"2"' and 2 all read as 2; above 5 is 5. */
+function webLimit(p,warn=()=>{}){if(p.webSearch==null||p.webSearch===false)return 0;
+ const raw=p.webSearch===true?2:p.webSearch?.maxCalls,m=typeof raw==='string'?Number(raw.replace(/["'\s]/g,'')):raw;
+ if(!Number.isInteger(m)||m<1){warn(`Web lookup is off for "${p.id}": its number of web lookups must be a whole number from 1 to 5 (it is ${JSON.stringify(raw)})`);return 0;}
+ if(!webAdapters[p.provider]){warn(`Web lookup is off for "${p.id}": ${p.provider} has no web lookup yet`);return 0;}
+ if(m>5)warn(`Web lookups for "${p.id}" are capped at 5 (it asked for ${m})`);return Math.min(5,m);}
 /* The sources are written by the worker, not the model, under the summary, cited ones first. */
 export function withSources(output,web,at=new Date()){if(!web?.sources?.length)return output;const list=[...web.sources].sort((a,b)=>(b.cited?1:0)-(a.cited?1:0)).slice(0,12);
  let block='\n\nRead on the web ('+at.toISOString().slice(0,10)+', '+web.calls+' '+(web.calls===1?'search':'searches')+'):\n'+list.map(x=>'- '+(x.title?x.title.replace(/\s+/g,' ').slice(0,120)+' — ':'')+x.url.slice(0,300)).join('\n');
@@ -83,19 +89,19 @@ export function profileRegistry(env){
  const backend=new URL(env.SUPABASE_URL);if(backend.protocol!=='https:'||backend.username||backend.password||backend.pathname!=='/')throw Error('INVALID_BACKEND_URL');
  const executor=env.COMPANION_EXECUTOR_ID||'cloud';if(!/^[a-z0-9_-]{1,40}$/.test(executor))throw Error('INVALID_EXECUTOR');
  let list;if(env.COMPANION_PROFILES){try{list=JSON.parse(env.COMPANION_PROFILES);}catch{throw Error('INVALID_PROFILE_JSON');}}
- else list=[{id:'openai',provider:'openai',model:env.COMPANION_MODEL,keyEnv:'OPENAI_API_KEY',inputRate:env.COMPANION_INPUT_USD_PER_MILLION,outputRate:env.COMPANION_OUTPUT_USD_PER_MILLION,...(env.COMPANION_WEB_SEARCH_MAX_CALLS?{webSearch:{maxCalls:Number(env.COMPANION_WEB_SEARCH_MAX_CALLS)}}:{})}];
+ else list=[{id:'openai',provider:'openai',model:env.COMPANION_MODEL,keyEnv:'OPENAI_API_KEY',inputRate:env.COMPANION_INPUT_USD_PER_MILLION,outputRate:env.COMPANION_OUTPUT_USD_PER_MILLION,...(env.COMPANION_WEB_SEARCH_MAX_CALLS?{webSearch:{maxCalls:env.COMPANION_WEB_SEARCH_MAX_CALLS}}:{})}];
  if(!Array.isArray(list)||!list.length||list.length>20)throw Error('INVALID_PROFILES');
  /* COMPANION_WEB_SEARCH_MAX_CALLS also applies to profiles in COMPANION_PROFILES that do not set
     webSearch themselves, when their provider supports web lookup (others are left as they are). */
- if(env.COMPANION_WEB_SEARCH_MAX_CALLS&&env.COMPANION_PROFILES)list=list.map(p=>p&&p.webSearch==null&&webAdapters[p?.provider]?{...p,webSearch:{maxCalls:Number(env.COMPANION_WEB_SEARCH_MAX_CALLS)}}:p);
- const profiles={};for(const p of list){
+ if(env.COMPANION_WEB_SEARCH_MAX_CALLS&&env.COMPANION_PROFILES)list=list.map(p=>p&&p.webSearch==null&&webAdapters[p?.provider]?{...p,webSearch:{maxCalls:env.COMPANION_WEB_SEARCH_MAX_CALLS}}:p);
+ const profiles={},warnings=[];Object.defineProperty(profiles,'warnings',{value:warnings,enumerable:false});for(const p of list){
   if(!/^[a-z0-9_-]{1,40}$/.test(p.id)||!['openai','claude','local'].includes(p.provider)||typeof p.model!=='string'||!p.model||p.model.length>120)throw Error('INVALID_PROFILE');
   if(p.keyEnv&&(typeof p.keyEnv!=='string'||! /^[A-Z][A-Z0-9_]{0,80}$/.test(p.keyEnv)||p.keyEnv.startsWith('SUPABASE_')||p.keyEnv.startsWith('COMPANION_')))throw Error('INVALID_PROVIDER_KEY_REFERENCE');
   const maxOutputTokens=outputLimit(p.maxOutputTokens);
   const local=p.provider==='local',inputRate=rate(p.inputRate,local),outputRate=rate(p.outputRate,local),key=p.keyEnv?env[p.keyEnv]:null;
   if(!local&&!key)throw Error('MISSING_PROVIDER_KEY');
   if(local){const url=new URL(p.endpoint||'http://127.0.0.1:11434/v1/chat/completions');if(executor==='cloud'||!['127.0.0.1','localhost','[::1]'].includes(url.hostname)||!['http:','https:'].includes(url.protocol)||url.username||url.password||url.search||url.hash||!url.pathname.endsWith('/chat/completions'))throw Error('LOCAL_REQUIRES_LOOPBACK_EXECUTOR');}
-  const id=executor+'.'+p.id;if(profiles[id])throw Error('DUPLICATE_PROFILE');const webCalls=webLimit(p),inputBound=INPUT_TOKEN_BOUND+webCalls*WEB_TOKENS_PER_CALL;
+  const id=executor+'.'+p.id;if(profiles[id])throw Error('DUPLICATE_PROFILE');const webCalls=webLimit(p,w=>warnings.push(w)),inputBound=INPUT_TOKEN_BOUND+webCalls*WEB_TOKENS_PER_CALL;
   profiles[id]={...p,id,executor,key,inputRate,outputRate,maxOutputTokens,webCalls,inputBound,reservationCents:local&&inputRate===0&&outputRate===0?0:Math.max(1,Math.ceil((inputBound*inputRate+maxOutputTokens*outputRate)/10000)+webCalls*WEB_CALL_CENTS)};
  }
  return profiles;
@@ -159,7 +165,7 @@ export function createWorker(env,fetcher=fetch){
   let profiles;try{profiles=profileRegistry(env);}catch(e){await rpc({action:'dispatch',ready:false,model:'',profiles:{},error:e.message});return {ready:false,workerVersion:WORKER_VERSION};}
   const catalog=Object.fromEntries(Object.entries(profiles).map(([id,p])=>[id,{provider:p.provider,model:p.model,reservationCents:p.reservationCents,activityRuns:true,planningDrafts:true,automaticActivities:true,weeklyDrafts:true,...(p.webCalls?{webSearch:p.webCalls}:{})}]));
   const legacy=profiles['cloud.openai'];
-  await rpc({action:'dispatch',ready:true,model:`Provider profiles · ${WORKER_VERSION} · g${WORKER_GENERATION}`,profiles:catalog,error:null});
+  await rpc({action:'dispatch',ready:true,model:`Provider profiles · ${WORKER_VERSION} · g${WORKER_GENERATION}`,profiles:catalog,error:profiles.warnings?.length?profiles.warnings.join('; ').slice(0,300):null});
   const {job}=await rpc({action:'claim',profiles:catalog,...(legacy?{reservationCents:legacy.reservationCents,model:legacy.model}:{})});if(!job)return {workerVersion:WORKER_VERSION,ready:true,processed:false};
   if(job.phase==='commit'){await rpc({action:'commit',runId:job.id,lease:job.lease});return {workerVersion:WORKER_VERSION,ready:true,processed:'commit'};}
   try{
