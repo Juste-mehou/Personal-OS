@@ -58,6 +58,8 @@ const e=(id,date,start,extra={})=>({id,title:'Work',categoryId:'work',date,start
   const ok=acts().find(a=>a.id===t.id);
   assert.deepEqual([ok.note,ok.autoRun,ok.taskDraft,ok.result,ok.start],['List every USCIS notice in the case files with its date, form and receipt number, as a Markdown table sorted by date.\n\nDone when: Every notice in the files is in the table.',true,false,'','00:02'],'it keeps its place in the list');
   assert.equal(await shell.locator('.sp-draft').count(),0);
+  await page.evaluate(()=>PersonalOSSpirit.refreshQuestions({force:true}));
+  assert.equal(acts().find(a=>a.id===t.id).result,'','old drafting output must not complete the approved task');
   // Tasks given through Spirit join the end of the list.
   const send=async b=>{await card.getByLabel('The task in a line').fill(b);await card.getByRole('button',{name:'Send for drafting'}).click();for(let i=0;i<50&&!acts().some(a=>a.note==='Draft this task: '+b);i++)await page.waitForTimeout(100);await page.waitForTimeout(200);return acts().find(a=>a.note==='Draft this task: '+b);};
   const A=await send('task A'),B=await send('task B');
@@ -96,3 +98,4 @@ const e=(id,date,start,extra={})=>({id,title:'Work',categoryId:'work',date,start
   await ctx.close();
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});
+
