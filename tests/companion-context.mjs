@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {emptyDatabase,migrate} from './support/supabase-db.mjs';
+import {selectedFileContext,costCents} from '../supabase/functions/companion-worker/worker.mjs';
+const db=await emptyDatabase();const migrated=await migrate(db);if(migrated.failed)throw migrated.error;
+const source={fileId:'file',sha256:'hash',text:'Evidence excerpt'};
+const doc={roots:[{id:'work'}],categories:[],goals:[{id:'goal'}],products:[],productVersions:[],reflections:[],questions:[{id:'answered',activityIds:['past'],goalIds:[],answer:'Four papers',status:'validated'},{id:'other-blocker',activityIds:['past'],goalIds:[],blocking:true,status:'open'}],activities:[{id:'now',goalId:'goal',categoryId:'work',status:'planned',date:'2026-11-11',start:'00:00'},{id:'past',goalId:'goal',categoryId:'different-category',date:'2026-11-11',start:'00:00',ended:'2026-11-11T08:00:00Z',result:'Done',aiSources:[source]},{id:'unrelated',goalId:'private-other-goal',result:'Private',aiSources:[{...source,fileId:'unrelated'}]}]};
+const scope=(await db.query('select pos_companion.activity_scope($1::jsonb,$2) as value',[JSON.stringify(doc),'now'])).rows[0].value;
+assert.equal(scope.eligible,true,'historical blocker does not block another entry');assert.deepEqual(scope.history.map(x=>x.id),['past']);assert.equal(scope.historyAvailable,1);assert.equal(scope.questions.find(x=>x.id==='answered').answer,'Four papers');assert.equal(scope.contextSources.length,1);assert.equal(scope.contextSources[0].sourceActivityId,'past');assert.equal(scope.history[0].aiSources,undefined);
+const sent=selectedFileContext({mode:'activity',activity:scope});assert.equal(sent.activity.contextSources[0].text,'Evidence excerpt');
+assert.throws(()=>costCents({input_tokens:10,output_tokens:1700},{maxOutputTokens:1600,webCalls:3,inputRate:1,outputRate:1}),e=>e.message==='INVALID_OR_EXCESS_USAGE'&&e.diagnostic.includes('output=1700')&&e.diagnostic.includes('outputLimit=1600'));
+console.log('PASS context continuity: queue timestamp ties, category changes, answers, source provenance, goal isolation and scoped blockers; safe usage diagnostics');await db.close();
