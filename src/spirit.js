@@ -300,7 +300,7 @@ const PersonalOSSpirit=(()=>{
  function dayInfo(date){if(!mem||!ready())return null;const tax=taxonomy(),t=today(),last=addDays(t,HORIZON-1),r=evaluate(date),name=id=>label(tax,id),rows=new Map(log(date).map(e=>[e.id,e]));
   const proposals=date>=t&&date<=last?[...r.proposals.map(p=>({...p,label:name(p.activityId),path:fullPath(tax,p.activityId),endTime:toTime(p.start+p.minutes)})),...calendarProposals(date,tax)].sort((a,b)=>a.start-b.start):[];
   const notices=r.notices.filter(n=>n.kind==='missed'?date>=addDays(t,-6):date<=last).map(n=>{const rule=mem.rules[n.ruleId],c=n.conflictId&&rows.get(n.conflictId);
-   return {...n,...(n.kind==='conflict'?{overlapping:ruleConflict(date,n.ruleId)?.overlapping||[]}:{}),ruleText:rule?.text||'',label:name(rule?.activityId),text:n.kind==='conflict'?`${name(rule?.activityId)} at ${xe(toMin(rule?.start))}: the time is taken${c?' by '+name(c.activityId):''}.`:`${name(rule?.activityId)} at ${xe(toMin(rule?.start))}: nothing logged.`};});
+   return {...n,...(n.kind==='conflict'?(c0=>({overlapping:c0?.overlapping||[],start:c0?.start,minutes:c0?.rule?.minutes}))(ruleConflict(date,n.ruleId)):{}),ruleText:rule?.text||'',label:name(rule?.activityId),text:n.kind==='conflict'?`${name(rule?.activityId)} at ${xe(toMin(rule?.start))}: the time is taken${c?' by '+name(c.activityId):''}.`:`${name(rule?.activityId)} at ${xe(toMin(rule?.start))}: nothing logged.`};});
   if(date===t)for(const rule of rulesList().filter(r=>!stillRecurring(r))){let n=0;for(let i=0;i<14;i++)if(rejectedOn(addDays(t,-i)).has(rule.id))n++;
    if(n>=3)notices.push({kind:'rejected-often',ruleId:rule.id,ruleText:rule.text,label:name(rule.activityId),text:`You turned down "${rule.text}" ${n} times in the last two weeks. Should the rule change?`});}
   const all=[mem.decisions,...Object.values(mem.peerDecisions||{})],judged=all.map(d=>d?.judged?.[date]).filter(Boolean).sort((a,b)=>(b.at||'').localeCompare(a.at||''))[0];
@@ -398,20 +398,45 @@ const PersonalOSSpirit=(()=>{
   const named=PersonalOSKernel.matchActivity(title,activityList(tax));if(named)return {id:named,how:'name'};
   if(rule.activityId&&tax.has(rule.activityId))return {id:rule.activityId,how:'default'};return {id:null,how:null};}
  /* The entries of a day that overlap [start, start+minutes). */
- const overlapsAt=(planned,start,minutes,tax)=>planned.filter(r=>r.endMin>r.startMin&&r.startMin<start+minutes&&r.endMin>start).map(r=>({id:r.entry.id,label:label(tax,r.entry.activityId),startMin:r.startMin,endMin:r.endMin,minutes:r.endMin-r.startMin,locked:!!r.entry.locked}));
+ const overlapsAt=(planned,start,minutes,tax)=>planned.filter(r=>r.endMin>r.startMin&&r.startMin<start+minutes&&r.endMin>start).map(r=>({id:r.entry.id,label:label(tax,r.entry.activityId),startMin:r.startMin,endMin:r.endMin,minutes:r.endMin-r.startMin,locked:!!r.entry.locked,confirmed:r.entry.pending===false}));
  /* Writes a new entry into a day beside what is already at its time. mode: add (only if it fits
     without moving anything, unless locked), replace (delete what overlaps), move (what overlaps
     starts when the new entry ends), at (the entry at another time, "HH:MM"). */
- function placeEntry(date,entry,start,overlapping,{mode='add',at=null,locked=false}={}){
-  const ids=new Set((overlapping||[]).map(o=>o.id));let rows=log(date),how='';
-  if(mode==='replace'&&ids.size){rows=rows.filter(e=>!ids.has(e.id));how=`, replacing ${overlapping.map(o=>o.label).join(', ')}`;}
-  if(mode==='at'){if(!/^\d{1,2}:\d{2}$/.test(at||''))return {ok:false,reason:'Choose a time.'};const was=start;start=PersonalOSKernel.minuteOfLogicalDay(at,dayStartMin());entry={...entry,startTime:toTime(start)};how=` at ${xe(start)} instead of ${xe(was)}`;}
-  let next;
-  if(mode==='move'&&ids.size){let t=start+entry.durationMin;const moved=[];rows=rows.map(e=>{if(!ids.has(e.id))return e;const o=overlapping.find(x=>x.id===e.id);const m={...e,startTime:toTime(t),durationMin:o.minutes,requestedDurationMin:o.minutes};t+=o.minutes;moved.push(o.label);return m;});
-   next=rows.filter(e=>!ids.has(e.id));const place=x=>{const pl=planOf(next),st=PersonalOSKernel.minuteOfLogicalDay(x.startTime,dayStartMin()),i=pl.findIndex(r=>r.startMin>=st);if(i<0)next.push(x);else next.splice(i,0,x);};
-   place(entry);for(const e of rows.filter(e=>ids.has(e.id)))place(e);how=`, moving ${moved.join(', ')} to after it`;}
-  else if(locked||mode==='replace'){const before=planOf(rows),i=before.findIndex(r=>r.startMin>=start);next=rows.slice();if(i<0)next.push(entry);else next.splice(i,0,entry);}
-  else{const fit=PersonalOSKernel.fitEntry(rows,dayStart(),entry,start);if(!fit.ok)return {ok:false,reason:'It does not fit without moving something. Use "Replace it", "Move it after" or "Other time…".'};next=fit.entries;}
+ /* What is already at a time: the planned entries overlapping [start, start+minutes). */
+ function takenAt(date,start,minutes){return planOf(log(date)).filter(r=>r.endMin>r.startMin&&r.startMin<start+minutes&&r.endMin>start)
+  .map(r=>({id:r.entry.id,label:label(taxonomy(),r.entry.activityId),startMin:r.startMin,endMin:r.endMin,locked:!!r.entry.locked,confirmed:r.entry.pending===false}));}
+ /* Places a proposed entry at its time, or at another time the owner chose ("at", "HH:MM"), with
+    what is already there handled by the owner's choice:
+     add      only into free time;
+     replace  removes what overlaps it, whatever its status (locked or confirmed too);
+     move     puts it there and pushes what overlaps and follows later, as far as needed, locked
+              entries too (they keep their lock at the new time);
+     split    cuts the entry it lands in into two around it (notes on both parts, cost on the
+              first); anything else it overlaps is pushed as with move. */
+ function placeEntry(date,entry,start,overlapping,{mode='add',at=null}={}){
+  if(at!=null&&at!==''){if(!/^\d{1,2}:\d{2}$/.test(at))return {ok:false,reason:'Choose a time.'};start=PersonalOSKernel.minuteOfLogicalDay(at,dayStartMin());}
+  if(mode==='at')mode='add';
+  const dur=entry.durationMin,end=start+dur,rows=log(date),pl=planOf(rows),over=pl.filter(r=>r.endMin>r.startMin&&r.startMin<end&&r.endMin>start),tax=taxonomy(),name=r=>label(tax,r.entry.activityId);
+  entry={...entry,startTime:toTime(start)};let how=at?` at ${xe(start)}`:'';
+  if(mode==='add'&&over.length)return {ok:false,overlapping:over.map(r=>r.entry.id),reason:`At ${xe(start)} it overlaps ${over.map(r=>name(r)+' ('+xe(r.startMin)+'–'+xe(r.endMin)+(r.entry.locked?', locked':'')+')').join(', ')}. Choose Replace it, Move it after or Add then.`};
+  /* Each row's start after the change; rows are then ordered by it. */
+  const place=new Map(pl.map(r=>[r.entry.id,{e:r.entry,start:r.startMin,dur:r.requestedDurationMin}]));const extra=[];
+  if(mode==='replace'){for(const r of over)place.delete(r.entry.id);if(over.length)how+=`, replacing ${over.map(name).join(', ')}`;}
+  let pushFrom=[];
+  if(mode==='split'){const host=over.find(r=>r.startMin<start&&r.endMin>start)||null;
+   if(host){const h=place.get(host.entry.id),before=start-host.startMin,after=host.endMin-end;
+    place.set(host.entry.id,{...h,e:{...h.e,startTime:toTime(host.startMin)},start:host.startMin,dur:before});
+    if(after>0){const part={...host.entry,id:crypto.randomUUID(),cost:null,startTime:toTime(end),durationMin:after,requestedDurationMin:after,splitFrom:host.entry.id};delete part.spiritRule;extra.push({e:part,start:end,dur:after});}
+    how+=`, splitting ${name(host)} around it`;}
+   pushFrom=over.filter(r=>r.entry.id!==host?.entry.id);}
+  if(mode==='move')pushFrom=over;
+  /* Push what overlaps, and what follows it, later as far as needed. */
+  if(pushFrom.length){const moved=new Set(pushFrom.map(r=>r.entry.id));let cursor=end;const pushed=[];
+   const later=[...place.values()].filter(x=>moved.has(x.e.id)||x.start>=start).sort((a,b)=>a.start-b.start);
+   for(const x of later){if(!moved.has(x.e.id)&&x.start>=cursor)break;const ns=Math.max(cursor,moved.has(x.e.id)?cursor:x.start);if(ns!==x.start){x.start=ns;x.e={...x.e,startTime:toTime(ns)};pushed.push(label(tax,x.e.activityId)+(x.e.locked?' (locked)':''));}cursor=ns+x.dur;}
+   if(pushed.length)how+=`, moving ${pushed.join(', ')} later`;}
+  const all=[...place.values(),...extra,{e:entry,start,dur}].filter(x=>x.dur>0||x.e.id===entry.id).sort((a,b)=>a.start-b.start||(a.e.id===entry.id?-1:1));
+  const next=all.map(x=>x.dur!==(x.e.requestedDurationMin??x.e.durationMin)?{...x.e,durationMin:x.dur,requestedDurationMin:x.dur}:x.e);
   const index=repo().read('log-index'),updates={['log:'+date]:next};if(Array.isArray(index)&&!index.includes(date))updates['log-index']=[...index,date].sort();
   repo().commit(updates);return {ok:true,entry,start,how};}
  function calendarProposals(date,tax){const rows=log(date),rejected=rejectedOn(date),planned=planOf(rows);
@@ -437,7 +462,7 @@ const PersonalOSSpirit=(()=>{
   if(chosen!==p0.activityId||p0.guessedBy!=='learned'){const rule=mem.rules[p.rule.id];if(rule)saveRule({...rule,titleMap:{...(rule.titleMap||{}),[titleKey(p.title)]:chosen}},{quiet:true});}
   const entry={id:uuidFrom('cal|'+key),activityId:p.activityId,startTime:p.startTime,durationMin:p.minutes,requestedDurationMin:p.minutes,locked:p.locked,pending:true,
    note:`[Calendar · ${p.rule.name||'calendar'}] ${p.title}`,cost:null,loggedAt:new Date().toISOString(),calendarKey:key,calendarId:p.rule.id,calendarAt:{start:p.start,minutes:p.minutes}};
-  const r=placeEntry(date,entry,p.start,p.overlapping,{mode,at,locked:p.locked});if(!r.ok)return r.reason.startsWith('It does not fit')?{ok:false,reason:'It does not fit without moving something. Use "Move it after" or "Other time…", or lock this calendar\'s events.'}:r;
+  const r=placeEntry(date,entry,p.start,p.overlapping,{mode,at});if(!r.ok)return r;
   journal('action',`Added "${p.title}" ${whenOf(date,r.start)} from calendar "${p.rule.name||''}" as ${p.label}${p.locked?' (locked)':''}${r.how}`);return {ok:true,entry:r.entry};}
  /* "Same event": the entry already in the day is this calendar event; link them so later changes are followed. */
  function linkCalendarEvent(date,key,entryId){const tax=taxonomy(),p=calendarProposals(date,tax).find(x=>x.key===key),rows=log(date),i=rows.findIndex(e=>e.id===entryId);
@@ -1651,7 +1676,7 @@ tailscale serve --bg 11434
   catch(e){console.warn('Spirit could not start',e);}}
  start();
  return {analyze:(d)=>analyze(d),planDay,undoPlan,nudges,briefing,ask,runTool,graduationCandidates,graduate,open:v=>UI.open(v),Runtime,get memory(){return mem;},
-  rules:()=>rulesList(),judgedAgainst,adjustEntry,addSuggested,suggestedAdd,redraftTask,workerGeneration,applyRunOutputs,draftTask,reviewDraft,companionSlot,companionClient,replyToRun,readRun,companionState:id=>companionQ.states.get(id)||null,startClock,clockOnPurpose,clockNotice,checkClock,startNow,idleOf,openNotes,scheduleWriting,settleWriting,writingIntent,writingInWindow,refreshQuestions,openReview,draftAnswer,draftWaiting,answerQuestion,companionQuestions:()=>companionQ,evidence,resolveRuleConflict,linkRuleEntry,importRecurring,retireRecurring,autoAdd,exchanges:()=>mem.exchanges.slice(),refreshCalendars,acceptCalendarEvent,linkCalendarEvent,activities:()=>activityList().sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))),applyCalendarChange,rejectCalendarEvent,calendarProposals:d=>calendarProposals(d,taxonomy()),reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
+  rules:()=>rulesList(),takenAt,dayStartMin:()=>dayStartMin(),judgedAgainst,adjustEntry,addSuggested,suggestedAdd,redraftTask,workerGeneration,applyRunOutputs,draftTask,reviewDraft,companionSlot,companionClient,replyToRun,readRun,companionState:id=>companionQ.states.get(id)||null,startClock,clockOnPurpose,clockNotice,checkClock,startNow,idleOf,openNotes,scheduleWriting,settleWriting,writingIntent,writingInWindow,refreshQuestions,openReview,draftAnswer,draftWaiting,answerQuestion,companionQuestions:()=>companionQ,evidence,resolveRuleConflict,linkRuleEntry,importRecurring,retireRecurring,autoAdd,exchanges:()=>mem.exchanges.slice(),refreshCalendars,acceptCalendarEvent,linkCalendarEvent,activities:()=>activityList().sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))),applyCalendarChange,rejectCalendarEvent,calendarProposals:d=>calendarProposals(d,taxonomy()),reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
   logSession,endSession,withSpiritId,get leader(){return leader;},ModelQueue,Agenda,JOBS,pump,tick,get session(){return session;},
   judgeDay,dismissNote,dismissComment,now:()=>({...ModelQueue.list(),calendar:calendarReading}),openStrip:date=>{stripRequest=date;},takeStripRequest:date=>{if(stripRequest!==date)return false;stripRequest=null;return true;},
   discussNotice:(text)=>{mem.chat.push({role:'assistant',text,at:Date.now()});remember();UI.open('ask');}};
@@ -1720,6 +1745,23 @@ function Stage2SpiritDay({dateKey}){
    e('textarea',{rows:2,value:adjust.note,placeholder:'Note (optional)','aria-label':'Note',onChange:ev=>setAdjust({...adjust,note:ev.target.value})}),
    e('div',{className:'sp-day-actions'},btn(label,()=>{const r=save(adjust);setMessage(r.ok?'':r.reason);if(r.ok)setAdjust(null);refresh();},{className:'sp-day-accept'}),btn('Cancel',()=>setAdjust(null),{className:'sp-day-quiet'})));
  const openAdjust=(key,init)=>setAdjust(adjust?.key===key?null:{key,...init});
+ /* When the time is taken: Replace it, Move it after, Add then (split) at the proposed time, or at
+    another time the owner picks; for another time, what is already there is named first. */
+ const conflictChoices=({key,what,start,minutes,overlapping,run,first})=>{const chosen=otherTime===key&&/^\d{1,2}:\d{2}$/.test(timeValue),at=chosen?timeValue:null;
+   const s0=chosen?PersonalOSKernel.minuteOfLogicalDay(timeValue,S.dayStartMin()):start;
+   const over=chosen?S.takenAt(dateKey,s0,minutes):overlapping,go=mode=>{const r=run({mode,at});setMessage(r.ok?'':r.reason);if(r.ok)setOtherTime(null);refresh();};
+   const names=over.map(o=>o.label+' ('+xe(o.startMin)+' – '+xe(o.endMin)+(o.locked?', locked':'')+(o.confirmed?', confirmed':'')+')').join(', ');
+   const host=over.find(o=>o.startMin<s0&&o.endMin>s0);
+   return e('div',{className:'sp-day-overlap'},
+    e('small',null,chosen?(over.length?'At '+xe(s0)+' there is already '+names+'. The choices below apply at '+xe(s0)+'.':xe(s0)+' is free.'):'Already at that time: '+names),
+    e('div',{className:'sp-day-actions'},
+     !chosen&&first?first:null,
+     chosen&&!over.length?btn('✓ Add at '+xe(s0),()=>go('add'),{className:'sp-day-accept'}):null,
+     over.length?btn('Replace it',()=>go('replace'),{'aria-label':'Replace '+over.map(o=>o.label).join(', ')+' with '+what+(chosen?' at '+xe(s0):''),title:'Removes '+over.map(o=>o.label).join(', ')+', whatever its status'}):null,
+     over.length?btn('Move it after',()=>go('move'),{'aria-label':'Add '+what+(chosen?' at '+xe(s0):'')+' and move '+over.map(o=>o.label).join(', ')+' after it',title:'Pushes what is there, and what follows, later; locked entries too'}):null,
+     over.length?btn('Add then',()=>go('split'),{'aria-label':'Add '+what+(chosen?' at '+xe(s0):'')+(host?' inside '+host.label+', splitting it':''),title:host?'Splits '+host.label+' in two around it (notes on both parts, cost on the first)':'Adds it there and pushes what follows later'}):null,
+     otherTime===key?e('span',{className:'sp-day-time'},e('input',{type:'time','aria-label':'Other time for '+what,value:timeValue,onChange:ev=>setTimeValue(ev.target.value)}),btn('Back',()=>setOtherTime(null),{className:'sp-day-quiet'}))
+      :btn('Other time…',()=>{setOtherTime(key);setTimeValue('');},{'aria-label':'Add '+what+' at another time'})));};
  const body=open&&e('div',{className:'sp-day-body'},
   e('div',{className:'sp-day-grip',title:'Drag to move','aria-hidden':'true'},e('span',null,'⠿'),' Drag here to move'),
   info.confirms.map(c=>e('div',{key:'c'+c.id,className:'sp-day-item sp-day-confirm'},
@@ -1739,15 +1781,10 @@ function Stage2SpiritDay({dateKey}){
    e('div',{className:'sp-day-actions'},
     btn('✓ Add',()=>{const r=S.acceptCalendarEvent(dateKey,p.key,pick||null);setMessage(r.ok?'':r.reason);refresh();},{className:'sp-day-accept','aria-label':'Add '+p.title+' at '+xe(p.start),disabled:!pick,title:pick?'':'Choose the activity first'}),
     btn('✕',()=>{S.rejectCalendarEvent(dateKey,p.key,p.title);refresh();},{className:'sp-day-reject','aria-label':'Not now: '+p.title+' at '+xe(p.start),title:'Not now'})),
-   p.overlapping.length?e('div',{className:'sp-day-overlap'},
-    e('small',null,'Already at that time: '+p.overlapping.map(o=>o.label+' ('+xe(o.startMin)+' – '+xe(o.endMin)+')').join(', ')),
-    e('div',{className:'sp-day-actions'},
-     btn('Same event',()=>{const r=S.linkCalendarEvent(dateKey,p.key,p.overlapping[0].id);setMessage(r.ok?'':r.reason);refresh();},{'aria-label':'Same event: '+p.title+' is the '+p.overlapping[0].label+' entry'}),
-     btn('Replace it',()=>{const r=S.acceptCalendarEvent(dateKey,p.key,pick||null,{mode:'replace'});setMessage(r.ok?'':r.reason);refresh();},{disabled:!pick,'aria-label':'Replace '+p.overlapping.map(o=>o.label).join(', ')+' with '+p.title}),
-     btn('Move it after',()=>{const r=S.acceptCalendarEvent(dateKey,p.key,pick||null,{mode:'move'});setMessage(r.ok?'':r.reason);refresh();},{disabled:!pick,'aria-label':'Add '+p.title+' and move '+p.overlapping.map(o=>o.label).join(', ')+' after it'}),
-     otherTime===p.key?e('span',{className:'sp-day-time'},e('input',{type:'time','aria-label':'Other time for '+p.title,value:timeValue,onChange:ev=>setTimeValue(ev.target.value)}),
-       btn('Add then',()=>{const r=S.acceptCalendarEvent(dateKey,p.key,pick||null,{mode:'at',at:timeValue});setMessage(r.ok?'':r.reason);if(r.ok)setOtherTime(null);refresh();},{disabled:!pick||!timeValue}))
-      :btn('Other time…',()=>{setOtherTime(p.key);setTimeValue('');},{'aria-label':'Add '+p.title+' at another time'}))):null);})()
+   p.overlapping.length?(pick?conflictChoices({key:p.key,what:p.title,start:p.start,minutes:p.minutes,overlapping:p.overlapping,run:o=>S.acceptCalendarEvent(dateKey,p.key,pick,o),
+     first:btn('Same event',()=>{const r=S.linkCalendarEvent(dateKey,p.key,p.overlapping[0].id);setMessage(r.ok?'':r.reason);refresh();},{'aria-label':'Same event: '+p.title+' is the '+p.overlapping[0].label+' entry'})})
+    :e('div',{className:'sp-day-overlap'},e('small',null,'Already at that time: '+p.overlapping.map(o=>o.label+' ('+xe(o.startMin)+' – '+xe(o.endMin)+')').join(', ')+'. Choose the activity first.'),
+      e('div',{className:'sp-day-actions'},btn('Same event',()=>{const r=S.linkCalendarEvent(dateKey,p.key,p.overlapping[0].id);setMessage(r.ok?'':r.reason);refresh();},{'aria-label':'Same event: '+p.title+' is the '+p.overlapping[0].label+' entry'})))):null);})()
   :e('div',{key:'p'+p.ruleId,className:'sp-day-item sp-day-proposal'},
    e('div',null,e('b',null,xe(p.start)+' – '+xe(p.start+p.minutes)+' · '+p.label),e('small',null,'Proposed from your rule: '+p.rule.text)),
    e('div',{className:'sp-day-actions'},
@@ -1777,15 +1814,8 @@ function Stage2SpiritDay({dateKey}){
     x.kind==='judgment'?btn(x.add?'Not now':'OK',()=>{S.dismissNote(dateKey,x.noteId);refresh();}):x.kind==='unreconciled'||x.kind==='questions'||x.kind==='clock'||x.kind==='missed'||x.kind==='form'||/^calendar-/.test(x.kind)?null:btn('Edit rule',()=>S.editRule(x.ruleId),x.kind==='conflict'?{className:'sp-day-quiet'}:{}),
     x.kind==='rejected-often'?btn('Discuss',()=>S.discussNotice((x.kind==='judgment'?'About '+dateKey+': ':'')+x.text+(x.ruleText?' (your guidance: "'+x.ruleText+'")':''))):null),
    x.kind==='judgment'&&x.add?adjustForm('j'+x.noteId,null,a=>S.addSuggested(dateKey,x.noteId,a),'Add'):null,
-   x.kind==='conflict'&&x.overlapping?.length?e('div',{className:'sp-day-overlap'},
-    e('small',null,'Already at that time: '+x.overlapping.map(o=>o.label+' ('+xe(o.startMin)+' – '+xe(o.endMin)+')').join(', ')),
-    e('div',{className:'sp-day-actions'},
-     btn('Already there',()=>{const r=S.linkRuleEntry(dateKey,x.ruleId,x.overlapping[0].id);setMessage(r.ok?'':r.reason);refresh();},{'aria-label':'Already there: the '+x.overlapping[0].label+' entry counts for '+x.label,title:'The entry already there counts for this rule'}),
-     btn('Replace it',()=>{const r=S.resolveRuleConflict(dateKey,x.ruleId,{mode:'replace'});setMessage(r.ok?'':r.reason);refresh();},{'aria-label':'Replace '+x.overlapping.map(o=>o.label).join(', ')+' with '+x.label}),
-     btn('Move it after',()=>{const r=S.resolveRuleConflict(dateKey,x.ruleId,{mode:'move'});setMessage(r.ok?'':r.reason);refresh();},{'aria-label':'Add '+x.label+' and move '+x.overlapping.map(o=>o.label).join(', ')+' after it'}),
-     otherTime==='rule:'+x.ruleId?e('span',{className:'sp-day-time'},e('input',{type:'time','aria-label':'Other time for '+x.label,value:timeValue,onChange:ev=>setTimeValue(ev.target.value)}),
-       btn('Add then',()=>{const r=S.resolveRuleConflict(dateKey,x.ruleId,{mode:'at',at:timeValue});setMessage(r.ok?'':r.reason);if(r.ok)setOtherTime(null);refresh();},{disabled:!timeValue}))
-      :btn('Other time…',()=>{setOtherTime('rule:'+x.ruleId);setTimeValue('');},{'aria-label':'Add '+x.label+' at another time'}))):null)),
+   x.kind==='conflict'&&x.overlapping?.length?conflictChoices({key:'rule:'+x.ruleId,what:x.label,start:x.start,minutes:x.minutes,overlapping:x.overlapping,run:o=>S.resolveRuleConflict(dateKey,x.ruleId,o),
+     first:btn('Already there',()=>{const r=S.linkRuleEntry(dateKey,x.ruleId,x.overlapping[0].id);setMessage(r.ok?'':r.reason);refresh();},{'aria-label':'Already there: the '+x.overlapping[0].label+' entry counts for '+x.label,title:'The entry already there counts for this rule'})}):null)),
   info.comments.map((c,i)=>e('div',{key:'c'+i,className:'sp-day-item sp-day-comment'},
    e('div',null,e('span',null,c.text),e('small',null,c.by==='model'?'Written by your local model':'From your rules')),
    e('div',{className:'sp-day-actions'},btn('Ask about this',()=>S.discussNotice('About '+dateKey+': '+c.text+'\n\nWhat would you like to know or change?')),btn('Dismiss',()=>{S.dismissComment(dateKey);refresh();})))),

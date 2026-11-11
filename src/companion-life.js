@@ -35,30 +35,25 @@ const CompanionLife={
  today(zone,cutoff='00:00',now=new Date()){return PersonalOSKernel.logicalToday(zone,cutoff,now);},
  activitiesFor(doc,day,cutoff='00:00'){return doc.activities.filter(a=>this.dayFor(a.date,a.start,cutoff)===day).sort((a,b)=>a.date.localeCompare(b.date));},
  next(doc,day,cutoff='00:00'){const rows=this.activitiesFor(doc,day,cutoff).filter(a=>['planned','doing'].includes(a.status));const independent=rows.filter(a=>!this.blockers(doc,a).length);if(independent.length)return{activity:independent[0],provisional:false};const fallback=rows.find(a=>a.reversible===true&&this.blockers(doc,a).length&&this.blockers(doc,a).every(q=>q.kind==='investigable'&&q.status==='proposed'&&q.proposedAnswer?.trim()));return{activity:fallback||null,provisional:!!fallback};},
- approveTomorrow(doc,run,items,reflection,{autoRun=false}={}){
-  if([...doc.activities,...doc.reflections].some(row=>row.sourcePlanningRunId===run.id))throw Error('This draft has already been added to the plan.');
-  const date=run.draftDay;if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||items.length>8)throw Error('Invalid draft date or activity count.');
-  const cutoff=run.draftDayStart||'00:00',reviewDay=this.offsetDay(date,-1),nextDay=this.offsetDay(date,1);
-  const mins=PersonalOSKernel.parseTime,occupied=[];
-  for(const a of doc.activities)if(a.status!=='cancelled'&&[date,reviewDay,nextDay].includes(a.date)){
-   const start=mins(a.start)+(a.date===reviewDay?-1440:a.date===nextDay?1440:0);occupied.push([start,start+a.duration]);
-  }
+ /* Proposed tasks join the end of the list in the proposed order (their times only gave the order). */
+ approveTomorrow(doc,run,items,reflection,{date}={}){
+  if([...doc.activities,...doc.reflections].some(row=>row.sourcePlanningRunId===run.id))throw Error('These proposals have already been added.');
+  if(items.length>8)throw Error('At most 8 tasks.');date=date||run.draftDay;const reviewDay=this.offsetDay(run.draftDay,-1);
   const rows=items.map(item=>{
-   const title=this.label(doc,item.categoryId),start=mins(item.start)+(item.start<cutoff?1440:0),duration=Number(item.duration);
-   if(!title||doc.categories.some(c=>c.id===item.categoryId&&c.archived))throw Error('Choose an active category for each included activity.');
-   if(!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(item.start)||!Number.isInteger(duration)||duration<1||duration>480||start+duration>1440+mins(cutoff))throw Error('Choose a valid time and duration within the draft day.');
-   if(occupied.some(([a,b])=>start<b&&start+duration>a))throw Error('An included activity overlaps another entry. Adjust its start or duration.');
-   occupied.push([start,start+duration]);
+   const title=this.label(doc,item.categoryId);
+   if(!title||doc.categories.some(c=>c.id===item.categoryId&&c.archived))throw Error('Choose an active category for each included task.');
    const goalId=item.goalId||'';
    if(goalId&&!doc.goals.some(g=>g.id===goalId&&g.status==='active'))throw Error('Choose an active goal or no goal.');
-   if(!item.note?.trim()||item.note.length>1500)throw Error('Give each included activity a note of 1–1500 characters.');
+   if(!item.note?.trim()||item.note.length>1500)throw Error('Give each included task a note of 1–1500 characters.');
+   if(this.blockers(doc,{goalId}).length)throw Error('An included task is blocked by an unresolved question.');
    const source=item.sourceActivityId&&doc.activities.find(a=>a.id===item.sourceActivityId);
-   if((item.sourceActivityId&&(!source||this.dayFor(source.date,source.start,cutoff)!==reviewDay||this.blockers(doc,source).length))||this.blockers(doc,{goalId}).length)throw Error('An included activity is blocked by an unresolved question.');
-   return{id:crypto.randomUUID(),title,categoryId:item.categoryId,goalId,date:item.start<cutoff?nextDay:date,start:item.start,duration,status:'planned',note:item.note.trim(),taxonomyNamed:true,sourcePlanningRunId:run.id,autoRun:!!autoRun,...(source?{continuesFromActivityId:source.id}:{})};
+   if(item.sourceActivityId&&(!source||this.blockers(doc,source).length))throw Error('An included task is blocked by an unresolved question.');
+   const duration=Number.isInteger(+item.duration)&&+item.duration>0&&+item.duration<=480?+item.duration:30;
+   return{id:crypto.randomUUID(),title,categoryId:item.categoryId,goalId,date,start:'00:00',duration,status:'planned',note:item.note.trim(),taxonomyNamed:true,sourcePlanningRunId:run.id,autoRun:true,...(source?{continuesFromActivityId:source.id}:{})};
   });
   reflection=reflection.trim();
-  if(reflection.length>4000||(!reflection&&!rows.length))throw Error('Include a reflection or at least one activity.');
-  doc.activities.push(...rows);
+  if(reflection.length>4000||(!reflection&&!rows.length))throw Error('Include a reflection or at least one task.');
+  for(const a of rows)this.queueInsert(doc,a,{date});
   if(reflection)doc.reflections.push({id:crypto.randomUUID(),title:'Daily reflection · '+reviewDay,from:reviewDay,to:reviewDay,writing:reflection,text:reflection,sourcePlanningRunId:run.id,createdAt:new Date().toISOString()});
   return rows.length;
  },

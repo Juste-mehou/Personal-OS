@@ -54,7 +54,7 @@ const taxonomy=[node('health','Health','self',0,node('gym','Gym','self',1),node(
   console.log(`PASS ${phone?'phone':'desktop'} day strip: proposals, conflict and missed notices; accepting adds a planned entry without moving anything; rejecting records an optional reason; ignoring clears a notice`);
 
   // A rule whose time is taken offers choices, not just "Edit rule".
-  await strip.getByText('Already at that time: Work (11 AM – 1 PM)',{exact:false}).waitFor();
+  await strip.getByText('Already at that time: Work (11 AM – 1 PM, confirmed)',{exact:false}).waitFor();
   for(const name of [/^Already there/,/^Replace Work with Reading/,/^Add Reading and move Work after it/,/^Add Reading at another time/,/^Not today: Reading/])await strip.getByRole('button',{name}).waitFor();
   await strip.getByRole('button',{name:/^Add Reading and move Work after it/}).click();
   const moved=await page.evaluate(()=>stage2Test.Kernel.plan(stage2Test.repository.read('log:2026-11-10'),'06:30').map(r=>stage2Test.Kernel.formatTime(r.startMin)+' '+r.entry.activityId).filter(x=>!/walk/.test(x)));
