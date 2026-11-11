@@ -15,17 +15,18 @@ const plans=()=>({
  'c-empty':{revision:3,document:doc([e('d0',{result:'done'})])},
  'c-stuck':{revision:1,document:doc([e('s1',{note:'Index the exhibits.'})])},
  'c-limit':{revision:1,document:doc([e('l1')])},
- 'c-busy':{revision:1,document:doc([e('b1')])}});
+ 'c-busy':{revision:1,document:doc([e('b1')])},
+ 'c-failed':{revision:1,document:doc([e('f1',{note:'Reconcile the publications.'})])}});
 (async()=>{
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--disable-gpu','--disable-dev-shm-usage']});
  try{const ctx=await browser.newContext({viewport:{width:1280,height:900},timezoneId:'America/New_York'}),page=await ctx.newPage(),errors=[],calls=[];let store=plans();page.on('pageerror',x=>errors.push(x.message));
-  const names={'c-held':'Held','c-block':'Blocked','c-empty':'Empty','c-stuck':'Stuck','c-limit':'Limit','c-busy':'Busy'};
+  const names={'c-held':'Held','c-block':'Blocked','c-empty':'Empty','c-stuck':'Stuck','c-limit':'Limit','c-busy':'Busy','c-failed':'Failed'};
   await page.route('https://proj.supabase.co/**',async r=>{const u=r.request().url(),q=r.request().postDataJSON()?.p_request||{};calls.push(q);
    if(u.endsWith('/rpc/pos_companion_v1')&&q.action==='snapshot')return r.fulfill({json:{companion:{id:q.companionId,config:{name:names[q.companionId],timezone:'America/New_York',status:'active'}},records:[]}});
    if(u.endsWith('/rpc/pos_companion_v1'))return r.fulfill({json:{companions:Object.entries(names).map(([id,name])=>({id,config:{name,timezone:'America/New_York',status:'active'}}))}});
    if(u.endsWith('/rpc/pos_companion_plan_v1')){if(q.action==='plan_save')store[q.companionId]={revision:q.expectedRevision+1,document:q.document};return r.fulfill({json:structuredClone(store[q.companionId])});}
    if(u.endsWith('/rpc/pos_companion_work_v1')){if(q.action==='work_run')return r.fulfill({json:{runId:'r-new',state:'queued'}});
-    const runs=q.companionId==='c-busy'?[{id:'r1',activityId:'b1',state:'generating',created_at:at,updated_at:at}]:[{id:'r0',state:'completed',updated_at:hourAgo}];
+    const runs=q.companionId==='c-busy'?[{id:'r1',activityId:'b1',state:'generating',created_at:at,updated_at:at}]:q.companionId==='c-failed'?[{id:'rf',activityId:'f1',state:'failed',error:'MODEL_TIMEOUT. The request may have executed.',created_at:hourAgo,updated_at:hourAgo}]:[{id:'r0',state:'completed',updated_at:hourAgo}];
     return r.fulfill({json:{settings:{enabled:true,day_start:'06:30',daily_cents:q.companionId==='c-limit'?5:500},worker:{ready:true,last_seen:new Date().toISOString(),model:'Provider profiles · queue-2 · g56',error:'Web lookup is off for "openai": its number of web lookups must be a whole number from 1 to 5 (it is "two")'},todayCents:20,runs}});}
    return r.fulfill({status:503,json:{message:'offline in test'}});});
   await page.clock.install({time:new Date('2026-11-10T08:00:00-05:00')});
@@ -34,10 +35,11 @@ const plans=()=>({
   const idle=()=>page.evaluate(()=>PersonalOSSpirit.companionQuestions().idle.map(i=>[i.companion,i.reason]).sort((a,b)=>a[0].localeCompare(b[0])));
   await page.evaluate(()=>PersonalOSSpirit.refreshQuestions({force:true}));
   // Ready work is not idle yet (it starts within a minute); the rest says why nothing is ready.
-  assert.deepEqual(await idle(),[['Blocked','blocked'],['Empty','empty'],['Held','held'],['Limit','limit']],'a running companion and one with ready work are not idle');
+  assert.deepEqual(await idle(),[['Blocked','blocked'],['Empty','empty'],['Failed','failed'],['Held','held'],['Limit','limit']],'a running companion and one with ready work are not idle');
   await page.evaluate(()=>PersonalOSSpirit.open('questions'));const shell=page.locator('.sp-shell');
   await shell.getByText('The companion worker is running, with a warning').waitFor();await shell.getByText('Web lookup is off for "openai"',{exact:false}).waitFor();
   await shell.locator('.sp-idle-item',{hasText:'Held · '}).getByText('Held has nothing ready: 2 on hold. Resume one in its list.').waitFor();
+  await shell.locator('.sp-idle-item',{hasText:'Failed · '}).getByText('Failed has nothing ready: 1 whose last try failed. Next: "Reconcile the publications." failed with: MODEL_TIMEOUT',{exact:false}).waitFor();
   await shell.locator('.sp-idle-item',{hasText:'Blocked · '}).getByText('Blocked has nothing ready: 1 waiting on your answer.').waitFor();
   await shell.locator('.sp-idle-item',{hasText:'Blocked · '}).getByRole('button',{name:'See the questions'}).waitFor();
   const empty=shell.locator('.sp-idle-item',{hasText:'Empty · '});await empty.getByText("Empty's list is empty. It has been asked to propose its next tasks",{exact:false}).waitFor();

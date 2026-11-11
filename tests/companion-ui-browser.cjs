@@ -6,7 +6,7 @@
 const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');
 const t=(id,start,note,extra={})=>({id,title:'Evidence',categoryId:'ev',date:'2026-11-10',start,duration:30,note,status:'planned',result:'',autoRun:true,...extra});
 const doc=()=>({roots:[{id:'work',name:'Work'},{id:'relationships',name:'Relationships / Others'},{id:'self',name:'Self'},{id:'overhead',name:'Overhead'}],categories:[{id:'ev',title:'Evidence',root:'work',parentId:null}],
- activities:[t('a2','00:01','Draft the cover letter outline.'),t('a1','00:00','Review the I-140 receipt.'),t('a3','00:02','Old task from before.',{autoRun:false,heldOnSwitch:true}),
+ activities:[t('a2','00:01','Draft the cover letter outline.'),t('a1','00:00','Review the I-140 receipt.'),t('a3','00:02','Old task from before.',{autoRun:false,heldOnSwitch:true}),t('a5','00:03','Retry me.',{attempt:1,attemptAt:'2026-11-10T12:00:00Z'}),
   t('a4','00:00','Collect the USCIS notices.',{result:'AI run r0\nCollected 4 notices into a table.',began:'2026-11-10T14:02:00Z',ended:'2026-11-10T14:05:00Z'})],
  goals:[{id:'g1',title:'Evidence ledger complete',level:'monthly'}],reflections:[],questions:[{id:'q1',title:'When was the I-140 filed?',kind:'owner',status:'open',blocking:true,activityIds:['a1']}],products:[],productVersions:[]});
 (async()=>{
@@ -17,7 +17,7 @@ const doc=()=>({roots:[{id:'work',name:'Work'},{id:'relationships',name:'Relatio
   await page.route('https://proj.supabase.co/**',async r=>{const u=r.request().url(),q=r.request().postDataJSON()?.p_request||{};calls.push(q);
    if(u.endsWith('/rpc/pos_companion_v1')){if(q.action==='list')return r.fulfill({json:{companions:[{id:'c1',config:{name:'Legal',timezone:'America/New_York'}}]}});if(q.action==='snapshot')return r.fulfill({json:{companion:{id:'c1',config:{name:'Legal',timezone:'America/New_York',purpose:'Immigration evidence'}},records:[]}});}
    if(u.endsWith('/rpc/pos_companion_plan_v1')){if(q.action==='plan_save'){saved={revision:saved.revision+1,document:q.document};}return r.fulfill({json:structuredClone(saved)});}
-   if(u.endsWith('/rpc/pos_companion_work_v1')){if(q.action==='work_run')return r.fulfill({json:{runId:'r1',status:'queued'}});return r.fulfill({json:{settings:{day_start:'06:30'},runs:[]}});}
+   if(u.endsWith('/rpc/pos_companion_work_v1')){if(q.action==='work_run')return r.fulfill({json:{runId:'r1',status:'queued'}});return r.fulfill({json:{settings:{day_start:'06:30'},runs:[{id:'rx',activityId:'a5',state:'failed',error:'MODEL_TIMEOUT',created_at:'2026-11-10T13:00:00Z',updated_at:'2026-11-10T13:01:00Z'}]}});}
    if(u.endsWith('/rpc/pos_companion_files_v1'))return r.fulfill({json:{files:[],activityHasFiles:false}});
    if(u.endsWith('/rpc/pos_companion_notify_v1'))return r.fulfill({json:{}});
    return r.fulfill({status:503,json:{message:'offline in test'}});});
@@ -37,13 +37,17 @@ const doc=()=>({roots:[{id:'work',name:'Work'},{id:'relationships',name:'Relatio
   // Now: nothing running; the next ready task (the first one waits on an answer).
   await shell.locator('.cp-now').getByText('Nothing running. Next up: Draft the cover letter outline. (starts within a minute).').waitFor();
   // Next: the list in order, with what holds each back.
-  assert.deepEqual(await order(),['Review the I-140 receipt.','Draft the cover letter outline.','Old task from before.']);
+  assert.deepEqual(await order(),['Review the I-140 receipt.','Draft the cover letter outline.','Old task from before.','Retry me.']);
+  // A task whose last try failed says so; Try again raises its attempt (the server then tries it again).
+  const r5=list.nth(3);await r5.getByText('last try failed',{exact:true}).waitFor();await r5.getByRole('button',{name:'Try again: Retry me.'}).click();
+  assert.equal(await r5.getByText('last try failed',{exact:true}).count(),0);for(let i=0;i<50&&!saved.document.activities.some(a=>a.id==='a5'&&a.attempt===2);i++)await page.waitForTimeout(100);
+  assert.equal(saved.document.activities.find(a=>a.id==='a5').attempt,2);
   await list.nth(0).getByText('waiting on you',{exact:true}).waitFor();await list.nth(2).getByText('on hold',{exact:true}).waitFor();
   // ↓ moves a task; the order is saved as the list's keys.
   await list.nth(0).getByRole('button',{name:'Move down: Review the I-140 receipt.'}).click();
-  assert.deepEqual(await order(),['Draft the cover letter outline.','Review the I-140 receipt.','Old task from before.']);
-  for(let i=0;i<50&&saved.revision===3;i++)await page.waitForTimeout(100);
-  assert.deepEqual(saved.document.activities.filter(a=>!a.result).sort((x,y)=>x.start.localeCompare(y.start)).map(a=>[a.id,a.start]),[['a2','00:00'],['a1','00:01'],['a3','00:02']]);
+  assert.deepEqual(await order(),['Draft the cover letter outline.','Review the I-140 receipt.','Old task from before.','Retry me.']);
+  for(let i=0;i<50&&!saved.document.activities.some(a=>a.id==='a2'&&a.start==='00:00');i++)await page.waitForTimeout(100);
+  assert.deepEqual(saved.document.activities.filter(a=>!a.result).sort((x,y)=>x.start.localeCompare(y.start)).map(a=>[a.id,a.start]),[['a2','00:00'],['a1','00:01'],['a3','00:02'],['a5','00:03']]);
   // Resume and Hold.
   await list.nth(2).getByRole('button',{name:'Resume: Old task from before.'}).click();assert.equal(await list.nth(2).getByText('on hold',{exact:true}).count(),0);
   await list.nth(2).getByRole('button',{name:'Hold: Old task from before.'}).click();await list.nth(2).getByText('on hold',{exact:true}).waitFor();

@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.50, November 10, 2026 (a web-lookup setting never stops the worker; v0.9.58)
+**Revision:** 6.51, November 10, 2026 (tasks tried before can run again; v0.9.59, migration 031)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -605,6 +605,7 @@ Opening the menu or a companion asks Spirit for a fresh check (at most every 5 m
 - *Open entry editors.* Editing recovery kept an entry's editor open across reloads indefinitely. Now an editor restored by a reload, or left untouched for 10 minutes while the owner is elsewhere, is saved with its own Update button and closes (`entry-forms.js`). The editor being typed in is never touched. One that cannot be saved (something required is missing) stays open and shows in today's pill with **Show it**.
 - *Companion worker offline.* The message says when the worker last checked in and the error it reported, with **How to check** (deployment and logs, `worker_health`, the cron runs, the HTTP responses). The "needs redeploying" banner appears only for a worker that is checking in.
 
+**v0.9.59: tasks tried before can run again (migration 031).** In a list, the server still started a task on its own only if the task had never had any run. A task whose run had failed, or that 030 cancelled when it put it on hold, therefore stayed first in line forever and the companion showed **Stuck**. Now a task is tried once per *attempt*: its automatic run is keyed `activity-auto:<id>:<attempt>`. **Resume** and **Try again** raise the attempt (with `attemptAt`); a run that fails is not retried by itself, and the task shows **last try failed** with **Try again** (its error in the tooltip); a run waiting on the owner still holds it. 031 gives every planned, not-done task attempt 1, so today's list is tried once more. Spirit names a failed next task and its error instead of calling the companion stuck, and the stuck message points to migrations 030 and 031 and Run now. Apply 031; no worker change.
 **v0.9.58: a web-lookup setting never stops the worker.** The worker refused to start when `COMPANION_WEB_SEARCH_MAX_CALLS` (or a profile's `webSearch`) was not a whole number from 1 to 5, so every companion went offline with `INVALID_WEB_SEARCH_CONFIGURATION`. It now reads "2", " 2 " and '"2"' as 2, caps values above 5 at 5, and turns web lookup off for that profile (with a warning) when it cannot read the value or the provider has no web lookup. Warnings are in the worker's status, and Spirit › Companions shows them ("The companion worker is running, with a warning"). Worker `queue-2`; redeploy it.
 
 ### 11.2 Handoffs: Spirit as your delegate
