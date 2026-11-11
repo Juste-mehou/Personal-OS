@@ -34,6 +34,7 @@ from (values
   ('027 spirit journal',           exists(select 1 from fn where def like '%spiritJournal%')),
   ('028 calendar feed owner',      exists(select 1 from fn where proname = 'pos_calendar_owner')),
   ('029 any entry runs on its own', exists(select 1 from fn where proname = 'automatic_window' and def not like '%sourcePlanningRunId''%' and (def like '%029%' or def like '%030%'))),
-  ('030 companions work through a list', exists(select 1 from fn where proname = 'automatic_window' and def like '%030%'))
+  ('030 companions work through a list', exists(select 1 from fn where proname = 'automatic_window' and def like '%030%')),
+  ('031 tasks are tried once per attempt', exists(select 1 from fn where proname = 'attempted'))
 ) as m(migration, installed)
 order by m.migration;

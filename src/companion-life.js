@@ -22,9 +22,14 @@ const CompanionLife={
  /* Moves a task to a position in the list (0 = first). */
  queueMove(doc,id,to,date){const q=this.queue(doc),k=q.findIndex(a=>a.id===id);if(k<0)return q;const [a]=q.splice(k,1);q.splice(Math.max(0,Math.min(q.length,to)),0,a);return this.rekey(q,date);},
  /* Whether a task can start now: not held, not a draft, not waiting on a blocking question, has a note and an activity, and past its "not before" (companion's local time, "YYYY-MM-DDTHH:MM"). */
- readiness(doc,a,localNow){const cats=new Set([...(doc.roots||[]).map(r=>r.id),...(doc.categories||[]).filter(x=>!x.archived).map(x=>x.id)]);
+ /* The last try of this attempt (031: the server tries a task once per attempt; Resume and Try again raise it). */
+ lastTry(a,runs){return (runs||[]).filter(r=>r.activityId===a.id&&(!a.attemptAt||String(r.created_at||'')>=a.attemptAt)).sort((x,y)=>String(y.created_at).localeCompare(String(x.created_at)))[0]||null;},
+ /* Raises the attempt so the server tries the task again. */
+ retry(a){a.attempt=(+a.attempt||0)+1;a.attemptAt=new Date().toISOString();a.autoRun=true;return a;},
+ readiness(doc,a,localNow,runs=null){const cats=new Set([...(doc.roots||[]).map(r=>r.id),...(doc.categories||[]).filter(x=>!x.archived).map(x=>x.id)]);
   if(a.taskDraft)return 'draft';if(a.autoRun===false)return 'held';if(this.blockers(doc,a).length)return 'blocked';if(!String(a.note||'').trim())return 'no-note';if(!cats.has(a.categoryId))return 'no-activity';
-  if(a.notBefore&&localNow&&String(a.notBefore)>localNow)return 'later';return 'ready';},
+  if(a.notBefore&&localNow&&String(a.notBefore)>localNow)return 'later';
+  if(runs){const t=this.lastTry(a,runs);if(t&&['failed','partial','cancelled'].includes(t.state))return 'failed';if(t&&t.state==='waiting_for_owner')return 'blocked';}return 'ready';},
  offsetDay(day,offset){return PersonalOSKernel.addDays(day,offset);},
  dayFor(date,start,cutoff='00:00'){return PersonalOSKernel.logicalDay(date,start,cutoff);},
  today(zone,cutoff='00:00',now=new Date()){return PersonalOSKernel.logicalToday(zone,cutoff,now);},

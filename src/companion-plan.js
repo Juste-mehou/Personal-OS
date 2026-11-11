@@ -284,10 +284,10 @@ class CompanionPlan {
   if(w&&w.activityId!==a.id){CompanionLife.queueMove(this.doc,a.id,1,today);this.changed();this.render();return;}
   CompanionLife.queueMove(this.doc,a.id,0,today);this.changed();this.render();
   try{await this.runActivity(a);}catch(e){this.setStatus(e.message);}this.client.call({action:'work_status',companionId:this.id}).catch(()=>{});}
- hold(a,on){a.autoRun=!on;this.changed();this.render();}
+ hold(a,on){if(on)a.autoRun=false;else CompanionLife.retry(a);this.changed();this.render();}
  /* The companion's one screen: Now (what it is doing, or why not), Next (its list, in order, with
     the owner's controls), Done (today and yesterday, with when and what it did). */
- tasks(){const tz=this.timezone,today=this.nowHere().date,q=CompanionLife.queue(this.doc),w=this.working,local=(()=>{const n=this.nowHere();return n.date+'T'+n.time;})();
+ tasks(){const tz=this.timezone,today=this.nowHere().date,q=CompanionLife.queue(this.doc),w=this.working,runs0=this.shared.runs||null,local=(()=>{const n=this.nowHere();return n.date+'T'+n.time;})();
   const first=a=>String(a.note||'').replace(/^Draft this task:\s*/,'').split('\n').map(x=>x.trim()).find(Boolean)||'(no note yet)';
   const fmt=t=>t?new Date(t).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'';
   /* Now */
@@ -295,16 +295,16 @@ class CompanionPlan {
   const wa=w&&this.doc.activities.find(x=>x.id===w.activityId);
   if(wa){const bar=this.node('div',undefined,now);bar.className='cp-working-now';bar.setAttribute('role','status');this.node('span','',bar).className='cp-working-dot';const mins=Math.max(0,Math.round((Date.now()-w.since)/60000));
    this.node('span',(w.state==='queued'?'Starting: ':'Working on: ')+first(wa).slice(0,160)+(w.state==='queued'?'':mins?` (for ${mins} min)`:' (just started)'),bar);}
-  else{const ready=q.find(a=>CompanionLife.readiness(this.doc,a,local)==='ready'),st=window.PersonalOSSpirit?.companionState?.(this.id);
+  else{const ready=q.find(a=>CompanionLife.readiness(this.doc,a,local,runs0)==='ready'),st=window.PersonalOSSpirit?.companionState?.(this.id);
    this.node('p',ready?`Nothing running. Next up: ${first(ready).slice(0,140)} (starts within a minute).`:st&&st.state!=='active'&&st.state!=='working'?st.title:q.length?'Nothing ready: everything in its list is on hold, waiting on you, or not before a later time.':'Nothing to do: its list is empty.',now).className='cp-now-text';}
   /* Next */
   const next=this.node('section',undefined,this.host);next.className='cp-next';this.node('h3','Next',next);
   const ol=this.node('ol',undefined,next);ol.className='cp-queue';
-  q.forEach((a,i)=>{const running=wa?.id===a.id,ready=CompanionLife.readiness(this.doc,a,local),li=this.node('li',undefined,ol);li.className='cp-queue-item';li.dataset.activity=a.id;
+  q.forEach((a,i)=>{const running=wa?.id===a.id,ready=CompanionLife.readiness(this.doc,a,local,runs0),li=this.node('li',undefined,ol);li.className='cp-queue-item';li.dataset.activity=a.id;
    if(running)li.classList.add('cp-entry-working');if(ready==='held')li.classList.add('cp-queue-held');
    const card=this.node('details',undefined,li);card.className='cp-task';card.open=this.openActivities.has(a.id);card.ontoggle=()=>card.open?this.openActivities.add(a.id):this.openActivities.delete(a.id);
    const sum=this.node('summary',undefined,card);this.node('span',first(a).slice(0,200),sum).className='cp-queue-what';
-   const flag={held:'on hold',blocked:'waiting on you',later:'not before '+String(a.notBefore||'').replace('T',' '),draft:'being drafted, review in Spirit','no-note':'needs a note','no-activity':'needs an activity'}[ready];
+   const flag={held:'on hold',blocked:'waiting on you',later:'not before '+String(a.notBefore||'').replace('T',' '),draft:'being drafted, review in Spirit','no-note':'needs a note','no-activity':'needs an activity',failed:'last try failed'}[ready];
    if(running){const f=this.node('span',w.state==='queued'?'starting':'working on it now',sum);f.className='cp-entry-flag cp-entry-working-flag';}else if(flag)this.node('span',flag,sum).className='cp-entry-flag';
    if(a.spiritAdded&&!a.taskDraft)this.node('span','added by Spirit',sum).className='cp-entry-flag cp-entry-spirit';
    /* Its details: what to do, not before, files; activity, goal and delete under More. */
@@ -319,6 +319,7 @@ class CompanionPlan {
    const up=this.button('↑',()=>{CompanionLife.queueMove(this.doc,a.id,i-1,today);this.changed();this.render();},tools);up.disabled=i===0||running||q[i-1]?.id===wa?.id;up.setAttribute('aria-label','Move up: '+first(a));
    const down=this.button('↓',()=>{CompanionLife.queueMove(this.doc,a.id,i+1,today);this.changed();this.render();},tools);down.disabled=i===q.length-1||running;down.setAttribute('aria-label','Move down: '+first(a));
    if(!running&&!a.taskDraft){const r=this.button(wa?'Run next':'Run now',()=>this.runNow(a),tools);r.disabled=!!this.shared.running;r.setAttribute('aria-label',(wa?'Run next: ':'Run now: ')+first(a));
+    if(ready==='failed'){const t=CompanionLife.lastTry(a,runs0);this.button('Try again',()=>{CompanionLife.retry(a);this.changed();this.render();},tools).setAttribute('aria-label','Try again: '+first(a));if(t?.error)li.title='Last try: '+String(t.error).slice(0,300);}
     this.button(a.autoRun===false?'Resume':'Hold',()=>this.hold(a,a.autoRun!==false),tools).setAttribute('aria-label',(a.autoRun===false?'Resume: ':'Hold: ')+first(a));
     this.button('Remove',()=>this.removeEntry(a),tools).setAttribute('aria-label','Remove: '+first(a));}});
   /* Add a task: as written, or drafted by its AI for review in Spirit. */

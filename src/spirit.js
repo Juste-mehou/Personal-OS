@@ -798,15 +798,16 @@ ${list}`;
   if(c.config?.status==='paused')return {...base,reason:'paused',text:`${name} is paused.`,action:'open'};
   if(s.enabled===false)return {...base,reason:'routine',text:`${name}'s work routine is off (Menu › Work routine).`,action:'open'};
   if(s.daily_cents!=null&&+status?.todayCents>=+s.daily_cents)return {...base,reason:'limit',text:`Today's spending limit is reached (${(+status.todayCents/100).toFixed(2)} of ${(+s.daily_cents/100).toFixed(2)} dollars). Raise it in Menu › Work routine, or it resumes tomorrow.`,action:'open'};
-  const local=(()=>{const z=zoneNow(tz,'00:00');return z.date+'T'+z.time;})(),q=CompanionLife.queue(doc),by={};for(const a of q){const k=CompanionLife.readiness(doc,a,local);(by[k]??=[]).push(a);}
+  const local=(()=>{const z=zoneNow(tz,'00:00');return z.date+'T'+z.time;})(),q=CompanionLife.queue(doc),by={};for(const a of q){const k=CompanionLife.readiness(doc,a,local,runs);(by[k]??=[]).push(a);}
   const what=a=>String(a.note||'').split('\n').map(x=>x.trim()).find(Boolean)?.slice(0,90)||a.title;
   /* Ready work and nothing started for 3 minutes (the worker checks every minute): stuck. */
   if(by.ready?.length){const seen=(companionQ.readySince??=new Map());if(!seen.has(c.id))seen.set(c.id,Date.now());
    const quiet=Date.now()-Math.max(last,seen.get(c.id));if(quiet<3*60000)return null;
-   return {...base,reason:'stuck',text:`${name} has ${by.ready.length} ready ${by.ready.length===1?'task':'tasks'} (next: "${what(by.ready[0])}") but nothing has started for ${Math.round(quiet/60000)} minutes. Check Work history.`,action:'open'};}
+   return {...base,reason:'stuck',text:`${name} has ${by.ready.length} ready ${by.ready.length===1?'task':'tasks'} (next: "${what(by.ready[0])}") but nothing has started for ${Math.round(quiet/60000)} minutes. Check that migrations 030 and 031 are applied, or use Run now in its list.`,action:'open'};}
   companionQ.readySince?.delete(c.id);
   if(last&&Date.now()-last<idleMinutes()*60000)return null;
-  const parts=[by.held?.length&&`${by.held.length} on hold`,by.blocked?.length&&`${by.blocked.length} waiting on your answer`,by.later?.length&&`${by.later.length} not before a later time`,by.draft?.length&&`${by.draft.length} being drafted`,(by['no-note']?.length||0)+(by['no-activity']?.length||0)&&`${(by['no-note']?.length||0)+(by['no-activity']?.length||0)} missing a note or an activity`].filter(Boolean);
+  const parts=[by.failed?.length&&`${by.failed.length} whose last try failed`,by.held?.length&&`${by.held.length} on hold`,by.blocked?.length&&`${by.blocked.length} waiting on your answer`,by.later?.length&&`${by.later.length} not before a later time`,by.draft?.length&&`${by.draft.length} being drafted`,(by['no-note']?.length||0)+(by['no-activity']?.length||0)&&`${(by['no-note']?.length||0)+(by['no-activity']?.length||0)} missing a note or an activity`].filter(Boolean);
+  if(by.failed?.length){const t=CompanionLife.lastTry(by.failed[0],runs);return {...base,reason:'failed',text:`${name} has nothing ready: ${parts.join(', ')}. Next: "${what(by.failed[0])}"${t?.error?' failed with: '+String(t.error).slice(0,160):''}. Use Try again in its list, or edit the task first.`,action:'open'};}
   if(by.held?.length)return {...base,reason:'held',text:`${name} has nothing ready: ${parts.join(', ')}. Resume one in its list.`,action:'open'};
   if(by.blocked?.length)return {...base,reason:'blocked',text:`${name} has nothing ready: ${parts.join(', ')}.`,action:'answer'};
   if(parts.length)return {...base,reason:'waiting',text:`${name} has nothing ready: ${parts.join(', ')}.`,action:'open'};
@@ -835,7 +836,7 @@ ${list}`;
  function companionState(c,doc,status,idle,questions){const runs=status?.runs||[],run=runs.find(r=>['queued','generating'].includes(r.state));
   if(run){const a=(doc.activities||[]).find(x=>x.id===run.activityId);const what=a&&(String(a.note||'').split('\n').map(x=>x.trim()).find(Boolean)||a.title);return {state:'working',label:'Working',activityId:a?.id||null,title:a?`Working on: ${what.slice(0,140)}`:run.draftDay?'Drafting its plan':run.weekStart?'Drafting its week':'Working'};}
   if(!status)return {state:'unknown',label:'Unknown',title:'Spirit could not read its work status.'};
-  if(idle){const map={paused:['paused','Paused'],offline:['offline','Offline'],routine:['paused','Routine off'],limit:['limit','Limit reached'],blocked:['waiting','Waiting on you'],review:['waiting','Waiting on you'],held:['paused','On hold'],stuck:['offline','Stuck']};const [state,label]=map[idle.reason]||['idle','Idle'];
+  if(idle){const map={paused:['paused','Paused'],offline:['offline','Offline'],routine:['paused','Routine off'],limit:['limit','Limit reached'],blocked:['waiting','Waiting on you'],review:['waiting','Waiting on you'],held:['paused','On hold'],stuck:['offline','Stuck'],failed:['offline','Last try failed']};const [state,label]=map[idle.reason]||['idle','Idle'];
    return {state,label:state==='idle'?'Idle':label,title:idle.since+'. '+idle.text};}
   const blocking=questions.filter(q=>q.q.blocking).length;
   return {state:'active',label:'Active',title:`Worked in the last ${idleMinutes()} minutes or has an entry under way.`+(blocking?` ${blocking} blocking ${blocking===1?'question':'questions'} waiting on you.`:'')};}
