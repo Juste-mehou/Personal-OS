@@ -258,7 +258,18 @@ const PersonalOSSpirit=(()=>{
   const days=[...byDate.keys()].sort(),span=days.length===1?days[0]:days[0]+' to '+days.at(-1);
   journal('action',`Reconciled ${span}${source==='chat'?' (asked in Chat)':''}: ${confirmed} confirmed as planned, ${deleted} deleted as not done`,{undo:undo.id,confirmed,deleted});
   return {confirmed,deleted,undo:undo.id};}
+ /* "Did it happen?" with a correction: its start, end and note, then confirmed. The entry moves to
+    its place by time; entries after it follow as usual. Undo puts the old entry back. */
+ function adjustEntry(date,id,{start,end,note}={}){const rows=log(date),i=rows.findIndex(e=>e.id===id);if(i<0)return {ok:false,reason:'That entry is no longer in the day.'};
+  const ds=dayStartMin(),s0=PersonalOSSchedule.minute(String(start||''),ds),e0=PersonalOSSchedule.minute(String(end||''),ds);
+  if(!/^\d{2}:\d{2}$/.test(String(start||''))||!/^\d{2}:\d{2}$/.test(String(end||'')))return {ok:false,reason:'Give a start and an end.'};
+  const dur=e0>s0?e0-s0:e0+1440-s0;if(dur<1||dur>1440)return {ok:false,reason:'The end must come after the start.'};
+  const before=rows[i],entry={...before,startTime:toTime(s0),durationMin:dur,requestedDurationMin:dur,note:note==null?before.note:String(note),pending:false};
+  const rest=rows.filter(e=>e.id!==id),plan=planOf(rest);let at=plan.findIndex(r=>r.startMin>=s0);const next=rest.slice();if(at<0)next.push(entry);else next.splice(at,0,entry);
+  repo().commit({['log:'+date]:next});const undo={id:crypto.randomUUID(),at:Date.now(),confirmed:[],deleted:[],edited:[{date,index:i,entry:before}]};mem.undos[undo.id]=undo;remember();
+  journal('action',`Confirmed ${label(taxonomy(),before.activityId)} on ${date} as ${toTime(s0)}–${toTime(s0+dur)}${note!=null&&String(note)!==String(before.note||'')?' with a new note':''}`,{undo:undo.id});return {ok:true,undo:undo.id};}
  function undoBatch(id){const u=mem.undos[id];if(!u||u.undone)return false;const updates={};const day=d=>updates['log:'+d]||log(d);
+  for(const x of u.edited||[]){const rows=day(x.date).filter(e=>e.id!==x.entry.id);rows.splice(Math.min(x.index,rows.length),0,x.entry);updates['log:'+x.date]=rows;}
   for(const c of u.confirmed){const rows=day(c.date),i=rows.findIndex(e=>e.id===c.id);if(i>=0){const n=rows.slice();n[i]={...n[i],pending:true};updates['log:'+c.date]=n;}}
   for(const d of [...u.deleted].sort((a,b)=>a.index-b.index)){const rows=day(d.date);if(rows.some(e=>e.id===d.entry.id))continue;const n=rows.slice();n.splice(Math.min(d.index,n.length),0,d.entry);updates['log:'+d.date]=n;}
   if(Object.keys(updates).length)repo().commit(updates);u.undone=true;remember();journal('action',`Undid a reconciliation: ${u.confirmed.length} back to planned, ${u.deleted.length} restored`);return true;}
@@ -294,7 +305,12 @@ const PersonalOSSpirit=(()=>{
    if(n>=3)notices.push({kind:'rejected-often',ruleId:rule.id,ruleText:rule.text,label:name(rule.activityId),text:`You turned down "${rule.text}" ${n} times in the last two weeks. Should the rule change?`});}
   const all=[mem.decisions,...Object.values(mem.peerDecisions||{})],judged=all.map(d=>d?.judged?.[date]).filter(Boolean).sort((a,b)=>(b.at||'').localeCompare(a.at||''))[0];
   const dismissed=new Set(all.flatMap(d=>Object.keys(d?.dismissed?.[date]||{})));
-  for(const j of judged?.notes||[])if(!dismissed.has(j.id)&&judgedAgainst(j))notices.push({kind:'judgment',noteId:j.id,text:j.text,ruleText:j.rule||'',label:''});
+  for(const j of judged?.notes||[])if(!dismissed.has(j.id)&&judgedAgainst(j)){
+   /* A suggestion stands only while its time is ahead; once passed, the note is just noted. */
+   const ahead=j.add&&(date>t||date===t&&j.add.start>nowMin());
+   notices.push({kind:'judgment',noteId:j.id,text:j.text,ruleText:j.rule||'',label:'',add:ahead?{...j.add,label:name(j.add.activityId),startTime:toTime(j.add.start),endTime:toTime(j.add.start+j.add.minutes)}:null,passed:!ahead});}
+  /* Entry editors that could not save and close by themselves (after a reload or 10 idle minutes). */
+  if(date===t)for(const f of window.Stage2EntryForms?.pending?.()||[])notices.push({kind:'form',formId:f.id,text:`Your edit of ${f.label} is still open: it could not be saved by itself (something is missing).`,label:f.label});
   const b=mem.briefs[date];let comments=[];
   const confirms=overdueOn(date,tax);
   if(date>=t&&date<=last)notices.push(...calendarChanges(date,tax));
@@ -455,20 +471,31 @@ const PersonalOSSpirit=(()=>{
  /* "Keep in mind" rules: only a model can weigh them. On a device with a model server, Spirit checks
     today and tomorrow against them when the day or the rules change, and syncs its notes. */
  const judgmentRules=()=>rulesList().filter(r=>r.kind==='judgment'&&r.active!==false);
- function judgeKey(date){return canon({v:2,rules:judgmentRules().map(r=>r.text),day:log(date).map(e=>[e.activityId,e.startTime||'',e.durationMin,!!e.pending]),y:date===today()?summarize(addDays(date,-1),addDays(date,-1)).totalLogged:''});}
+ function judgeKey(date){return canon({v:3,rules:judgmentRules().map(r=>r.text),day:log(date).map(e=>[e.activityId,e.startTime||'',e.durationMin,!!e.pending]),y:date===today()?summarize(addDays(date,-1),addDays(date,-1)).totalLogged:''});}
  /* A note must say the day breaks the guidance or is at risk of it; one that says the day meets it
     (small models write those: "meets the minimum but…") is dropped. */
  function judgedAgainst(n){const v=String(n.verdict||'').toLowerCase().trim();if(v&&!/^(breaks|at risk|risk)$/.test(v))return false;
   const t=String(n.text).toLowerCase();return !(/\b(meets|satisfies|complies with|fulfil+s|is within|respects|is consistent with)\b/.test(t)&&!/\b(does not|doesn't|not|fails to)\s+(meet|satisf|compl|fulfil|respect)/.test(t));}
+ /* What a keep-in-mind note suggests adding: a known activity, a valid time and minutes; else nothing. */
+ function suggestedAdd(tax,a){if(!a||typeof a!=='object')return null;const id=resolveActivity(tax,String(a.activity||'').split(' › ').at(-1))||resolveActivity(tax,String(a.activity||''));const t=String(a.start||'');
+  if(!id||!/^\d{1,2}:\d{2}$/.test(t))return null;const m=Math.round(+a.minutes||0);if(!(m>=5&&m<=600))return null;return {activityId:id,start:PersonalOSSchedule.minute(t.padStart(5,'0'),dayStartMin()),minutes:m};}
+ /* Adds what a note suggested (into free time only), then the note is done. */
+ function addSuggested(date,noteId,{start,end,note}={}){const n=[mem.decisions,...Object.values(mem.peerDecisions||{})].map(d=>d?.judged?.[date]).filter(Boolean).flatMap(j=>j.notes||[]).find(x=>x.id===noteId);if(!n?.add)return {ok:false,reason:'That suggestion is gone.'};
+  const ds=dayStartMin(),s0=start?PersonalOSSchedule.minute(start,ds):n.add.start,e0=end?PersonalOSSchedule.minute(end,ds):s0+n.add.minutes,dur=e0>s0?e0-s0:0;if(!dur)return {ok:false,reason:'The end must come after the start.'};
+  const r=insertPlanned(date,{activityId:n.add.activityId,start:s0,dur,key:'judge|'+noteId+'|'+s0,note:note?String(note):null});if(!r.ok)return r;
+  const l=mem.ledger[date]??={at:new Date().toISOString(),planned:[]};l.planned.push({device:Memory.device(),id:r.id,key:'judge|'+noteId,activityId:n.add.activityId,start:s0,why:'Suggested by a keep-in-mind note: '+n.text});
+  (mem.decisions.dismissed[date]??={})[noteId]=true;dataVersion++;remember();journal('action',`Added ${label(taxonomy(),n.add.activityId)} at ${toTime(s0)} on ${date}, as suggested: "${n.text}"`);return {ok:true};}
  async function judgeDay(date){const rules=judgmentRules();if(!rules.length||Runtime.status.kind!=='server')return null;
   const key=judgeKey(date),have=mem.decisions.judged[date];if(have&&have.key===key)return have;
   const tax=taxonomy(),day=dayView(date).map(r=>`${r.time} ${r.path} (${r.status})`).join('\n')||'(nothing yet)',y=summarize(addDays(date,-1),addDays(date,-1));
-  const sys=`You check one day of the person's schedule against their own guidance. Reply with a single JSON object and nothing else: {"notes":[{"verdict":"breaks|at risk","text":"...","rule":"..."}]}.
-Add a note only when the day clearly goes against a piece of guidance ("breaks"), or something already in the day clearly puts it at risk ("at risk"). A day that meets the guidance gets no note, even if it only just meets it; do not add notes about what might happen or what could be better. Each note is one short, concrete sentence in plain words; "rule" repeats the guidance it concerns. At most 3 notes. If nothing stands out, reply {"notes":[]}.`;
-  const user=`Guidance:\n${rules.map(r=>'- '+r.text).join('\n')}\n\nDay: ${WEEKDAYS[weekday(date)]} ${date}\n${day}\n\nDay before: ${y.totalLogged} logged; `+y.byCategory.slice(0,5).map(c=>c.activity+' '+c.time).join(', ');
+  const nowTime=date===today()?toTime(nowMin()):date<today()?'after the day':'before the day starts';
+  const sys=`You check one day of the person's schedule against their own guidance. Reply with a single JSON object and nothing else: {"notes":[{"verdict":"breaks|at risk","text":"...","rule":"...","add":{"activity":"...","start":"HH:MM","minutes":30}}]}.
+Add a note only when the day clearly goes against a piece of guidance ("breaks"), or something already in the day clearly puts it at risk ("at risk"). A day that meets the guidance gets no note, even if it only just meets it; do not add notes about what might happen or what could be better. Each note is one short, concrete sentence in plain words; "rule" repeats the guidance it concerns. When adding one entry to this day would fix it, give "add": an activity from the list exactly as written, a start time in free time that has not passed (now is ${nowTime}), and its minutes; otherwise leave "add" out. At most 3 notes. If nothing stands out, reply {"notes":[]}.`;
+  const acts=[...tax.values()].filter(r=>!r.archived).map(r=>r.path.join(' › ')).slice(0,150);
+  const user=`Guidance:\n${rules.map(r=>'- '+r.text).join('\n')}\n\nActivities: ${acts.join('; ')}\n\nDay: ${WEEKDAYS[weekday(date)]} ${date}\n${day}\n\nDay before: ${y.totalLogged} logged; `+y.byCategory.slice(0,5).map(c=>c.activity+' '+c.time).join(', ');
   let notes=[];const t0=Date.now();try{const r=await Runtime.chatServer([{role:'system',content:sys},{role:'user',content:user}],{tools:false,json:true,background:true,ms:120000,maxTokens:400,label:`Weighing ${date} against your keep-in-mind rules`});
    const m=String(r.content||'').replace(/<think>[\s\S]*?<\/think>/g,'').match(/\{[\s\S]*\}/);const j=m?JSON.parse(m[0]):{};
-   notes=(Array.isArray(j.notes)?j.notes:[]).filter(n=>n&&typeof n.text==='string'&&n.text.trim()&&judgedAgainst(n)).slice(0,3).map(n=>({id:uuidFrom('judge|'+date+'|'+n.text).slice(0,8),text:n.text.trim().slice(0,240),rule:typeof n.rule==='string'?n.rule.slice(0,240):''}));}
+   notes=(Array.isArray(j.notes)?j.notes:[]).filter(n=>n&&typeof n.text==='string'&&n.text.trim()&&judgedAgainst(n)).slice(0,3).map(n=>({id:uuidFrom('judge|'+date+'|'+n.text).slice(0,8),text:n.text.trim().slice(0,240),rule:typeof n.rule==='string'?n.rule.slice(0,240):'',add:suggestedAdd(tax,n.add)}));}
   catch(e){if(e?.name==='AbortError')return null;console.info('Spirit could not weigh the day',e.message);journal('model',`Tried to weigh ${date} against your keep-in-mind rules with ${modelName()}; it failed (${String(e.message).slice(0,80)})`);return null;}
   mem.decisions.judged[date]={key,at:new Date().toISOString(),notes};dataVersion++;remember();journal('model',`Weighed ${date} against your keep-in-mind rules with ${modelName()} in ${seconds(Date.now()-t0)}: ${notes.length?notes.length+' '+(notes.length===1?'note':'notes'):'nothing stood out'}`);return mem.decisions.judged[date];}
  function dismissNote(date,id){(mem.decisions.dismissed[date]??={})[id]=true;dataVersion++;remember();const n=(mem.decisions.judged[date]?.notes||[]).find(x=>x.id===id);journal('action',`Note dismissed for ${date}: "${n?.text||''}"`);}
@@ -517,7 +544,7 @@ ${list}`;
     for(const c of list){companionQ.names.set(c.id,c.config?.name||'Companion');let saved;try{saved=await client.call({action:'plan_get',companionId:c.id});}catch(e){if(/schema cache|PGRST202/.test(e.message))continue;throw e;}
      let status=null;try{status=await client.call({action:'work_status',companionId:c.id});}catch{}statuses.set(c.id,status);(companionQ.dayStarts??=new Map()).set(c.id,status?.settings?.day_start||'00:00');
      try{saved=await applyRunOutputs(client,c,saved,status)||saved;}catch(e){console.info('Spirit could not add a companion\'s questions or document',e.message);}
-     const doc=planDoc(saved.document);docs.set(c.id,{doc,revision:saved.revision});drafts.push(...draftsFrom(doc,c,status?.runs||[]));if(status?.worker)(companionQ.oldWorker??=new Set())[workerGeneration(status)<51?'add':'delete'](c.id);
+     const doc=planDoc(saved.document);docs.set(c.id,{doc,revision:saved.revision});drafts.push(...draftsFrom(doc,c,status?.runs||[]));if(status?.worker){const fresh=status.worker.ready&&Date.now()-Date.parse(status.worker.last_seen||0)<10*60000;(companionQ.oldWorker??=new Set())[fresh&&workerGeneration(status)<51?'add':'delete'](c.id);}
      for(const q of doc.questions||[])if(OPEN_Q.includes(q.status)&&!(mem.later?.[c.id+':'+q.id]>Date.now()))items.push({companionId:c.id,companion:c.config?.name||'Companion',q,
       linked:[...(doc.activities||[]).filter(a=>(q.activityIds||[]).includes(a.id)).map(a=>a.title),...(doc.goals||[]).filter(g=>(q.goalIds||[]).includes(g.id)).map(g=>g.title)].filter(Boolean)});}
     items.sort((a,b)=>(!!b.q.blocking-!!a.q.blocking)||(a.companion.localeCompare(b.companion)));
@@ -766,7 +793,8 @@ ${list}`;
   const since=last?`Idle since ${new Date(last).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'})}`:'Has not worked yet';
   const base={kind:'idle',companionId:c.id,companion:name,since};
   const waiting=runs.find(r=>r.state==='checkpointed');if(waiting)return {...base,reason:'review',text:`${name} finished a run that has not been saved yet.`,action:'open'};
-  if(!status?.worker?.ready||Date.now()-Date.parse(status.worker.last_seen||0)>10*60000)return {...base,reason:'offline',text:`${name} cannot work: the companion worker has not checked in for over 10 minutes. Check the worker's schedule in Supabase.`};
+  if(!status?.worker?.ready||Date.now()-Date.parse(status.worker.last_seen||0)>10*60000){const seen=Date.parse(status?.worker?.last_seen||0);
+   return {...base,reason:'offline',text:`${name} cannot work: the companion worker ${seen?'last checked in '+new Date(seen).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'}):'has never checked in'}${status?.worker?.error?' and reported: '+String(status.worker.error).slice(0,200):''}. In Supabase, check that the companion-worker function deployed and that its every-minute schedule runs (How to check, below).`};}
   if(c.config?.status==='paused')return {...base,reason:'paused',text:`${name} is paused.`,action:'open'};
   if(s.enabled===false)return {...base,reason:'routine',text:`${name}'s work routine is off (Menu › Work routine).`,action:'open'};
   if(s.daily_cents!=null&&+status?.todayCents>=+s.daily_cents)return {...base,reason:'limit',text:`Today's spending limit is reached (${(+status.todayCents/100).toFixed(2)} of ${(+s.daily_cents/100).toFixed(2)} dollars). Raise it in Menu › Work routine, or it resumes tomorrow.`,action:'open'};
@@ -1381,6 +1409,11 @@ ${list}`;
    if(companionQ.idle.length){const sec=h('section',{class:'sp-card sp-idle'},h('h4',{text:'Idle'}));
     for(const r of companionQ.idle){const st=h('small',{class:'sp-muted',role:'status'});
      const act=r.action==='start'?h('button',{type:'button',class:'sp-primary',onclick:async ev=>{ev.target.disabled=true;st.textContent=r.due?'Starting…':'Moving it to now and starting…';const x=await startNow(r).catch(e=>({ok:false,reason:e.message}));if(x.ok){this.toast(`Started "${r.entry.title}" now.`);this.render();}else{st.textContent=x.reason;ev.target.disabled=false;}}},r.fix==='autorun'?'Start it, and let it run on its own':'Start it now')
+      :r.reason==='offline'?h('details',{class:'sp-howto'},h('summary',{text:'How to check'}),h('ol',{},
+        h('li',{text:'Supabase › Edge Functions › companion-worker: the latest deployment succeeded, and its Logs show a call every minute without errors.'}),
+        h('li',{text:'SQL editor: select last_seen, now()-last_seen as ago, ready, model, error from pos_companion.worker_health;'}),
+        h('li',{text:'SQL editor: select status, return_message, start_time from cron.job_run_details order by start_time desc limit 5;  (the every-minute call runs)'}),
+        h('li',{text:'SQL editor: select status_code, left(content::text,200), created from net._http_response order by created desc limit 5;  (401 = the worker token does not match; 5xx = the worker failed)'})))
       :r.action==='give'?h('button',{type:'button',class:'sp-primary',onclick:()=>{this.taskFor=r.companionId;const card=document.querySelector('.sp-new-task');if(card){const sel=card.querySelector('select');if(sel)sel.value=r.companionId;card.scrollIntoView({block:'center'});card.querySelector('textarea')?.focus();}}},'Give it a task')
       :r.action==='answer'?h('button',{type:'button',class:'sp-primary',onclick:()=>{document.querySelector('.sp-q-section')?.scrollIntoView({block:'start'});}},'See the questions')
       :r.action==='draft'?h('button',{type:'button',class:'sp-primary',onclick:()=>openReview({...r,kind:'draft'})},'Ask it to draft its plan')
@@ -1616,7 +1649,7 @@ tailscale serve --bg 11434
   catch(e){console.warn('Spirit could not start',e);}}
  start();
  return {analyze:(d)=>analyze(d),planDay,undoPlan,nudges,briefing,ask,runTool,graduationCandidates,graduate,open:v=>UI.open(v),Runtime,get memory(){return mem;},
-  rules:()=>rulesList(),judgedAgainst,redraftTask,workerGeneration,applyRunOutputs,draftTask,reviewDraft,companionSlot,companionClient,replyToRun,readRun,companionState:id=>companionQ.states.get(id)||null,startClock,clockOnPurpose,clockNotice,checkClock,startNow,idleOf,openNotes,scheduleWriting,settleWriting,writingIntent,writingInWindow,refreshQuestions,openReview,draftAnswer,draftWaiting,answerQuestion,companionQuestions:()=>companionQ,evidence,resolveRuleConflict,linkRuleEntry,importRecurring,retireRecurring,autoAdd,exchanges:()=>mem.exchanges.slice(),refreshCalendars,acceptCalendarEvent,linkCalendarEvent,activities:()=>activityList().sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))),applyCalendarChange,rejectCalendarEvent,calendarProposals:d=>calendarProposals(d,taxonomy()),reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
+  rules:()=>rulesList(),judgedAgainst,adjustEntry,addSuggested,suggestedAdd,redraftTask,workerGeneration,applyRunOutputs,draftTask,reviewDraft,companionSlot,companionClient,replyToRun,readRun,companionState:id=>companionQ.states.get(id)||null,startClock,clockOnPurpose,clockNotice,checkClock,startNow,idleOf,openNotes,scheduleWriting,settleWriting,writingIntent,writingInWindow,refreshQuestions,openReview,draftAnswer,draftWaiting,answerQuestion,companionQuestions:()=>companionQ,evidence,resolveRuleConflict,linkRuleEntry,importRecurring,retireRecurring,autoAdd,exchanges:()=>mem.exchanges.slice(),refreshCalendars,acceptCalendarEvent,linkCalendarEvent,activities:()=>activityList().sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))),applyCalendarChange,rejectCalendarEvent,calendarProposals:d=>calendarProposals(d,taxonomy()),reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
   logSession,endSession,withSpiritId,get leader(){return leader;},ModelQueue,Agenda,JOBS,pump,tick,get session(){return session;},
   judgeDay,dismissNote,dismissComment,now:()=>({...ModelQueue.list(),calendar:calendarReading}),openStrip:date=>{stripRequest=date;},takeStripRequest:date=>{if(stripRequest!==date)return false;stripRequest=null;return true;},
   discussNotice:(text)=>{mem.chat.push({role:'assistant',text,at:Date.now()});remember();UI.open('ask');}};
@@ -1669,13 +1702,22 @@ function Stage2SpiritDay({dateKey}){
   if(dx||dy)panel.style.transform=`translate(${Math.round(dx)}px,${Math.round(dy)}px)`;});
  g.useEffect(()=>{const wanted=window.PersonalOSSpirit?.takeStripRequest?.(dateKey);setOpen(!!wanted);if(wanted)window.PersonalOSSpirit.seeComments(dateKey);setAsked(null);setMessage('');},[dateKey]);
  const [choice,setChoice]=g.useState({}),[otherTime,setOtherTime]=g.useState(null),[timeValue,setTimeValue]=g.useState('');
+ const [adjust,setAdjust]=g.useState(null);
  const S=window.PersonalOSSpirit;let info=null;try{info=S?.dayInfo?.(dateKey);}catch(e){console.warn('Spirit day strip',e);}
  if(!info)return null;/* The pill stays, even when nothing is left to see, so it does not vanish under the hand. */
  const empty=!info.proposals.length&&!info.confirms.length&&!info.notices.length&&!info.comments.length&&!asked;
  const e=g.createElement,refresh=()=>setVersion(v=>v+1),n=(k,one,many)=>k?k+' '+(k===1?one:many):null;
  const summary=[n(info.confirms.length,'to confirm','to confirm'),n(info.proposals.length,'proposal','proposals'),n(info.notices.length,'notice','notices'),n(info.comments.length,'comment','comments')].filter(Boolean).join(' · ');
  const btn=(label,onClick,extra={})=>e('button',{type:'button',onClick,...extra},label);
- const edit=id=>{setOpen(false);const row=document.getElementById('entryrow-'+id);if(!row)return;row.scrollIntoView({block:'center'});[...row.querySelectorAll('button')].find(b=>/open editor/i.test(b.textContent))?.click();};
+ /* Opens the entry itself (its editor), not its notes. */
+ const edit=id=>{setOpen(false);const row=document.getElementById('entryrow-'+id);if(!row)return;row.scrollIntoView({block:'center'});const t=row.matches('[aria-label="Edit entry"]')?row:row.querySelector('[aria-label="Edit entry"]');t?.click();};
+ /* A small in-place correction: start, end and note, then save. */
+ const adjustForm=(key,init,save,label)=>adjust?.key===key&&e('div',{className:'sp-day-adjust'},
+   e('label',null,'Start ',e('input',{type:'time',value:adjust.start,'aria-label':'Start','onChange':ev=>setAdjust({...adjust,start:ev.target.value})})),
+   e('label',null,' End ',e('input',{type:'time',value:adjust.end,'aria-label':'End','onChange':ev=>setAdjust({...adjust,end:ev.target.value})})),
+   e('textarea',{rows:2,value:adjust.note,placeholder:'Note (optional)','aria-label':'Note',onChange:ev=>setAdjust({...adjust,note:ev.target.value})}),
+   e('div',{className:'sp-day-actions'},btn(label,()=>{const r=save(adjust);setMessage(r.ok?'':r.reason);if(r.ok)setAdjust(null);refresh();},{className:'sp-day-accept'}),btn('Cancel',()=>setAdjust(null),{className:'sp-day-quiet'})));
+ const openAdjust=(key,init)=>setAdjust(adjust?.key===key?null:{key,...init});
  const body=open&&e('div',{className:'sp-day-body'},
   e('div',{className:'sp-day-grip',title:'Drag to move','aria-hidden':'true'},e('span',null,'⠿'),' Drag here to move'),
   info.confirms.map(c=>e('div',{key:'c'+c.id,className:'sp-day-item sp-day-confirm'},
@@ -1683,7 +1725,9 @@ function Stage2SpiritDay({dateKey}){
    e('div',{className:'sp-day-actions'},
     btn('✓ Yes',()=>{S.reconcile([{date:dateKey,id:c.id,happened:true}],'pill');refresh();},{className:'sp-day-accept','aria-label':'Yes, '+c.label+' at '+xe(c.startMin)+' happened'}),
     btn('✕ No',()=>{S.reconcile([{date:dateKey,id:c.id,happened:false}],'pill');refresh();},{'aria-label':'No, '+c.label+' at '+xe(c.startMin)+' did not happen'}),
-    btn('Edit',()=>edit(c.id))))),
+    btn('Adjust',()=>openAdjust('c'+c.id,{start:PersonalOSKernel.formatTime(((c.startMin%1440)+1440)%1440),end:PersonalOSKernel.formatTime(((c.endMin%1440)+1440)%1440),note:c.note||''}),{'aria-label':'Adjust '+c.label+' at '+xe(c.startMin),'aria-expanded':String(adjust?.key==='c'+c.id)}),
+    btn('Edit',()=>edit(c.id),{'aria-label':'Edit entry '+c.label+' at '+xe(c.startMin)})),
+   adjustForm('c'+c.id,null,a=>S.adjustEntry(dateKey,c.id,a),'Save, it happened'))),
   info.proposals.map(p=>p.source==='calendar'?(()=>{const pick=choice[p.key]??p.activityId??'',acts=S.activities();
    return e('div',{key:'k'+p.key,className:'sp-day-item sp-day-proposal sp-day-calendar'},
    e('div',null,e('b',null,xe(p.start)+' – '+xe(p.start+p.minutes)+' · '+p.title),
@@ -1723,10 +1767,14 @@ function Stage2SpiritDay({dateKey}){
     x.kind==='calendar-moved'?btn('Update',()=>{S.applyCalendarChange(dateKey,x,'update');refresh();},{className:'sp-day-accept'}):null,
     x.kind==='calendar-gone'?btn('Remove',()=>{S.applyCalendarChange(dateKey,x,'remove');refresh();},{className:'sp-day-accept'}):null,
     /^calendar-/.test(x.kind)?btn('Keep',()=>{S.applyCalendarChange(dateKey,x,'keep');refresh();}):null,
-    x.kind==='missed'?btn('Ignore',()=>{S.rejectProposal(dateKey,x.ruleId,'ignored');refresh();}):null,
+    x.kind==='form'?btn('Show it',()=>{setOpen(false);window.Stage2EntryForms?.show(x.formId);},{className:'sp-day-accept'}):null,
+    x.kind==='missed'?btn('OK',()=>{S.rejectProposal(dateKey,x.ruleId,'ignored');refresh();},{title:'Noted'}):null,
+    x.kind==='judgment'&&x.add?btn('✓ Add '+x.add.label+' '+x.add.startTime+'–'+x.add.endTime,()=>{const r=S.addSuggested(dateKey,x.noteId);setMessage(r.ok?'':r.reason);refresh();},{className:'sp-day-accept'}):null,
+    x.kind==='judgment'&&x.add?btn('Adjust',()=>openAdjust('j'+x.noteId,{start:x.add.startTime,end:x.add.endTime,note:''}),{'aria-expanded':String(adjust?.key==='j'+x.noteId)}):null,
     x.kind==='conflict'?btn('Not today',()=>{S.rejectProposal(dateKey,x.ruleId,'not-today');refresh();},{'aria-label':'Not today: '+x.label}):null,
-    x.kind==='judgment'?btn('Dismiss',()=>{S.dismissNote(dateKey,x.noteId);refresh();}):x.kind==='unreconciled'||x.kind==='questions'||x.kind==='clock'||/^calendar-/.test(x.kind)?null:btn('Edit rule',()=>S.editRule(x.ruleId),x.kind==='conflict'?{className:'sp-day-quiet'}:{}),
-    x.kind==='rejected-often'||x.kind==='judgment'?btn('Discuss',()=>S.discussNotice((x.kind==='judgment'?'About '+dateKey+': ':'')+x.text+(x.ruleText?' (your guidance: "'+x.ruleText+'")':''))):null),
+    x.kind==='judgment'?btn(x.add?'Not now':'OK',()=>{S.dismissNote(dateKey,x.noteId);refresh();}):x.kind==='unreconciled'||x.kind==='questions'||x.kind==='clock'||x.kind==='missed'||x.kind==='form'||/^calendar-/.test(x.kind)?null:btn('Edit rule',()=>S.editRule(x.ruleId),x.kind==='conflict'?{className:'sp-day-quiet'}:{}),
+    x.kind==='rejected-often'?btn('Discuss',()=>S.discussNotice((x.kind==='judgment'?'About '+dateKey+': ':'')+x.text+(x.ruleText?' (your guidance: "'+x.ruleText+'")':''))):null),
+   x.kind==='judgment'&&x.add?adjustForm('j'+x.noteId,null,a=>S.addSuggested(dateKey,x.noteId,a),'Add'):null,
    x.kind==='conflict'&&x.overlapping?.length?e('div',{className:'sp-day-overlap'},
     e('small',null,'Already at that time: '+x.overlapping.map(o=>o.label+' ('+xe(o.startMin)+' – '+xe(o.endMin)+')').join(', ')),
     e('div',{className:'sp-day-actions'},

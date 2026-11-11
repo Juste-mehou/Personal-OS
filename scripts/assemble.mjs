@@ -9,7 +9,7 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 
 export const MODULES = ['storage.js', 'graph.js', 'sync-store.js', 'sync.js', 'sync-ui.js', 'audio.js', 'reorder.js',
   'review-model.js', 'review-ui.js', 'review-import.js', 'activity-notes.js', 'relationship-notes.js',
-  'duplicate-entry.js', 'notifications.js', 'session.js', 'goals-workspace.js', 'update-backups.js',
+  'duplicate-entry.js', 'notifications.js', 'session.js', 'entry-forms.js', 'goals-workspace.js', 'update-backups.js',
   'expenses.js', 'schedule.js', 'workspaces.js', 'companion-life.js', 'companion-goals.js', 'document-reader.js',
   'markdown-reader.js', 'pdf-text.js', 'companion-plan.js', 'companion.js', 'integration.js', 'spirit.js'];
 // The kernel: shared rules written as real ES modules (tests import them directly). For the

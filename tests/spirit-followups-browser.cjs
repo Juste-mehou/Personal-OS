@@ -19,7 +19,7 @@ const e=(id,date,start,extra={})=>({id,title:'Work',categoryId:'work',date,start
    if(u.endsWith('/rpc/pos_companion_v1'))return r.fulfill({json:{companions:[{id:'c-legal',config:{name:'Legal',timezone:'America/New_York',status:'active'}}]}});
    if(u.endsWith('/rpc/pos_companion_plan_v1')){if(q.action==='plan_save'){assert.equal(q.expectedRevision,store[q.companionId].revision);store[q.companionId]={revision:q.expectedRevision+1,document:q.document};}return r.fulfill({json:structuredClone(store[q.companionId])});}
    if(u.endsWith('/rpc/pos_companion_work_v1')){if(q.action==='work_run'){runs.push({id:runs.some(r=>r.id==='r-draft')?'r-draft-'+runs.length:'r-draft',activityId:q.activityId,state:'queued',updated_at:'2026-11-10T23:'+String(runs.length).padStart(2,'0')+':00Z',checkpoint:{}});return r.fulfill({json:{runId:'r-draft',state:'queued'}});}
-    return r.fulfill({json:{settings:{enabled:true,day_start:'06:30',daily_cents:500},worker:{ready:true,last_seen:at},todayCents:20,runs:structuredClone(runs)}});}
+    return r.fulfill({json:{settings:{enabled:true,day_start:'06:30',daily_cents:500},worker:{ready:true,last_seen:'2026-11-10T14:00:00Z'},todayCents:20,runs:structuredClone(runs)}});}
    return r.fulfill({status:503,json:{message:'offline in test'}});});
   await page.clock.install({time:new Date('2026-11-10T08:00:00-05:00')});
   await page.goto('file://'+path.resolve(__dirname,'../dist/test.html'));await page.waitForFunction(()=>window.PersonalOSSpirit?.memory);
