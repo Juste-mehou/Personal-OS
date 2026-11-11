@@ -7,8 +7,8 @@ import {profileRegistry,callModel,withSources,costCents,webInstructions,WORKER_V
 const env=(profiles)=>({SUPABASE_URL:'https://fixture.supabase.co',SUPABASE_SERVICE_ROLE_KEY:'k',OPENAI_API_KEY:'sk',COMPANION_PROFILES:JSON.stringify(profiles)});
 const base={id:'openai',provider:'openai',model:'gpt-fixture',keyEnv:'OPENAI_API_KEY',inputRate:1,outputRate:4};
 const plain=profileRegistry(env([base]))['cloud.openai'],web=profileRegistry(env([{...base,id:'web',webSearch:{maxCalls:3}}]))['cloud.web'];
-assert.equal(plain.webCalls,0);assert.equal(web.webCalls,3);assert.equal(web.inputBound,80000+3*25000);
-assert.equal(web.reservationCents,Math.ceil((155000*1+1600*4)/10000)+3,'reservation covers the searches and their text');
+assert.equal(plain.webCalls,0);assert.equal(web.webCalls,3);assert.equal(web.webCeiling,5);assert.equal(web.inputBound,80000+5*25000);
+assert.equal(web.reservationCents,Math.ceil((205000*1+1600*4)/10000)+5,'reservation covers the searches, two spare ones, and their text');
 {const r=profileRegistry(env([{...base,provider:'claude',keyEnv:'OPENAI_API_KEY',webSearch:{maxCalls:2}}])),p=Object.values(r)[0];assert.equal(p.webCalls,0);assert.match(r.warnings[0],/has no web lookup yet/);}
 /* A web setting never stops the worker: unreadable turns web lookup off with a warning; strings and quotes are read; above 5 is 5. */
 {const calls=v=>Object.values(profileRegistry(env([{...base,webSearch:{maxCalls:v}}])))[0].webCalls;assert.equal(calls(9),5);assert.equal(calls('2'),2);assert.equal(calls(' 3 '),3);assert.equal(calls('"2"'),2);assert.equal(calls('two'),0);assert.equal(calls(0),0);
@@ -39,10 +39,11 @@ assert.equal(sent[1].tools,undefined);
 await callModel(plain,activity,async(u,o)=>{sent.push(JSON.parse(o.body));return new Response(JSON.stringify({...reply,output:[reply.output[1]]}),{status:200});});
 assert.equal(sent[2].tools,undefined);
 // More searches than allowed is refused; the sources block never breaks the output limits.
-await assert.rejects(callModel({...web,webCalls:1},activity,async()=>new Response(JSON.stringify({...reply,output:[reply.output[0],reply.output[0],reply.output[1]]}),{status:200})),/INVALID_OR_EXCESS_USAGE/);
+{const r=await callModel({...web,webCalls:1,webCeiling:3},activity,async()=>new Response(JSON.stringify({...reply,output:[reply.output[0],reply.output[0],reply.output[1]]}),{status:200}));assert.equal(r.usage.web_search_calls,2,'one search past the ask is kept and charged');}
+await assert.rejects(callModel({...web,webCalls:1,webCeiling:1},activity,async()=>new Response(JSON.stringify({...reply,output:[reply.output[0],reply.output[0],reply.output[1]]}),{status:200})),/INVALID_OR_EXCESS_USAGE/);
 assert.throws(()=>costCents({input_tokens:30000,output_tokens:10},plain,1),/INVALID_OR_EXCESS_USAGE/);
 const long=withSources({...output,summary:'x'.repeat(7990)},{calls:1,sources:[{url:'https://a.example/'+'p'.repeat(200)}]});assert.equal(long.summary.length,7990,'no room, no block');
-assert.equal(WORKER_VERSION,'queue-3');
+assert.equal(WORKER_VERSION,'queue-4');
 console.log('PASS companion web lookup: per-profile switch and limit, entry work only, sources written under the summary by the worker, each search charged and reserved, unsupported providers refused');
 {const base={SUPABASE_URL:'https://fixture.supabase.co',SUPABASE_SERVICE_ROLE_KEY:'k',OPENAI_API_KEY:'sk',COMPANION_MODEL:'gpt-test',COMPANION_INPUT_USD_PER_MILLION:'1',COMPANION_OUTPUT_USD_PER_MILLION:'2'};
  for(const [v,n] of [['2',2],['"2"',2],[' 3',3],['two',0],['9',5]])assert.equal(profileRegistry({...base,COMPANION_WEB_SEARCH_MAX_CALLS:v})['cloud.openai'].webCalls,n,v);
