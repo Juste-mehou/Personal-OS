@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.54, November 12, 2026 (model levels, caps that fill through the day, Flex; v0.9.64)
+**Revision:** 6.55, November 12, 2026 (fewer paid searches; OpenAI-compatible providers; v0.9.65)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -634,6 +634,12 @@ Opening the menu or a companion asks Spirit for a fresh check (at most every 5 m
 - Each level may have a daily cap per companion. It accrues through the companion's day (one hour's share at once), so work spreads over 24 hours. Only self-started work (drive tasks, follow-ups, duty checks, next-step runs) waits for it; the owner's tasks need only the account caps.
 - Nothing is queued that the account caps cannot pay for, so runs no longer fail for the budget.
 - `work_status` reports each level's cap, spending, room and resume time. Spirit shows **Capped** with when it resumes.
+
+**v0.9.65: fewer paid searches (migration 040, worker drive-3).**
+- Due watch duties are checked together, up to 4 per check task (one search session); study and upkeep duties each get their own task.
+- A check lists its duties' source addresses (`readPages`). The worker reads them itself, which costs nothing: public https only, no IP addresses or private names, redirects checked, 5 pages, 15 seconds and 2 MB each. It gives their text to the model as untrusted data. When every duty in the check has sources and they could be read (`pagesCover`), the paid search is left off.
+- The worker says per duty where it found something new (`found.dutyIds`), so each duty backs off on its own; one analysis task follows for those with news.
+- Provider `compatible`: any OpenAI-compatible chat-completions service over https (open models from DeepSeek, Qwen and others), with its own key, rates and endpoint, so cheaper models can be compared on real work.
 
 ### 11.2 Handoffs: Spirit as your delegate
 
