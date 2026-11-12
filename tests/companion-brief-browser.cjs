@@ -53,6 +53,12 @@ const doc=()=>({roots,categories:[],questions:[],products:[],productVersions:[],
   for(let i=0;i<60&&saved.document.brief.mix?.shares?.work!==60;i++)await page.waitForTimeout(100);
   assert.deepEqual(saved.document.brief.mix.shares,{work:60,self:15,relationships:15});assert.deepEqual(saved.document.brief.mix.routine,{work:25,self:50,relationships:75});
   await ws.getByText('Playbook (self): not started').waitFor();
+  // The tab fits its panel and scrolls (it once grew past the panel, which clipped it).
+  await page.setViewportSize({width:1280,height:520});
+  const fit=await ws.evaluate(el=>({h:el.clientHeight,panel:el.parentElement.clientHeight,more:el.scrollHeight>el.clientHeight}));
+  assert.ok(Math.abs(fit.h-fit.panel)<=1&&fit.more,'Brief & reflections fits its panel and has more to scroll: '+JSON.stringify(fit));
+  await ws.hover();await page.mouse.wheel(0,600);await page.waitForFunction(()=>document.querySelector('.cp-brief-workspace').scrollTop>0);
+  await ws.evaluate(el=>el.scrollTop=0);await page.setViewportSize({width:1280,height:900});
   // The companion proposes: an objective reached, and a new duty. Accepted and declined from Spirit.
   saved={revision:saved.revision+1,document:{...saved.document,brief:{...saved.document.brief,proposals:[
    {id:'p1',kind:'reached',goalId:'g1',title:'Objective reached: EB-2 NIW evidence map, all three prongs',body:'Evidence map v3 covers each prong.',status:'open',at:'2026-11-10T14:00:00Z'},
