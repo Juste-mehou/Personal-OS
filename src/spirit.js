@@ -834,6 +834,13 @@ ${list}`;
   if(s.daily_cents!=null&&+status?.todayCents>=+s.daily_cents)return {...base,reason:'limit',text:`Today's spending limit is reached (${(+status.todayCents/100).toFixed(2)} of ${(+s.daily_cents/100).toFixed(2)} dollars). Raise it in Menu › Work routine, or it resumes tomorrow.`,action:'open'};
   const local=(()=>{const z=zoneNow(tz,'00:00');return z.date+'T'+z.time;})(),q=CompanionLife.queue(doc),by={};for(const a of q){const k=CompanionLife.readiness(doc,a,local,runs);(by[k]??=[]).push(a);}
   const what=a=>String(a.note||'').split('\n').map(x=>x.trim()).find(Boolean)?.slice(0,90)||a.title;
+  /* 039: the account's limit, or the level's cap for work it started itself. */
+  const tiers=status?.tiers,lvl=a=>a.tier==='routine'?'routine':'deep',self=a=>['drive','worker'].includes(a.addedBy),money=c=>'$'+(Math.max(0,+c||0)/100).toFixed(2);
+  const capOf=l=>tiers?.[l]&&tiers[l].capCents!=null&&+tiers[l].roomCents<=0?tiers[l]:null;
+  const resumes=t=>t?.resumesAt?new Date(t.resumesAt).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'}):'tomorrow';
+  if(status?.accountRoomCents!=null&&+status.accountRoomCents<=0)return {...base,reason:'limit',text:`The spending limit for all companions is reached. Raise it in Menu › Work routine, or it resumes at the next UTC day or month.`,action:'open'};
+  const capped=l=>{const t=capOf(l);return {...base,reason:'capped',text:`${name} has used its ${l} budget for now (${money(t.spentCents)} of ${money(t.capCents)} today). It resumes ${resumes(t)}, or raise the cap in Menu › Work routine.`,action:'open'};};
+  if(by.ready?.length&&by.ready.every(a=>self(a)&&capOf(lvl(a))))return capped(lvl(by.ready[0]));
   /* Ready work and nothing started for 3 minutes (the worker checks every minute): stuck. */
   if(by.ready?.length){const seen=(companionQ.readySince??=new Map());if(!seen.has(c.id))seen.set(c.id,Date.now());
    const quiet=Date.now()-Math.max(last,seen.get(c.id));if(quiet<3*60000)return null;
@@ -847,6 +854,7 @@ ${list}`;
   if(drive&&['failed'].includes(drive.state)&&Date.now()-Date.parse(drive.updated_at||drive.created_at)<6*3600000)
    return {...base,reason:'failed',text:`${name} could not plan its next step${drive.error?': '+String(drive.error).slice(0,200):''}. It tries again (up to 3 times); after that, check the worker.`,action:'open'};
   if(brief.status==='approved'&&!aims.length)return {...base,reason:'done',text:`${name} has reached all its objectives and has no duties. Add an objective or a duty in its Brief to give it more.`,action:'brief'};
+  if(brief.status==='approved'&&aims.length&&capOf('deep'))return capped('deep');
   if(brief.status==='approved'&&brief.waiting&&(!drive||drive.id===brief.waiting.runId))return {...base,reason:'blocked',text:`${name} is waiting on you: ${String(brief.waiting.text||'everything left needs your input').slice(0,300)}`,action:'answer'};
   if(last&&Date.now()-last<idleMinutes()*60000)return null;
   /* What is in its list and why none of it can start (the next step is planned around these). */
@@ -874,7 +882,7 @@ ${list}`;
  function companionState(c,doc,status,idle,questions){const runs=status?.runs||[],run=runs.find(r=>['queued','generating'].includes(r.state));
   if(run){const a=(doc.activities||[]).find(x=>x.id===run.activityId);const what=a&&(String(a.note||'').split('\n').map(x=>x.trim()).find(Boolean)||a.title);return {state:'working',label:'Working',activityId:a?.id||null,title:a?`Working on: ${what.slice(0,140)}`:run.drive==='next'?'Planning its next step':run.drive==='brief'?'Drafting its Brief':run.draftDay?'Drafting its plan':run.weekStart?'Drafting its week':'Working'};}
   if(!status)return {state:'unknown',label:'Unknown',title:'Spirit could not read its work status.'};
-  if(idle){const map={paused:['paused','Paused'],offline:['offline','Offline'],routine:['paused','Routine off'],limit:['limit','Limit reached'],blocked:['waiting','Waiting on you'],review:['waiting','Waiting on you'],held:['paused','On hold'],stuck:['offline','Stuck'],failed:['offline','Last try failed'],brief:['waiting','Waiting on you'],done:['done','Done']};const [state,label]=map[idle.reason]||['idle','Idle'];
+  if(idle){const map={paused:['paused','Paused'],offline:['offline','Offline'],routine:['paused','Routine off'],limit:['limit','Limit reached'],blocked:['waiting','Waiting on you'],review:['waiting','Waiting on you'],held:['paused','On hold'],stuck:['offline','Stuck'],failed:['offline','Last try failed'],brief:['waiting','Waiting on you'],done:['done','Done'],capped:['limit','Capped']};const [state,label]=map[idle.reason]||['idle','Idle'];
    return {state,label:state==='idle'?'Idle':label,title:idle.since+'. '+idle.text};}
   const blocking=questions.filter(q=>q.q.blocking).length;
   return {state:'active',label:'Active',title:`Worked in the last ${idleMinutes()} minutes or has an entry under way.`+(blocking?` ${blocking} blocking ${blocking===1?'question':'questions'} waiting on you.`:'')};}

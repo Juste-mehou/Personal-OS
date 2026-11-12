@@ -66,6 +66,7 @@ const e=(id,date,start,extra={})=>({id,title:'Work',categoryId:'work',date,start
   for(const x of [A,B,C])await page.evaluate(id=>PersonalOSSpirit.reviewDraft({companionId:'c-legal',companion:'Legal',entryId:id,brief:'x',date:'',start:''},{approve:false}),x.id);
   // Discard removes a draft from the plan.
   await card.getByLabel('The task in a line').fill('weekly summary for the lawyer');await card.getByRole('button',{name:'Send for drafting'}).click();await page.getByText('Sent. The draft comes back here for your review.').nth(0).waitFor();
+  await page.waitForFunction(()=>document.querySelectorAll('.sp-shell .sp-draft').length===1,null,{timeout:15000});
   await shell.locator('.sp-draft').getByRole('button',{name:'Discard'}).click();for(let i=0;i<30&&acts().some(a=>a.taskDraft);i++)await page.waitForTimeout(100);
   assert.equal(acts().filter(a=>a.taskDraft).length,0);
   // A draft whose run came back without one (a worker from before drafts): said plainly, with the

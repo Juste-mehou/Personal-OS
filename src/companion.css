@@ -96,3 +96,8 @@
 .cp-brief-draft{border:1px solid #7b4fbd;border-radius:10px;padding:12px 14px;background:var(--bg2)}
 .cp-brief-proposal{border-left:3px solid #7b4fbd;padding:6px 10px;margin:8px 0}
 .cp-entry-self{color:#1D7A5A}.cp-entry-tier{color:var(--text3)}
+
+/* 041: balance and records in the Brief. */
+.cp-balance-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.cp-balance-table{border-collapse:collapse;font-size:12px;margin-top:8px;width:100%}
+.cp-balance-table th,.cp-balance-table td{border-bottom:1px solid var(--border);padding:4px 6px;text-align:left}.cp-record{display:block;margin:3px 0;font-size:13px}
+@media(max-width:640px){.cp-balance-grid{grid-template-columns:1fr}}

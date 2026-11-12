@@ -46,6 +46,13 @@ const doc=()=>({roots,categories:[],questions:[],products:[],productVersions:[],
   assert.deepEqual(d.goals.map(g=>[g.id,g.kind,g.title,g.status,g.legacy]),[['g1','objective','EB-2 NIW evidence map, all three prongs','active',undefined],[d.goals[1].id,'duty','USCIS policy changes','active',undefined]],'the objective keeps the old goal\'s id');
   assert.equal(d.goals[1].intervalDays,1);assert.equal(d.activities[0].goalId,'g1','its task stays linked');
   await ws.getByRole('heading',{name:'Objectives'}).waitFor();await ws.getByText('USCIS policy changes').first().waitFor();
+  // 041: buckets (an objective is Work; a watch duty is Relationships), and the balance between them.
+  assert.deepEqual(d.goals.map(g=>g.bucket),['work','relationships']);
+  await ws.getByRole('heading',{name:'Balance'}).waitFor();await ws.getByText('Spending by bucket appears once migration 041 is applied.').waitFor();
+  await ws.getByLabel('Work: share of spending (%)').fill('60');
+  for(let i=0;i<60&&saved.document.brief.mix?.shares?.work!==60;i++)await page.waitForTimeout(100);
+  assert.deepEqual(saved.document.brief.mix.shares,{work:60,self:15,relationships:15});assert.deepEqual(saved.document.brief.mix.routine,{work:25,self:50,relationships:75});
+  await ws.getByText('Playbook (self): not started').waitFor();
   // The companion proposes: an objective reached, and a new duty. Accepted and declined from Spirit.
   saved={revision:saved.revision+1,document:{...saved.document,brief:{...saved.document.brief,proposals:[
    {id:'p1',kind:'reached',goalId:'g1',title:'Objective reached: EB-2 NIW evidence map, all three prongs',body:'Evidence map v3 covers each prong.',status:'open',at:'2026-11-10T14:00:00Z'},
@@ -62,6 +69,6 @@ const doc=()=>({roots,categories:[],questions:[],products:[],productVersions:[],
   assert.deepEqual(saved.document.brief.proposals.map(p=>p.status),['accepted','declined']);assert.equal(saved.document.goals.filter(g=>g.title==='Watch the Visa Bulletin').length,0);
   assert.equal(await sp.locator('.sp-review').count(),0);
   assert.deepEqual(errors,[]);
-  console.log('PASS Brief: Goals replaced by Brief & reflections; a drafted Brief is brought to review, edited and approved (objectives keep their old goal\'s id, so tasks stay linked; duties added); proposals (objective reached, new duty) accepted or declined from Spirit; reflections listed');
+  console.log('PASS Brief: Goals replaced by Brief & reflections; a drafted Brief is brought to review, edited and approved (objectives keep their old goal\'s id, so tasks stay linked; duties added); proposals (objective reached, new duty) accepted or declined from Spirit; reflections listed; buckets on objectives and duties; balance settings saved');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

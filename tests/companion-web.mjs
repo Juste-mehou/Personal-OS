@@ -16,7 +16,7 @@ assert.equal(web.reservationCents,Math.ceil((205000*1+1600*4)/10000)+5,'reservat
 const defaults=profileRegistry({SUPABASE_URL:'https://fixture.supabase.co',SUPABASE_SERVICE_ROLE_KEY:'k',OPENAI_API_KEY:'sk',COMPANION_MODEL:'m',COMPANION_INPUT_USD_PER_MILLION:'1',COMPANION_OUTPUT_USD_PER_MILLION:'4',COMPANION_WEB_SEARCH_MAX_CALLS:'2'})['cloud.openai'];assert.equal(defaults.webCalls,2,'single-profile setup turns it on with one setting');
 // The same secret applies to COMPANION_PROFILES entries that support it and do not set it themselves.
 const mixed=profileRegistry({...env([base,{...base,id:'own',webSearch:{maxCalls:1}},{id:'claude',provider:'claude',model:'c',keyEnv:'OPENAI_API_KEY',inputRate:1,outputRate:1}]),COMPANION_WEB_SEARCH_MAX_CALLS:'3'});
-assert.deepEqual(Object.values(mixed).map(p=>[p.id,p.webCalls]),[['cloud.openai',3],['cloud.own',1],['cloud.claude',0]]);
+assert.deepEqual(Object.values(mixed).map(p=>[p.id,p.webCalls]),[['cloud.openai',3],['cloud.openai-flex',3],['cloud.own',1],['cloud.own-flex',1],['cloud.claude',0]],'each OpenAI profile also comes as a Flex variant (039)');
 const output={summary:'Processing times checked.',handover:'Compare with the receipt date.',waitingForOwner:false,proposals:[],questions:[],document:{title:'',markdown:''},followUp:{needed:false,note:'',minutes:0},taskDraft:{note:'',doneWhen:'',minutes:0}};
 const reply={id:'resp_1',status:'completed',usage:{input_tokens:30000,output_tokens:500},output:[
  {type:'web_search_call',status:'completed',action:{type:'search',query:'I-140 processing times',sources:[{type:'url',url:'https://egov.uscis.gov/processing-times/'},{type:'url',url:'https://www.uscis.gov/i-140'}]}},
@@ -43,7 +43,7 @@ assert.equal(sent[2].tools,undefined);
 await assert.rejects(callModel({...web,webCalls:1,webCeiling:1},activity,async()=>new Response(JSON.stringify({...reply,output:[reply.output[0],reply.output[0],reply.output[1]]}),{status:200})),/INVALID_OR_EXCESS_USAGE/);
 assert.throws(()=>costCents({input_tokens:30000,output_tokens:10},plain,1),/INVALID_OR_EXCESS_USAGE/);
 const long=withSources({...output,summary:'x'.repeat(7990)},{calls:1,sources:[{url:'https://a.example/'+'p'.repeat(200)}]});assert.equal(long.summary.length,7990,'no room, no block');
-assert.equal(WORKER_VERSION,'drive-1');
+assert.equal(WORKER_VERSION,'drive-4');
 console.log('PASS companion web lookup: per-profile switch and limit, entry work only, sources written under the summary by the worker, each search charged and reserved, unsupported providers refused');
 {const base={SUPABASE_URL:'https://fixture.supabase.co',SUPABASE_SERVICE_ROLE_KEY:'k',OPENAI_API_KEY:'sk',COMPANION_MODEL:'gpt-test',COMPANION_INPUT_USD_PER_MILLION:'1',COMPANION_OUTPUT_USD_PER_MILLION:'2'};
  for(const [v,n] of [['2',2],['"2"',2],[' 3',3],['two',0],['9',5]])assert.equal(profileRegistry({...base,COMPANION_WEB_SEARCH_MAX_CALLS:v})['cloud.openai'].webCalls,n,v);

@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.53, November 12, 2026 (the companion drive: Brief, server-side next steps, duties; v0.9.63)
+**Revision:** 6.56, November 12, 2026 (buckets: balance between Work, Self and Relationships, and lasting records; v0.9.66)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -627,6 +627,33 @@ Opening the menu or a companion asks Spirit for a fresh check (at most every 5 m
 - *Task outputs at commit.* Start and end, questions, the document (a draft version) and the follow-up (first in the list) are applied by the server, not by Spirit. A duty check reports `found`: nothing new doubles the duty's interval (up to 8x); something new resets it and adds a deep analysis task.
 - *Spirit.* No longer adds follow-ups or asks for proposals. It shows a drafted Brief and proposals to review, and the states Waiting on you (Brief, or waiting with the reason), Done (no open objectives or duties), and a failed or missing next step.
 - *Retired:* the server no longer starts daily review drafts.
+
+**v0.9.64: model levels and paced caps (migration 039, worker drive-2).**
+- Each task has a level (`tier`): routine (duty checks, tidying, summaries) or deep (planning, analysis, documents). Routine tasks run on the companion's routine model (`work_settings.routine_profile`); deep tasks and the drive's own runs run on its main model.
+- Every OpenAI profile is also offered as `<id>-flex`, the same model on OpenAI Flex processing (half price, slower). A Flex request that is turned away (429, 503), unsupported (400) or slower than 60 seconds is sent once more at standard processing. The charge follows the tier OpenAI reports.
+- Each level may have a daily cap per companion. It accrues through the companion's day (one hour's share at once), so work spreads over 24 hours. Only self-started work (drive tasks, follow-ups, duty checks, next-step runs) waits for it; the owner's tasks need only the account caps.
+- Nothing is queued that the account caps cannot pay for, so runs no longer fail for the budget.
+- `work_status` reports each level's cap, spending, room and resume time. Spirit shows **Capped** with when it resumes.
+
+**v0.9.65: fewer paid searches (migration 040, worker drive-3).**
+- Due watch duties are checked together, up to 4 per check task (one search session); study and upkeep duties each get their own task.
+- A check lists its duties' source addresses (`readPages`). The worker reads them itself, which costs nothing: public https only, no IP addresses or private names, redirects checked, 5 pages, 15 seconds and 2 MB each. It gives their text to the model as untrusted data. When every duty in the check has sources and they could be read (`pagesCover`), the paid search is left off.
+- The worker says per duty where it found something new (`found.dutyIds`), so each duty backs off on its own; one analysis task follows for those with news.
+- Provider `compatible`: any OpenAI-compatible chat-completions service over https (open models from DeepSeek, Qwen and others), with its own key, rates and endpoint, so cheaper models can be compared on real work.
+
+**v0.9.66: the buckets (migration 041, worker drive-4).** Design: `docs/COMPANION_BUCKETS.md`.
+- `brief.mix` holds the companion's balance:
+  - shares of daily spending for Work, Self and Relationships (default 70, 15, 15);
+  - the routine share within each bucket (default 25, 50, 75);
+  - a daily floor of one meaningful task per bucket;
+  - the records it keeps.
+
+  All are adjustable in the Brief, next to 7 days of spending by bucket and level.
+- Among the companion's own ready tasks, the server starts the one from the bucket furthest behind its share today (stride scheduling). The owner's tasks and continuations come first, in list order. Runs record their bucket; planning runs count as Overhead.
+- Objectives and duties have a bucket. Duty checks are filed under it, by default watch under Relationships, study under Self and upkeep under Overhead.
+- Records are work products marked with `record`: playbook, knowledge (one per topic), errors, calibration, exemplars, counterparts, people, colleagues, communities. A task that keeps one creates it the first time, and later works from its current version and returns the whole updated record.
+- The planning input carries the balance (settings, deficits, today's spending and completed tasks by bucket), the records and the playbook in full. Daily reflections report each bucket.
+- People: public figures and organizations may be researched; private individuals only from what the owner shared, never searched; contact is always drafted, never sent.
 
 ### 11.2 Handoffs: Spirit as your delegate
 
