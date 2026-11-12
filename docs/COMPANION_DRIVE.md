@@ -1,6 +1,6 @@
 # Companion drive: never idle until done or blocked
 
-Design for every companion (Legal first). Status: sections 4 to 8, 10, 11 and 13 built in v0.9.63 (migration 038); section 9 (models and caps by tier) and the search savings come next.
+Design for every companion (Legal first). Status: sections 4 to 8, 10, 11 and 13 built in v0.9.63 (migration 038); section 9 (models and caps by tier, Flex) built in v0.9.64 (migration 039); the search savings come next.
 
 **How it is stored.** Objectives and duties live in the plan's `goals` collection with `kind: 'objective' | 'duty'`, so every existing link (tasks' `goalId`, questions' `goalIds`, the context a task sees) keeps working. The Brief is `document.brief`. When the Brief is approved, an objective that replaces an old goal takes over that goal's id; other old goals stay as hidden `legacy` records.
 

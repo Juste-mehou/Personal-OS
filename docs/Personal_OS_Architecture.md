@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.53, November 12, 2026 (the companion drive: Brief, server-side next steps, duties; v0.9.63)
+**Revision:** 6.54, November 12, 2026 (model levels, caps that fill through the day, Flex; v0.9.64)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -627,6 +627,13 @@ Opening the menu or a companion asks Spirit for a fresh check (at most every 5 m
 - *Task outputs at commit.* Start and end, questions, the document (a draft version) and the follow-up (first in the list) are applied by the server, not by Spirit. A duty check reports `found`: nothing new doubles the duty's interval (up to 8x); something new resets it and adds a deep analysis task.
 - *Spirit.* No longer adds follow-ups or asks for proposals. It shows a drafted Brief and proposals to review, and the states Waiting on you (Brief, or waiting with the reason), Done (no open objectives or duties), and a failed or missing next step.
 - *Retired:* the server no longer starts daily review drafts.
+
+**v0.9.64: model levels and paced caps (migration 039, worker drive-2).**
+- Each task has a level (`tier`): routine (duty checks, tidying, summaries) or deep (planning, analysis, documents). Routine tasks run on the companion's routine model (`work_settings.routine_profile`); deep tasks and the drive's own runs run on its main model.
+- Every OpenAI profile is also offered as `<id>-flex`, the same model on OpenAI Flex processing (half price, slower). A Flex request that is turned away (429, 503), unsupported (400) or slower than 60 seconds is sent once more at standard processing. The charge follows the tier OpenAI reports.
+- Each level may have a daily cap per companion. It accrues through the companion's day (one hour's share at once), so work spreads over 24 hours. Only self-started work (drive tasks, follow-ups, duty checks, next-step runs) waits for it; the owner's tasks need only the account caps.
+- Nothing is queued that the account caps cannot pay for, so runs no longer fail for the budget.
+- `work_status` reports each level's cap, spending, room and resume time. Spirit shows **Capped** with when it resumes.
 
 ### 11.2 Handoffs: Spirit as your delegate
 
