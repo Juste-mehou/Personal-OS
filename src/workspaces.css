@@ -15,3 +15,18 @@ html,body{height:100%;min-height:0;overflow:hidden}body{display:flex;flex-direct
 #pos-workspace-chrome.pos-header-collapsed{display:none}.pos-header-toggle{display:block;margin:0 auto;min-width:48px;height:22px;border:1px solid var(--border);border-radius:0 0 8px 8px;background:var(--bg2);color:var(--text);cursor:pointer}
 
 .pos-settings{max-width:520px}.pos-settings-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px}.pos-settings-head h2{margin:0}.pos-settings-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 0;border-top:1px solid var(--border)}.pos-settings-row>div{flex:1;min-width:200px;display:flex;flex-direction:column;gap:3px}.pos-settings-row small{color:var(--text3);font-size:12px}.pos-settings-saved{flex-basis:100%;min-height:0}
+/* Phone layout (v0.9.70): a compact top, day rows with the activity name readable, actions below. */
+@media(max-width:600px){
+#pos-workspace-chrome{padding:6px 10px 8px}
+.pos-chrome-top{flex-wrap:nowrap;align-items:center;justify-content:space-between;margin-bottom:6px}.pos-brand{min-width:0;flex:1 1 auto;overflow:hidden;padding-top:0}.pos-brand strong{font-size:17px}.pos-utilities{flex:0 0 auto;width:auto;flex-wrap:nowrap;justify-content:flex-end;margin-left:auto}
+.pos-utilities .pos-tool,.pos-launchers .pos-tool{min-height:32px;padding:5px 9px;font-size:11.5px}
+.pos-workspace-nav{gap:6px}
+.pos-launchers{flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start;scrollbar-width:none;padding-bottom:2px}.pos-launchers::-webkit-scrollbar{display:none}.pos-launchers .pos-tool{flex-shrink:0}
+.pos-workspace-tabs{flex-wrap:nowrap}.pos-tab{min-height:34px;padding:6px 10px}
+/* A day row: the text (time, activity, note) takes the whole first line; the time pill and buttons go below it. */
+[id^=entryrow-]>[aria-label="Edit entry"]{flex-wrap:wrap!important;row-gap:4px!important;align-items:center!important}
+[id^=entryrow-]>[aria-label="Edit entry"]>div{flex:1 1 calc(100% - 44px)!important;min-width:0!important;width:auto!important;max-width:none!important}
+[id^=entryrow-]>[aria-label="Edit entry"]>div>div:first-child{white-space:normal!important;overflow:visible!important}
+[id^=entryrow-]>[aria-label="Edit entry"]>span:not(.pos-screen-reader){margin-left:36px!important}
+[id^=entryrow-] .pos-activity-notes{width:auto!important;white-space:nowrap;min-height:0!important;padding:2px 8px!important;font-size:11.5px!important;margin-top:3px!important}
+}
