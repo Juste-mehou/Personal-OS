@@ -2,8 +2,9 @@
 // on Tuesday 2026-11-10 08:00 New York and a stand-in backend. A companion with ready tasks starts
 // them by itself; if nothing started 3 minutes after Spirit saw a ready task, it is shown as stuck.
 // Otherwise one that has not worked for 15 minutes is shown with why nothing is ready (on hold,
-// waiting on your answer, a spending limit) or that its list is empty; an empty list asks the
-// companion, once a day, to propose its next tasks. A running companion is not idle; Not now hides;
+// waiting on your answer, a spending limit). 038: an empty list is planned by the server (a Brief
+// draft or a next-step run); one that was not is shown as stuck, and Spirit no longer asks for
+// proposals itself. A running companion is not idle; Not now hides;
 // each companion carries its sign; the idle threshold is a setting.
 const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');
 const at='2026-11-10T13:00:00.000Z',hourAgo='2026-11-10T12:00:00.000Z';
@@ -35,19 +36,16 @@ const plans=()=>({
   const idle=()=>page.evaluate(()=>PersonalOSSpirit.companionQuestions().idle.map(i=>[i.companion,i.reason]).sort((a,b)=>a[0].localeCompare(b[0])));
   await page.evaluate(()=>PersonalOSSpirit.refreshQuestions({force:true}));
   // Ready work is not idle yet (it starts within a minute); the rest says why nothing is ready.
-  assert.deepEqual(await idle(),[['Blocked','blocked'],['Empty','empty'],['Failed','failed'],['Held','held'],['Limit','limit']],'a running companion and one with ready work are not idle');
+  assert.deepEqual(await idle(),[['Blocked','blocked'],['Empty','stuck'],['Failed','failed'],['Held','held'],['Limit','limit']],'a running companion and one with ready work are not idle');
   await page.evaluate(()=>PersonalOSSpirit.open('questions'));const shell=page.locator('.sp-shell');
   await shell.getByText('The companion worker is running, with a warning').waitFor();await shell.getByText('Web lookup is off for "openai"',{exact:false}).waitFor();
   await shell.locator('.sp-idle-item',{hasText:'Held · '}).getByText('Held has nothing ready: 2 on hold. Resume one in its list.').waitFor();
   await shell.locator('.sp-idle-item',{hasText:'Failed · '}).getByText('Failed has nothing ready: 1 whose last try failed. Next: "Reconcile the publications." failed with: MODEL_TIMEOUT',{exact:false}).waitFor();
   await shell.locator('.sp-idle-item',{hasText:'Blocked · '}).getByText('Blocked has nothing ready: 1 waiting on your answer.').waitFor();
   await shell.locator('.sp-idle-item',{hasText:'Blocked · '}).getByRole('button',{name:'See the questions'}).waitFor();
-  const empty=shell.locator('.sp-idle-item',{hasText:'Empty · '});await empty.getByText("Empty's list is empty. It has been asked to propose its next tasks",{exact:false}).waitFor();
-  await empty.getByRole('button',{name:'Give it a task'}).click();assert.equal(await shell.locator('.sp-new-task select').inputValue(),'c-empty');
-  // The empty list asked for proposals once, not again on the next check.
-  const asks=()=>calls.filter(c=>c.action==='work_run'&&c.draftTomorrow&&c.companionId==='c-empty');
-  for(let i=0;i<30&&!asks().length;i++)await page.waitForTimeout(100);assert.equal(asks().length,1);assert.equal(asks()[0].planningRevision,3);
-  await page.evaluate(()=>PersonalOSSpirit.refreshQuestions({force:true}));assert.equal(asks().length,1,'once a day');
+  const empty=shell.locator('.sp-idle-item',{hasText:'Empty · '});await empty.getByText("Empty has nothing ready and has not drafted its Brief for 15 minutes or more.",{exact:false}).waitFor();
+  // 038: the server plans; Spirit asks for nothing itself.
+  await page.waitForTimeout(500);assert.equal(calls.filter(c=>c.action==='work_run').length,0,'no proposals asked from the browser');
   // Ready work with nothing started for 3 minutes: stuck.
   await page.clock.fastForward('04:00');await page.evaluate(()=>PersonalOSSpirit.refreshQuestions({force:true}));
   assert.deepEqual((await idle()).find(x=>x[0]==='Stuck'),['Stuck','stuck']);
@@ -62,7 +60,7 @@ const plans=()=>({
   assert.equal(await page.evaluate(()=>PersonalOSSpirit.companionState('c-block').label),'Active');
   await page.evaluate(()=>PersonalOSSpirit.open('settings'));await page.locator('.sp-shell').getByLabel('Minutes without work before a companion counts as idle').waitFor();
   assert.equal(errors.length,0,errors.join('\n'));
-  console.log('PASS idle companions: ready work starts by itself (shown as stuck only if nothing started for 3 minutes); otherwise why nothing is ready (on hold, waiting on you, limit) or an empty list, which asks for proposals once a day; a running companion is not idle; Not now; signs; threshold setting');
+  console.log('PASS idle companions: ready work starts by itself (shown as stuck only if nothing started for 3 minutes); otherwise why nothing is ready (on hold, waiting on you, limit) or an empty list the server did not plan (stuck); no proposals asked from the browser; a running companion is not idle; Not now; signs; threshold setting');
   await ctx.close();
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

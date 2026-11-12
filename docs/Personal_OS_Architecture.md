@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.52, November 11, 2026 (a taken time: replace, move after, add then at any time; drafts approved into the list; v0.9.60)
+**Revision:** 6.53, November 12, 2026 (the companion drive: Brief, server-side next steps, duties; v0.9.63)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -611,6 +611,22 @@ Opening the menu or a companion asks Spirit for a fresh check (at most every 5 m
 **v0.9.60: a taken time, and drafts in a list.**
 - *When a proposed entry's time is taken* (a rule's entry or a calendar event), the pill offers **Replace it** (removes what overlaps, whatever its status, locked or confirmed), **Move it after** (puts it there and pushes what overlaps and what follows later, as far as needed, locked entries too, keeping their lock at the new time), **Add then** (splits the entry it lands in into two around it, notes on both parts, cost on the first; anything else it overlaps is pushed) and **Other time…**. For another time, the pill first says what is already there ("At 1 PM there is already Reading …; the choices below apply at 1 PM"), and the same three choices then apply at that time; a free time gets a plain **Add at …**. Before, choosing another time that was also taken failed, and the remaining buttons acted at the original time.
 - *Drafts in a list.* Proposed tasks (the daily draft, or the proposals asked for when a list is empty) are approved into the end of the list, in order, running on their own; their times are not asked for. A plan changed since the draft no longer blocks approval (Spirit's own saves changed it constantly, so drafts could never be approved); the review says the list has changed and that approving adds to it as it is now. The weekly review is approved the same way.
+
+**v0.9.63: the companion drive (migration 038).** A companion is never idle while it has work it can do on its own. Design: `docs/COMPANION_DRIVE.md`.
+- *Brief.* `document.brief` holds the role, what it may do alone, what always needs the owner, and a status (none, draft, approved). Objectives (achieve, with "done when" and priority) and duties (watch, study, upkeep, with an interval) are stored in `goals` with `kind`, so existing links (`goalId`, `goalIds`, context) still work. Old goals are marked `legacy` and hidden. The Goals tab is replaced by **Brief & reflections**.
+- *Server loop,* on every worker tick:
+  - due duties get a check task, first in the list, even while the companion works;
+  - a companion with nothing ready gets a **Brief run** (until its Brief is approved) or a **next-step run**;
+  - a next-step run is asked once per state of the plan per day (fingerprint of tasks, questions, objectives and Brief), at most 48 a day, with 3 tries on failure.
+- *Next-step output,* applied by the server:
+  - up to 5 tasks (objective or duty, model level, "done when", why no owner input is needed);
+  - up to 3 owner questions, which do not block;
+  - "objective reached" and Brief proposals, which the owner accepts or declines;
+  - the daily reflection;
+  - or "waiting on you" with the questions that block everything.
+- *Task outputs at commit.* Start and end, questions, the document (a draft version) and the follow-up (first in the list) are applied by the server, not by Spirit. A duty check reports `found`: nothing new doubles the duty's interval (up to 8x); something new resets it and adds a deep analysis task.
+- *Spirit.* No longer adds follow-ups or asks for proposals. It shows a drafted Brief and proposals to review, and the states Waiting on you (Brief, or waiting with the reason), Done (no open objectives or duties), and a failed or missing next step.
+- *Retired:* the server no longer starts daily review drafts.
 
 ### 11.2 Handoffs: Spirit as your delegate
 
