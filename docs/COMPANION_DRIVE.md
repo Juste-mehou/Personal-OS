@@ -1,6 +1,6 @@
 # Companion drive: never idle until done or blocked
 
-Design for every companion (Legal first). Status: sections 4 to 8, 10, 11 and 13 built in v0.9.63 (migration 038); section 9 (models and caps by tier, Flex) built in v0.9.64 (migration 039); the search savings come next.
+Design for every companion (Legal first). Status: sections 4 to 8, 10, 11 and 13 built in v0.9.63 (migration 038); section 9 (models and caps by tier, Flex) built in v0.9.64 (migration 039); the search savings and OpenAI-compatible providers built in v0.9.65 (migration 040).
 
 **How it is stored.** Objectives and duties live in the plan's `goals` collection with `kind: 'objective' | 'duty'`, so every existing link (tasks' `goalId`, questions' `goalIds`, the context a task sees) keeps working. The Brief is `document.brief`. When the Brief is approved, an objective that replaces an old goal takes over that goal's id; other old goals stay as hidden `legacy` records.
 
@@ -173,6 +173,8 @@ The search is about 80% of the cost, so the main levers are:
 - backoff when a source keeps showing nothing new (section 8);
 - several watch items covered in one search session;
 - reading known pages directly, with no search (for example, the monthly Visa Bulletin).
+
+**Running the comparison today.** Set a candidate as the routine (or main) model in Work routine for a day; Work history lists each run with its model and cost, and the results are in each task. For open models, add a profile to the `COMPANION_PROFILES` secret, for example `{"id":"flash","provider":"compatible","model":"deepseek-v4-flash","endpoint":"https://api.deepseek.com/v1/chat/completions","keyEnv":"DEEPSEEK_API_KEY","inputRate":0.15,"outputRate":0.6}` with the key in its own secret. A side-by-side tool (the same task on two models, graded blind) is not built yet.
 
 **Later comparison.** The same 6 to 8 real Legal tasks run on each candidate, the owner grades them blind, and Spirit shows the cost of each.
 - **Routine candidates:** Luna Flex, GPT-5 nano (if still offered), and very cheap open models such as Qwen3.7 Flash.
