@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.56, November 12, 2026 (buckets: balance between Work, Self and Relationships, and lasting records; v0.9.66)
+**Revision:** 6.57, November 12, 2026 (owner to-dos: [] lines planned by deadline and goal, with suggestions, swaps and calibration; v0.9.68)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -647,6 +647,14 @@ Opening the menu or a companion asks Spirit for a fresh check (at most every 5 m
   - the routine share within each bucket (default 25, 50, 75);
   - a daily floor of one meaningful task per bucket;
   - the records it keeps.
+
+**v0.9.68: owner to-dos (no migration; Spirit).** Design: `docs/OWNER_TODOS.md`.
+- A line starting with `[]` anywhere the owner writes (every place the review index covers, relationship notes, and "todo: ..." in Spirit chat) becomes a to-do once the note is saved; lines written before to-dos were turned on are left alone (fingerprints only).
+- `kernel/todos.js` reads the line without a model (effort, deadline, `!` hard, not before, time of day, fixed time, `@person`, `#goal`, whole or split, parts by indentation) and plans open to-dos across 28 days: tightest deadline first, goal importance next, hard deadlines aimed a day early, a daily to-do limit per weekday, blocks in the owner's usual hours for the activity, suggestions kept when still valid.
+- The day strip suggests blocks (Add, Adjust with effort, deadline and activity, Not now) and two times to offer for a to-do with someone (picked, then confirmed). It asks for a missing activity (choose or create), whether logged time was for a to-do, how a finished block went, and what to do with overdue, slipping or removed to-dos.
+- A hard deadline that does not fit suggests swaps: Spirit preloads and flexible activities first, never locked entries, calendar events or protected activities; declining the same activity three times in four weeks offers to protect it.
+- Done anywhere ticks `[]` to `[x]` in the note (and in an open editor). Estimates are multiplied by how long similar to-dos really took; a missing estimate is guessed from them.
+- To-dos sync in Spirit's store as one record per to-do (`todo:<id>`, newest edit wins), with their bookkeeping in `todos-meta`. Each has a `who` field (the owner) for delegation to companions later.
 
   All are adjustable in the Brief, next to 7 days of spending by bucket and level.
 - Among the companion's own ready tasks, the server starts the one from the bucket furthest behind its share today (stride scheduling). The owner's tasks and continuations come first, in list order. Runs record their bucket; planning runs count as Overhead.

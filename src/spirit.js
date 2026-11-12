@@ -41,6 +41,14 @@ const PersonalOSSpirit=(()=>{
  /* The server requires that a record's payload carries no other id than the record's own, so a
     rule is stored without its id; the record name ('rule:<id>') carries it. */
  const ruleRecord=({id,...rest})=>rest;
+ /* The to-dos' shared bookkeeping: lines already seen, activities learned, settings, repeating lines, declined swaps. */
+ function todoMeta(s){return {baselined:s.todoBaselined||null,seen:s.todoSeen||{},learn:s.todoLearn||{},settings:s.todoSettings||null,repeats:s.todoRepeats||{},declines:s.todoDeclines||{},protectAsked:s.todoProtectAsked||{}};}
+ function mergeTodoMeta(s,v){if(v.baselined&&(!s.todoBaselined||v.baselined<s.todoBaselined))s.todoBaselined=v.baselined;
+  s.todoSeen={...(v.seen||{}),...(s.todoSeen||{})};s.todoLearn={...(s.todoLearn||{})};for(const [k,x] of Object.entries(v.learn||{}))if(!s.todoLearn[k]||(x?.at||'')>(s.todoLearn[k].at||''))s.todoLearn[k]=x;
+  if(v.settings&&(!s.todoSettings||(v.settings.updatedAt||'')>(s.todoSettings.updatedAt||'')))s.todoSettings=v.settings;
+  s.todoRepeats={...(s.todoRepeats||{})};for(const [k,x] of Object.entries(v.repeats||{}))s.todoRepeats[k]={...x,...(s.todoRepeats[k]||{}),answered:!!(x?.answered||s.todoRepeats[k]?.answered)};
+  s.todoDeclines={...(s.todoDeclines||{})};for(const [k,d] of Object.entries(v.declines||{}))s.todoDeclines[k]=[...new Set([...(s.todoDeclines[k]||[]),...(Array.isArray(d)?d:[])])].sort();
+  s.todoProtectAsked={...(v.protectAsked||{}),...(s.todoProtectAsked||{})};return s;}
  const Memory={
   key(){return STORE_PREFIX+repo().info().id;},
   device(){return String(repo().deviceId||'device').replace(/[^A-Za-z0-9-]/g,'').slice(0,64)||'device';},
@@ -56,6 +64,9 @@ const PersonalOSSpirit=(()=>{
     else if(k==='settings'&&v&&typeof v==='object'){for(const f of SHARED)if(v[f]!==undefined)state.settings[f]=v[f];}
     /* One record per rule; the newest edit wins (a deleted rule is kept as a dated tombstone). */
     else if(k.startsWith('rule:')&&v&&typeof v==='object'){const id=k.slice(5),cur=state.rules[id];if(!cur||(v.updatedAt||'')>(cur.updatedAt||''))state.rules[id]={...v,id};}
+    /* Owner to-dos (spirit-todos.js): one record per to-do, the newest edit wins; their bookkeeping merges by union. */
+    else if(k.startsWith('todo:')&&v&&typeof v==='object'){const id=k.slice(5),cur=(state.todos??={})[id];if(!cur||(v.updatedAt||'')>(cur.updatedAt||''))state.todos[id]={...v,id};}
+    else if(k==='todos-meta'&&v&&typeof v==='object')mergeTodoMeta(state,v);
     /* Each device writes only its own decisions; the others are read to honour them everywhere. */
     else if(k.startsWith('decisions:')&&v&&typeof v==='object'){const dev=k.slice(10);
      if(dev===this.device()){for(const [date,ids] of Object.entries(v.rejected||{}))state.decisions.rejected[date]={...ids,...(state.decisions.rejected[date]||{})};
@@ -68,7 +79,7 @@ const PersonalOSSpirit=(()=>{
    return state;},
   load(){let s={};try{s=JSON.parse(localStorage.getItem(this.key())||'{}');}catch{}
    s.settings={...DEFAULTS,...(s.settings||{})};s.ledger??={};s.dismissed??={};s.unmuted??={};s.chat??=[];s.briefs??={};s.sent??=[];
-   s.calendars??={};s.undos??={};s.rules??={};s.decisions??={};s.decisions.rejected??={};s.decisions.suggestions??={};s.decisions.judged??={};s.decisions.dismissed??={};s.decisions.auto??={};s.exchanges??=[];s.qdrafts??={};s.later??={};s.peerDecisions={};
+   s.calendars??={};s.undos??={};s.rules??={};s.decisions??={};s.decisions.rejected??={};s.decisions.suggestions??={};s.decisions.judged??={};s.decisions.dismissed??={};s.decisions.auto??={};s.exchanges??=[];s.qdrafts??={};s.later??={};s.peerDecisions={};s.todos??={};s.todoSeen??={};s.todoLearn??={};s.todoRepeats??={};s.todoDeclines??={};s.todoProtectAsked??={};
    this.lastSynced=canon(this.synced());return this.merge(s,this.synced());},
   prune(state){const cut=addDays(today(),-45);for(const d of Object.keys(state.ledger))if(d<cut)delete state.ledger[d];
    for(const [k,dates] of Object.entries(state.dismissed)){state.dismissed[k]=dates.filter(d=>d>=cut);if(!state.dismissed[k].length)delete state.dismissed[k];}
@@ -87,6 +98,8 @@ const PersonalOSSpirit=(()=>{
      if(!mine){if(v?.deleted&&(v.updatedAt||'')<cut)continue;next[k]=v;}else next[k]=(mine.updatedAt||'')>=(v?.updatedAt||'')?ruleRecord(mine):v;continue;}
     if(k.endsWith(':'+dev)||date&&date<cut)continue;next[k]=v;}
    for(const [id,r] of Object.entries(state.rules))next['rule:'+id]??=ruleRecord(r);
+   for(const [id,t] of Object.entries(state.todos||{})){const v=cur['todo:'+id];next['todo:'+id]=!v||(t.updatedAt||'')>=(v.updatedAt||'')?t:v;}
+   if(state.todoBaselined||cur['todos-meta']){const m={...state};if(cur['todos-meta'])mergeTodoMeta(m,cur['todos-meta']);next['todos-meta']=todoMeta(m);}
    if(['rejected','suggestions','judged','dismissed','auto'].some(k=>Object.keys(state.decisions[k]||{}).length))next['decisions:'+dev]=state.decisions;
    if(Object.keys(state.dismissed).length)next['dismissed:'+dev]=state.dismissed;
    if(Object.keys(state.unmuted).length)next['unmuted:'+dev]=state.unmuted;
@@ -323,7 +336,8 @@ const PersonalOSSpirit=(()=>{
      a fresh one is written within seconds (see briefSoon). Dismissed comments stay hidden until then. */
   const basis=canon({p:proposals.map(p=>p.key||p.ruleId),c:confirms.map(c=>c.id),n:notices.map(n=>n.kind+':'+(n.count??'')+':'+(n.noteId||n.ruleId||''))});
   if(b?.text&&b.basis===basis&&b.v===BRIEF_V&&!b.dismissed)comments=[{kind:'brief',text:b.text,by:b.by,seen:!!b.seen}];
-  return {date,proposals,confirms,notices,comments,basis,count:proposals.length+confirms.length+notices.length+comments.filter(c=>!c.seen).length};}
+  let todos={suggestions:[],notices:[]};try{todos=Todos.day(date);}catch(e){console.warn('Spirit to-dos',e);}
+  return {date,proposals,confirms,notices,comments,basis,todos,count:proposals.length+confirms.length+notices.length+comments.filter(c=>!c.seen).length+todos.suggestions.filter(x=>!x.candidate||x.candidate===1).length+todos.notices.length};}
  function dismissComment(date){const b=mem.briefs[date];if(b){b.dismissed=true;remember();journal('action',`Comment dismissed for ${date}`);}}
  function seeComments(date){const b=mem.briefs[date];if(b&&!b.seen){b.seen=true;remember();UI.signal();}}
  function acceptProposal(date,ruleId,{auto=false}={}){const p=evaluate(date).proposals.find(x=>x.ruleId===ruleId);if(!p)return {ok:false,reason:'This proposal is no longer open.'};
@@ -1250,6 +1264,8 @@ ${list}`;
     is connected, directly otherwise), and each exchange is summarised in the journal. */
  const modelName=()=>Runtime.status.kind==='server'?Runtime.status.model||'the model server':Runtime.status.kind==='browser'?Runtime.engineModel||'the in-browser model':'no model';
  async function ask(question,{onToken,onTool,purpose='chat'}={}){const t0=Date.now(),used=[];lastBatch=null;
+  /* To-dos said in chat ("todo: …", "done with …", "push … to …", "… needs 2h more", "what's due"): no model needed. */
+  if(purpose==='chat'){let tc=null;try{tc=Todos.command(question);}catch(e){console.warn('Spirit to-do command',e);}if(tc){journal('conversation',question+' → '+tc.text);return {text:tc.text};}}
   const wi=purpose==='chat'?writingIntent(question):null;
   if(wi){const r=writingInWindow(wi),span=`between ${xe(PersonalOSKernel.minuteOfLogicalDay(wi.from,dayStartMin()))} and ${xe(PersonalOSKernel.minuteOfLogicalDay(wi.to,dayStartMin()))}${wi.date===today()?' today':' tomorrow'}`;
    const text=r.placed.length?`Added ${r.placed.length} writing ${r.placed.length===1?'slot':'slots'} of ${fmtDur(wi.minutes)} ${span}, for your notes on ${r.placed.map(x=>x.label+' ('+x.date+')').join(', ')}. What you write in them goes into those notes once you confirm them.${r.placed.length<wi.n?(r.open>r.placed.length?' There was no more free time in that window.':' That is every note waiting to be continued.'):''}`
@@ -1301,7 +1317,7 @@ ${list}`;
    el.replaceChildren(rows.length?h('ul',{class:'sp-now-list','aria-label':'What Spirit is doing'},rows):h('span',{class:'sp-muted',text:'Idle: nothing running or waiting.'}));
    clearTimeout(this.nowTimer);if(rows.length&&stage2Workspaces.isActive('spirit'))this.nowTimer=setTimeout(()=>this.renderNow(),1000);},
   renderStatus(){const el=this.host?.querySelector('.sp-runtime');if(el){el.textContent=Runtime.status.detail;el.dataset.kind=Runtime.status.kind;}},
-  render(){if(!this.host)return;if(!this['view_'+this.view])this.view='ask';const nq=companionQ.items.length+companionQ.reviews.length+companionQ.idle.length+companionQ.needs.length+companionQ.results.length+companionQ.drafts.filter(d=>d.draft).length+(companionQ.notes||[]).length,tabs=[['ask','Chat'],['questions','Companions'+(nq?' · '+nq:'')],['agenda','Coming up'],['rules','Rules'],['activity','Activity'],['settings','Settings']];
+  render(){if(!this.host)return;if(!this['view_'+this.view])this.view='ask';const nq=companionQ.items.length+companionQ.reviews.length+companionQ.idle.length+companionQ.needs.length+companionQ.results.length+companionQ.drafts.filter(d=>d.draft).length+(companionQ.notes||[]).length,tabs=[['ask','Chat'],['questions','Companions'+(nq?' · '+nq:'')],['todos','To-dos'],['agenda','Coming up'],['rules','Rules'],['activity','Activity'],['settings','Settings']];
    this.host.replaceChildren(h('header',{class:'sp-head'},h('div',{class:'sp-title'},this.icon(),h('strong',{text:'Spirit'}),h('span',{class:'sp-runtime','data-kind':Runtime.status.kind,text:Runtime.status.detail})),
     h('div',{class:'sp-now',role:'status','aria-live':'polite'}),
     h('nav',{class:'sp-tabs'},tabs.map(([id,t])=>h('button',{type:'button','aria-current':String(this.view===id||id==='ask'&&this.view==='send'||id==='activity'&&this.view==='reconcile'),onclick:()=>{this.view=id;this.render();}},t)))),
@@ -1563,6 +1579,7 @@ ${list}`;
     ...xs.map(x=>h('div',{class:'sp-ex'},h('small',{class:'sp-muted',text:`${x.label||'Model call'} · ${x.model} · ${seconds(x.ms)}${x.error?' · '+x.error:''}`}),
      ...x.messages.map(m=>h('div',{class:'sp-ex-msg','data-role':m.role},h('b',{text:role[m.role]||m.role}),h('pre',{text:m.content}))),
      h('div',{class:'sp-ex-msg','data-role':'reply'},h('b',{text:'Reply'}),h('pre',{text:x.reply||(x.error?'(no reply)':'(empty)')})))));},
+  view_todos(){return Todos.view(h,{rerender:()=>this.render(),toast:t=>this.toast(t)});},
   view_ask(){const wrap=h('div',{class:'sp-chat'}),logEl=h('div',{class:'sp-log'});
    if(!mem.chat.length)logEl.append(h('p',{class:'sp-muted',text:'Ask about your days, your patterns or how any part of the OS works. Examples: "How much did I sleep this week?", "What do I usually do on Fridays?", "How do locked entries work?", "Send Coach a summary of my training this week."'}));
    for(const m of mem.chat)logEl.append(this.bubble(m));
@@ -1717,16 +1734,26 @@ tailscale serve --bg 11434
  async function tick(){if(!ready()||ticking)return;ticking=true;try{const date=today(),changed=date!==lastDay;lastDay=date;await Agenda.runAll();
    UI.signal();if(changed&&stage2Workspaces.isActive('spirit'))UI.render();}catch(e){console.warn('Spirit tick failed',e);}finally{ticking=false;}}
  function pump(){try{if(ready()&&mem&&today()!==lastDay){tick();return;}Agenda.pump();}catch(e){console.warn('Spirit agenda',e);}}
+ /* ── owner to-dos (spirit-todos.js, docs/OWNER_TODOS.md) ────────────────── */
+ let todoChanged=false;
+ const Todos=SpiritTodos({repo,mem:()=>mem,today,nowMin,dayStartMin,log,planOf,taxonomy,label,toTime,xe,addDays,uuidFrom,journal,version:()=>dataVersion,
+  changed:()=>{dataVersion++;if(todoChanged)return;todoChanged=true;queueMicrotask(()=>{todoChanged=false;remember();UI.signal();if(stage2Workspaces.isActive('spirit')&&UI.view==='todos')UI.render();});},
+  freeGaps:d=>{const ds=toTime(dayStartMin());return freeGaps(d,ds,ds);},patterns:d=>{try{return analyze(d)||[];}catch{return [];}},placeEntry,
+  openEntry:(date,id,field)=>{if(field==='longNote'&&typeof stage2OpenActivityNotes==='function'){stage2OpenActivityNotes(id);return;}const row=document.getElementById('entryrow-'+id);if(row){row.scrollIntoView({block:'center'});(row.matches('[aria-label="Edit entry"]')?row:row.querySelector('[aria-label="Edit entry"]'))?.click();}else if(typeof stage2OpenActivityNotes==='function')stage2OpenActivityNotes(id);}});
+ /* Lines are read 3 seconds after the last change (so after a save, never mid-word), and only when writing changed. */
+ let todoTimer=null,todoRefs=null;
+ function scanTodosSoon(){clearTimeout(todoTimer);todoTimer=setTimeout(()=>{try{const snap=repo().snapshot(),refs=new Map(Object.entries(snap).filter(([k])=>k!=='spirit-v1'));
+   if(todoRefs&&mem.todoBaselined&&refs.size===todoRefs.size&&[...refs].every(([k,v])=>todoRefs.get(k)===v))return;todoRefs=refs;Todos.scan();}catch(e){console.warn('Spirit could not read to-dos',e);}},3000);}
  async function start(){for(let i=0;i<240&&!(ready()&&document.querySelector('.pos-launchers'));i++)await new Promise(r=>setTimeout(r,500));if(!ready())return;
-  try{mem=Memory.load();Memory.save(mem);/* copies memory kept only on this device by earlier versions into synced records */if(leader)importRecurring();UI.install();listenForSessions();claimLeadership();announce();Runtime.resolve().catch(()=>{});
+  try{mem=Memory.load();Memory.save(mem);/* copies memory kept only on this device by earlier versions into synced records */if(leader)importRecurring();UI.install();Todos.installChip();listenForSessions();claimLeadership();announce();Runtime.resolve().catch(()=>{});
    /* Give ↻ recurring entries a moment to materialize before evaluating rules around them. */
-   setTimeout(tick,6000);setInterval(pump,15000);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')tick();});
-   let workspace=repo().info().id;repo().subscribe(()=>{dataVersion++;briefSoon();try{const id=repo().info().id;if(id!==workspace){workspace=id;mem=Memory.load();Memory.save(mem);lastDay=null;tick();}else if(mem&&Memory.refresh(mem)&&stage2Workspaces.isActive('spirit'))UI.render();UI.signal();}catch{}});}
+   setTimeout(tick,6000);setTimeout(scanTodosSoon,4000);setInterval(pump,15000);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')tick();});
+   let workspace=repo().info().id;repo().subscribe(()=>{dataVersion++;briefSoon();scanTodosSoon();try{const id=repo().info().id;if(id!==workspace){workspace=id;mem=Memory.load();Memory.save(mem);lastDay=null;tick();}else if(mem&&Memory.refresh(mem)&&stage2Workspaces.isActive('spirit'))UI.render();UI.signal();}catch{}});}
   catch(e){console.warn('Spirit could not start',e);}}
  start();
  return {analyze:(d)=>analyze(d),planDay,undoPlan,nudges,briefing,ask,runTool,graduationCandidates,graduate,open:v=>UI.open(v),Runtime,get memory(){return mem;},
   rules:()=>rulesList(),takenAt,dayStartMin:()=>dayStartMin(),judgedAgainst,adjustEntry,addSuggested,suggestedAdd,redraftTask,workerGeneration,applyRunOutputs,draftTask,reviewDraft,companionSlot,companionClient,replyToRun,readRun,companionState:id=>companionQ.states.get(id)||null,startClock,clockOnPurpose,clockNotice,checkClock,startNow,idleOf,openNotes,scheduleWriting,settleWriting,writingIntent,writingInWindow,refreshQuestions,openReview,draftAnswer,draftWaiting,answerQuestion,companionQuestions:()=>companionQ,evidence,resolveRuleConflict,linkRuleEntry,importRecurring,retireRecurring,autoAdd,exchanges:()=>mem.exchanges.slice(),refreshCalendars,acceptCalendarEvent,linkCalendarEvent,activities:()=>activityList().sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))),applyCalendarChange,rejectCalendarEvent,calendarProposals:d=>calendarProposals(d,taxonomy()),reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
-  logSession,endSession,withSpiritId,get leader(){return leader;},ModelQueue,Agenda,JOBS,pump,tick,get session(){return session;},
+  todos:Todos,newRule:text=>{UI.editing={kind:'schedule',days:[],start:'',minutes:null,text};UI.open('rules');},logSession,endSession,withSpiritId,get leader(){return leader;},ModelQueue,Agenda,JOBS,pump,tick,get session(){return session;},
   judgeDay,dismissNote,dismissComment,now:()=>({...ModelQueue.list(),calendar:calendarReading}),openStrip:date=>{stripRequest=date;},takeStripRequest:date=>{if(stripRequest!==date)return false;stripRequest=null;return true;},
   discussNotice:(text)=>{mem.chat.push({role:'assistant',text,at:Date.now()});remember();UI.open('ask');}};
 })();
@@ -1781,9 +1808,10 @@ function Stage2SpiritDay({dateKey}){
  const [adjust,setAdjust]=g.useState(null);
  const S=window.PersonalOSSpirit;let info=null;try{info=S?.dayInfo?.(dateKey);}catch(e){console.warn('Spirit day strip',e);}
  if(!info)return null;/* The pill stays, even when nothing is left to see, so it does not vanish under the hand. */
- const empty=!info.proposals.length&&!info.confirms.length&&!info.notices.length&&!info.comments.length&&!asked;
+ const T=info.todos||{suggestions:[],notices:[]};
+ const empty=!info.proposals.length&&!info.confirms.length&&!info.notices.length&&!info.comments.length&&!asked&&!T.suggestions.length&&!T.notices.length;
  const e=g.createElement,refresh=()=>setVersion(v=>v+1),n=(k,one,many)=>k?k+' '+(k===1?one:many):null;
- const summary=[n(info.confirms.length,'to confirm','to confirm'),n(info.proposals.length,'proposal','proposals'),n(info.notices.length,'notice','notices'),n(info.comments.length,'comment','comments')].filter(Boolean).join(' · ');
+ const summary=[n(info.confirms.length,'to confirm','to confirm'),n(info.proposals.length,'proposal','proposals'),n(T.suggestions.length,'to-do','to-dos'),n(info.notices.length+T.notices.length,'notice','notices'),n(info.comments.length,'comment','comments')].filter(Boolean).join(' · ');
  const btn=(label,onClick,extra={})=>e('button',{type:'button',onClick,...extra},label);
  /* Opens the entry itself (its editor), not its notes. */
  const edit=id=>{setOpen(false);const row=document.getElementById('entryrow-'+id);if(!row)return;row.scrollIntoView({block:'center'});const t=row.matches('[aria-label="Edit entry"]')?row:row.querySelector('[aria-label="Edit entry"]');t?.click();};
@@ -1865,6 +1893,67 @@ function Stage2SpiritDay({dateKey}){
    x.kind==='judgment'&&x.add?adjustForm('j'+x.noteId,null,a=>S.addSuggested(dateKey,x.noteId,a),'Add'):null,
    x.kind==='conflict'&&x.overlapping?.length?conflictChoices({key:'rule:'+x.ruleId,what:x.label,start:x.start,minutes:x.minutes,overlapping:x.overlapping,run:o=>S.resolveRuleConflict(dateKey,x.ruleId,o),
      first:btn('Already there',()=>{const r=S.linkRuleEntry(dateKey,x.ruleId,x.overlapping[0].id);setMessage(r.ok?'':r.reason);refresh();},{'aria-label':'Already there: the '+x.overlapping[0].label+' entry counts for '+x.label,title:'The entry already there counts for this rule'})}):null)),
+  /* Owner to-dos (spirit-todos.js): suggested blocks, two times to offer for someone, and what Spirit asks. */
+  T.suggestions.map(x=>{const hm=m=>PersonalOSKernel.formatTime(((m%1440)+1440)%1440),key='t'+x.key,acts=S.activities();
+   const form=a=>adjust?.key===a.key&&e('div',{className:'sp-day-adjust'},
+    e('label',null,'Start ',e('input',{type:'time',value:adjust.start,'aria-label':'Start',onChange:ev=>setAdjust({...adjust,start:ev.target.value})})),
+    e('label',null,' End ',e('input',{type:'time',value:adjust.end,'aria-label':'End',onChange:ev=>setAdjust({...adjust,end:ev.target.value})})),
+    e('label',null,' Effort ',e('input',{value:adjust.effort,placeholder:'e.g. 6h','aria-label':'Effort in all',size:5,onChange:ev=>setAdjust({...adjust,effort:ev.target.value})})),
+    e('label',null,' Due ',e('input',{type:'date',value:adjust.deadline,'aria-label':'Deadline',onChange:ev=>setAdjust({...adjust,deadline:ev.target.value})})),
+    e('label',null,e('input',{type:'checkbox',checked:!!adjust.hard,'aria-label':'Hard deadline',onChange:ev=>setAdjust({...adjust,hard:ev.target.checked})}),' hard'),
+    e('select',{className:'sp-day-activity','aria-label':'Activity',value:adjust.activityId,onChange:ev=>setAdjust({...adjust,activityId:ev.target.value})},acts.map(o=>e('option',{key:o.id,value:o.id},o.path.join(' › ')))),
+    e('textarea',{rows:2,value:adjust.note,placeholder:'Note (optional)','aria-label':'Note',onChange:ev=>setAdjust({...adjust,note:ev.target.value})}),
+    e('div',{className:'sp-day-actions'},btn('Add',()=>{const r=S.todos.adjust(a.date,x.todoId,{start:adjust.start,end:adjust.end,note:adjust.note,effort:adjust.effort.trim()||null,deadline:adjust.deadline||null,hard:adjust.hard,activityId:adjust.activityId});setMessage(r.ok?'':r.reason);if(r.ok)setAdjust(null);refresh();},{className:'sp-day-accept'}),btn('Cancel',()=>setAdjust(null),{className:'sp-day-quiet'})));
+   const init=(k,d,st,mi)=>({key:k,date:d,start:hm(st),end:hm(st+mi),note:'',effort:'',deadline:x.deadline||'',hard:!!x.hard,activityId:S.todos.get(x.todoId)?.activityId||''});
+   if(x.candidates)return e('div',{key:key,className:'sp-day-item sp-day-proposal sp-day-todo','data-kind':'with'},
+    e('div',null,e('b',null,x.title+' with '+x.people.map(p=>'@'+p).join(', ')),e('small',null,'Two times to offer; pick the one that works, then confirm when they agree. '+x.why)),
+    x.candidates.map((c,i)=>e('div',{key:'c'+i,className:'sp-day-actions'},
+     btn('✓ '+c.when+' '+xe(c.start)+' – '+xe(c.start+c.minutes),()=>{const r=S.todos.accept(c.date,x.todoId,c.start,c.minutes);setMessage(r.ok?'':r.reason);refresh();},{className:'sp-day-accept','aria-label':'Offer '+c.when+' at '+xe(c.start)+' for '+x.title}),
+     btn('Adjust',()=>openAdjust(key+':'+i,init(key+':'+i,c.date,c.start,c.minutes)),{'aria-label':'Adjust the '+c.when+' time for '+x.title,'aria-expanded':String(adjust?.key===key+':'+i)}),
+     form({key:key+':'+i,date:c.date}))),
+    e('div',{className:'sp-day-actions'},btn('Not now',()=>{S.todos.notNow(dateKey,x.todoId);refresh();},{className:'sp-day-reject'})));
+   return e('div',{key:key,className:'sp-day-item sp-day-proposal sp-day-todo'},
+    e('div',null,e('b',null,xe(x.start)+' – '+xe(x.start+x.minutes)+' · '+x.title),e('small',null,(x.of>1?'block '+x.index+' of ~'+x.of+' · ':'')+x.why+' · '+x.label)),
+    e('div',{className:'sp-day-actions'},
+     btn('✓ Add',()=>{const r=S.todos.accept(dateKey,x.todoId,x.start,x.minutes);setMessage(r.ok?'':r.reason);refresh();},{className:'sp-day-accept','aria-label':'Add '+x.title+' at '+xe(x.start)}),
+     btn('Adjust',()=>openAdjust(key,init(key,dateKey,x.start,x.minutes)),{'aria-label':'Adjust '+x.title+' at '+xe(x.start),'aria-expanded':String(adjust?.key===key)}),
+     btn('Not now',()=>{S.todos.notNow(dateKey,x.todoId);refresh();},{className:'sp-day-reject','aria-label':'Not now: '+x.title})),
+    form({key,date:dateKey}));}),
+  T.notices.map((x,i)=>{const Td=S.todos,go=f=>()=>{const r=f();if(r&&r.ok===false&&r.reason)setMessage(r.reason);refresh();},dk='d'+(x.todoId||x.fp||i),newDate=choice[dk]||'',acts=S.activities();
+   const dateIn=label=>e('span',{className:'sp-day-time'},e('input',{type:'date','aria-label':label,value:newDate,onChange:ev=>setChoice({...choice,[dk]:ev.target.value})}),btn('Set',go(()=>{if(!newDate)return {ok:false,reason:'Choose a date.'};Td.setDeadline(x.todoId,newDate,null);}),{disabled:!newDate}));
+   const make=choice['m'+x.todoId];
+   return e('div',{key:'tn'+i,className:'sp-day-item sp-day-notice sp-day-todo','data-kind':x.kind},
+    e('div',null,e('b',null,x.text)),
+    e('div',{className:'sp-day-actions'},
+     x.kind==='todo-activity'?e('select',{className:'sp-day-activity','aria-label':'Activity for '+x.title,value:'',onChange:ev=>{if(ev.target.value){Td.setActivity(x.todoId,ev.target.value);refresh();}}},e('option',{value:''},'Choose the activity…'),acts.map(o=>e('option',{key:o.id,value:o.id},o.path.join(' › ')))):null,
+     x.kind==='todo-activity'&&!make?btn('Create one…',()=>{const t=Td.get(x.todoId);setChoice({...choice,['m'+x.todoId]:{name:t?.title||'',parent:Td.guessParent(t||{})||''}});}):null,
+     x.kind==='todo-missing'?btn('Done',go(()=>Td.done(x.todoId,{tickLine:false}))):null,
+     x.kind==='todo-missing'?btn('Dropped',go(()=>Td.drop(x.todoId))):null,
+     x.kind==='todo-missing'?btn('Keep it',go(()=>Td.keep(x.todoId)),{className:'sp-day-quiet'}):null,
+     x.kind==='todo-overdue'||x.kind==='todo-short'||x.kind==='todo-slip'?dateIn('New deadline for '+(Td.get(x.todoId)?.title||'')):null,
+     x.kind==='todo-slip'?btn('Make it hard',go(()=>{const t=Td.get(x.todoId);Td.setDeadline(x.todoId,t?.deadline,true);})):null,
+     x.kind==='todo-short'?btn('To-dos',()=>S.open('todos')):null,
+     ['todo-overdue','todo-check','todo-end'].includes(x.kind)?btn(x.kind==='todo-check'?'Finished':'Done',go(()=>Td.done(x.todoId)),{className:'sp-day-accept'}):null,
+     ['todo-check','todo-end'].includes(x.kind)?btn('+30m',go(()=>{Td.more(x.todoId,30);if(x.entryId)Td.onTrack(x.todoId,x.entryId);})):null,
+     ['todo-check','todo-end'].includes(x.kind)?btn('+1h',go(()=>{Td.more(x.todoId,60);if(x.entryId)Td.onTrack(x.todoId,x.entryId);})):null,
+     x.kind==='todo-end'?btn('On track',go(()=>Td.onTrack(x.todoId,x.entryId))):null,
+     x.kind==='todo-overdue'?btn('Drop',go(()=>Td.drop(x.todoId))):null,
+     x.kind==='todo-twins'?btn('One to-do',go(()=>Td.twins(x.todoId,true))):null,
+     x.kind==='todo-twins'?btn('Two',go(()=>Td.twins(x.todoId,false))):null,
+     x.kind==='todo-confirm'?btn('Confirmed',go(()=>Td.confirmWith(x.date,x.entryId)),{className:'sp-day-accept'}):null,
+     x.kind==='todo-confirm'?btn("Didn't work out",go(()=>Td.didntWork(x.date,x.entryId))):null,
+     x.kind==='todo-for'?btn('Yes',go(()=>Td.answerFor(x.date,x.entryId,x.todoId,true)),{className:'sp-day-accept'}):null,
+     x.kind==='todo-for'?btn('No',go(()=>Td.answerFor(x.date,x.entryId,x.todoId,false))):null,
+     x.kind==='todo-repeat'?btn('Make it a rule',()=>{const t=Td.answerRepeat(x.fp,true);refresh();if(t)S.newRule(t);},{className:'sp-day-accept'}):null,
+     x.kind==='todo-repeat'?btn('No',go(()=>Td.answerRepeat(x.fp,false))):null,
+     x.kind==='todo-swap'?btn('Swap',go(()=>Td.acceptSwap(x.todoId,x.date,x.entryId,x.start,x.minutes)),{className:'sp-day-accept','aria-label':'Swap '+x.replaces+' for the to-do'}):null,
+     x.kind==='todo-swap'?btn('Keep '+x.replaces,go(()=>Td.declineSwap(x.todoId,x.entryId,x.activityId))):null,
+     x.kind==='todo-protect'?btn('Protect it',go(()=>Td.answerProtect(x.activityId,true)),{className:'sp-day-accept'}):null,
+     x.kind==='todo-protect'?btn('No',go(()=>Td.answerProtect(x.activityId,false))):null),
+    x.kind==='todo-activity'&&make?e('div',{className:'sp-day-adjust'},
+     e('label',null,'Name ',e('input',{value:make.name,'aria-label':'New activity name',onChange:ev=>setChoice({...choice,['m'+x.todoId]:{...make,name:ev.target.value}})})),
+     e('label',null,' Under ',e('select',{value:make.parent,'aria-label':'Under',onChange:ev=>setChoice({...choice,['m'+x.todoId]:{...make,parent:ev.target.value}})},e('option',{value:''},'At the top'),acts.map(o=>e('option',{key:o.id,value:o.id},o.path.join(' › '))))),
+     e('div',{className:'sp-day-actions'},btn('Create and use it',go(()=>{const r=Td.createActivity(make.name,make.parent||null);if(r.ok){Td.setActivity(x.todoId,r.id);setChoice({...choice,['m'+x.todoId]:null});}return r;}),{className:'sp-day-accept'}),btn('Cancel',()=>setChoice({...choice,['m'+x.todoId]:null}),{className:'sp-day-quiet'}))):null);}),
   info.comments.map((c,i)=>e('div',{key:'c'+i,className:'sp-day-item sp-day-comment'},
    e('div',null,e('span',null,c.text),e('small',null,c.by==='model'?'Written by your local model':'From your rules')),
    e('div',{className:'sp-day-actions'},btn('Ask about this',()=>S.discussNotice('About '+dateKey+': '+c.text+'\n\nWhat would you like to know or change?')),btn('Dismiss',()=>{S.dismissComment(dateKey);refresh();})))),
