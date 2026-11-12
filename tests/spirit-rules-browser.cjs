@@ -89,7 +89,7 @@ const taxonomy=[node('health','Health','self',0,node('gym','Gym','self',1),node(
 
   // The Spirit tab: Chat, Rules, Settings; write a rule without a model.
   await page.evaluate(()=>PersonalOSSpirit.open('rules'));const shell=page.locator('.sp-shell');
-  assert.deepEqual(await shell.locator('.sp-tabs button').allTextContents(),['Chat','Companions','Coming up','Rules','Activity','Settings']);
+  assert.deepEqual(await shell.locator('.sp-tabs button').allTextContents(),['Chat','Companions','To-dos','Coming up','Rules','Activity','Settings']);
   await shell.getByText('Weekdays, gym at 07:00 (edited on the phone)').waitFor();
   await shell.getByRole('button',{name:'Add a rule'}).click();
   await shell.getByLabel('The rule in your words').fill('Saturdays, long walk at 09:00 for 90 minutes');
