@@ -15,7 +15,7 @@ const at=(hhmm)=>new Date(`2026-11-10T${hhmm}:00-05:00`).getTime();
   const page=await ctx.newPage(),errors=[],sent=[];page.on('pageerror',e=>errors.push(e.message));
   await page.route('http://localhost:11434/api/tags',r=>r.fulfill({json:{models:[{name:'qwen3.5:4b'}]}}));
   await page.route('http://localhost:11434/api/chat',async r=>{const body=r.request().postDataJSON();sent.push(body);
-   await r.fulfill({json:{message:{role:'assistant',content:JSON.stringify({notes:/2026-11-10/.test(body.messages[1].content)?[{text:'The evening is full after a 10-hour workday.',rule:'Keep evenings light after long workdays'}]:[]})}}});});
+   await r.fulfill({json:{message:{role:'assistant',content:JSON.stringify({notes:/2026-11-10/.test(body.messages[1].content)?[{text:'The evening is full after a 10-hour workday; a walk would help.',rule:'Keep evenings light after long workdays',add:{activity:'Self › Walking',start:'25:99'}}]:[]})}}});});
   await page.clock.install({time:at('09:00')});
   await page.goto('file://'+path.resolve(__dirname,'../dist/test.html'));await page.waitForFunction(()=>window.PersonalOSSpirit?.memory);
   await page.evaluate(async({taxonomy,day,tomorrow})=>{const repo=stage2Test.repository,app=stage2Test.app();app.set('taxonomy',taxonomy);app.set('settings',{...repo.read('settings'),dayStart:'06:30'});
@@ -57,7 +57,12 @@ const at=(hhmm)=>new Date(`2026-11-10T${hhmm}:00-05:00`).getTime();
   await page.evaluate(async()=>{await PersonalOSSpirit.Runtime.resolve();await PersonalOSSpirit.judgeDay('2026-11-10');await PersonalOSSpirit.judgeDay('2026-11-11');});
   const sys=sent.at(-1).messages[0].content;assert.match(sys,/against their own guidance/);assert.equal(sent.at(-1).format,'json');
   const notes=await page.evaluate(()=>PersonalOSSpirit.dayInfo('2026-11-10').notices.filter(n=>n.kind==='judgment').map(n=>n.text));
-  assert.deepEqual(notes,['The evening is full after a 10-hour workday.']);
+  assert.deepEqual(notes,['The evening is full after a 10-hour workday; a walk would help.']);
+  // The model's suggestion named no known activity and no valid time: Spirit repairs it (the activity
+  // named in the note, 30 minutes, the first free time after now) instead of only telling.
+  const add=await page.evaluate(()=>PersonalOSSpirit.dayInfo('2026-11-10').notices.find(n=>n.kind==='judgment').add);
+  assert.equal(add?.label,'Walk','a suggested entry, not just a note');const nowAt=await page.evaluate(()=>{const d=new Date(),m=d.getHours()*60+d.getMinutes();return m<PersonalOSSpirit.dayStartMin()?m+1440:m;});assert.ok(add.start>=nowAt+5,'in free time that has not passed: '+add.startTime);
+  assert.equal((+add.endTime.slice(0,2)*60+ +add.endTime.slice(3))-(+add.startTime.slice(0,2)*60+ +add.startTime.slice(3)),30);
   const calls=sent.length;await page.evaluate(()=>PersonalOSSpirit.judgeDay('2026-11-10'));assert.equal(sent.length,calls,'unchanged day and rules: not asked again');
   const synced=await page.evaluate(()=>Object.entries(stage2Test.repository.read('spirit-v1')).find(([k])=>k.startsWith('decisions:'))[1].judged['2026-11-10'].notes.length);assert.equal(synced,1);
   await page.evaluate(()=>PersonalOSSpirit.dismissNote('2026-11-10',PersonalOSSpirit.dayInfo('2026-11-10').notices.find(n=>n.kind==='judgment').noteId));

@@ -496,14 +496,24 @@ const PersonalOSSpirit=(()=>{
  /* "Keep in mind" rules: only a model can weigh them. On a device with a model server, Spirit checks
     today and tomorrow against them when the day or the rules change, and syncs its notes. */
  const judgmentRules=()=>rulesList().filter(r=>r.kind==='judgment'&&r.active!==false);
- function judgeKey(date){return canon({v:3,rules:judgmentRules().map(r=>r.text),day:log(date).map(e=>[e.activityId,e.startTime||'',e.durationMin,!!e.pending]),y:date===today()?summarize(addDays(date,-1),addDays(date,-1)).totalLogged:''});}
+ function judgeKey(date){return canon({v:4,rules:judgmentRules().map(r=>r.text),day:log(date).map(e=>[e.activityId,e.startTime||'',e.durationMin,!!e.pending]),y:date===today()?summarize(addDays(date,-1),addDays(date,-1)).totalLogged:''});}
  /* A note must say the day breaks the guidance or is at risk of it; one that says the day meets it
     (small models write those: "meets the minimum but…") is dropped. */
  function judgedAgainst(n){const v=String(n.verdict||'').toLowerCase().trim();if(v&&!/^(breaks|at risk|risk)$/.test(v))return false;
   const t=String(n.text).toLowerCase();return !(/\b(meets|satisfies|complies with|fulfil+s|is within|respects|is consistent with)\b/.test(t)&&!/\b(does not|doesn't|not|fails to)\s+(meet|satisf|compl|fulfil|respect)/.test(t));}
- /* What a keep-in-mind note suggests adding: a known activity, a valid time and minutes; else nothing. */
- function suggestedAdd(tax,a){if(!a||typeof a!=='object')return null;const id=resolveActivity(tax,String(a.activity||'').split(' › ').at(-1))||resolveActivity(tax,String(a.activity||''));const t=String(a.start||'');
-  if(!id||!/^\d{1,2}:\d{2}$/.test(t))return null;const m=Math.round(+a.minutes||0);if(!(m>=5&&m<=600))return null;return {activityId:id,start:PersonalOSSchedule.minute(t.padStart(5,'0'),dayStartMin()),minutes:m};}
+ /* What a keep-in-mind note suggests adding: a known activity and a free time, repaired rather than
+    dropped. The activity is matched from the model's name (leaf first, then each part of its path),
+    else from an activity named in the note or its guidance; a missing, past or busy time moves to the
+    nearest free slot that fits (minutes default to 30). Nothing fits: no suggestion. */
+ function namedActivity(tax,...texts){const t=' '+texts.join(' ').toLowerCase().replace(/[^a-z0-9]+/g,' ')+' ';let best=null;
+  for(const row of tax.values()){if(row.archived)continue;const l=row.label.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();if(l.length>2&&t.includes(' '+l+' ')&&(!best||l.length>best.l))best={id:row.id,l:l.length};}return best?.id||null;}
+ function suggestedAdd(tax,a,date=null,texts=[]){if(!a||typeof a!=='object')a={};const parts=String(a.activity||'').split(/\s*›\s*/).filter(Boolean).reverse();
+  const id=parts.map(x=>resolveActivity(tax,x)).find(Boolean)||resolveActivity(tax,String(a.activity||''))||namedActivity(tax,...texts);if(!id)return null;
+  let m=Math.round(+a.minutes||0);if(!(m>=5&&m<=600))m=30;const ds=dayStartMin(),t=String(a.start||''),want=/^\d{1,2}:\d{2}$/.test(t)?PersonalOSSchedule.minute(t.padStart(5,'0'),ds):null;
+  if(!date)return want==null?null:{activityId:id,start:want,minutes:m};
+  const gaps=freeGaps(date,toTime(ds),toTime(ds)).filter(([s,e])=>e-s>=m);if(!gaps.length)return null;
+  const from=want??gaps[0][0],fits=gaps.find(([s,e])=>s<=from&&from+m<=e);if(fits)return {activityId:id,start:from,minutes:m};
+  const near=gaps.map(([s,e])=>{const st=Math.min(Math.max(from,s),e-m);return {st,d:Math.abs(st-from)};}).sort((x,y)=>x.d-y.d)[0];return {activityId:id,start:near.st,minutes:m};}
  /* Adds what a note suggested (into free time only), then the note is done. */
  function addSuggested(date,noteId,{start,end,note}={}){const n=[mem.decisions,...Object.values(mem.peerDecisions||{})].map(d=>d?.judged?.[date]).filter(Boolean).flatMap(j=>j.notes||[]).find(x=>x.id===noteId);if(!n?.add)return {ok:false,reason:'That suggestion is gone.'};
   const ds=dayStartMin(),s0=start?PersonalOSSchedule.minute(start,ds):n.add.start,e0=end?PersonalOSSchedule.minute(end,ds):s0+n.add.minutes,dur=e0>s0?e0-s0:0;if(!dur)return {ok:false,reason:'The end must come after the start.'};
@@ -515,12 +525,12 @@ const PersonalOSSpirit=(()=>{
   const tax=taxonomy(),day=dayView(date).map(r=>`${r.time} ${r.path} (${r.status})`).join('\n')||'(nothing yet)',y=summarize(addDays(date,-1),addDays(date,-1));
   const nowTime=date===today()?toTime(nowMin()):date<today()?'after the day':'before the day starts';
   const sys=`You check one day of the person's schedule against their own guidance. Reply with a single JSON object and nothing else: {"notes":[{"verdict":"breaks|at risk","text":"...","rule":"...","add":{"activity":"...","start":"HH:MM","minutes":30}}]}.
-Add a note only when the day clearly goes against a piece of guidance ("breaks"), or something already in the day clearly puts it at risk ("at risk"). A day that meets the guidance gets no note, even if it only just meets it; do not add notes about what might happen or what could be better. Each note is one short, concrete sentence in plain words; "rule" repeats the guidance it concerns. When adding one entry to this day would fix it, give "add": an activity from the list exactly as written, a start time in free time that has not passed (now is ${nowTime}), and its minutes; otherwise leave "add" out. At most 3 notes. If nothing stands out, reply {"notes":[]}.`;
+Add a note only when the day clearly goes against a piece of guidance ("breaks"), or something already in the day clearly puts it at risk ("at risk"). A day that meets the guidance gets no note, even if it only just meets it; do not add notes about what might happen or what could be better. Each note is one short, concrete sentence in plain words; "rule" repeats the guidance it concerns. Give every note an "add": the one entry that would best fix it, as an activity from the list exactly as written, a start time in free time that has not passed (now is ${nowTime}), and its minutes. Leave "add" out only when the fix is to remove, move or shorten something already in the day. At most 3 notes. If nothing stands out, reply {"notes":[]}.`;
   const acts=[...tax.values()].filter(r=>!r.archived).map(r=>r.path.join(' › ')).slice(0,150);
   const user=`Guidance:\n${rules.map(r=>'- '+r.text).join('\n')}\n\nActivities: ${acts.join('; ')}\n\nDay: ${WEEKDAYS[weekday(date)]} ${date}\n${day}\n\nDay before: ${y.totalLogged} logged; `+y.byCategory.slice(0,5).map(c=>c.activity+' '+c.time).join(', ');
   let notes=[];const t0=Date.now();try{const r=await Runtime.chatServer([{role:'system',content:sys},{role:'user',content:user}],{tools:false,json:true,background:true,ms:120000,maxTokens:400,label:`Weighing ${date} against your keep-in-mind rules`});
    const m=String(r.content||'').replace(/<think>[\s\S]*?<\/think>/g,'').match(/\{[\s\S]*\}/);const j=m?JSON.parse(m[0]):{};
-   notes=(Array.isArray(j.notes)?j.notes:[]).filter(n=>n&&typeof n.text==='string'&&n.text.trim()&&judgedAgainst(n)).slice(0,3).map(n=>({id:uuidFrom('judge|'+date+'|'+n.text).slice(0,8),text:n.text.trim().slice(0,240),rule:typeof n.rule==='string'?n.rule.slice(0,240):'',add:suggestedAdd(tax,n.add)}));}
+   notes=(Array.isArray(j.notes)?j.notes:[]).filter(n=>n&&typeof n.text==='string'&&n.text.trim()&&judgedAgainst(n)).slice(0,3).map(n=>({id:uuidFrom('judge|'+date+'|'+n.text).slice(0,8),text:n.text.trim().slice(0,240),rule:typeof n.rule==='string'?n.rule.slice(0,240):'',add:suggestedAdd(tax,n.add,date,[n.text,n.rule||''])}));}
   catch(e){if(e?.name==='AbortError')return null;console.info('Spirit could not weigh the day',e.message);journal('model',`Tried to weigh ${date} against your keep-in-mind rules with ${modelName()}; it failed (${String(e.message).slice(0,80)})`);return null;}
   mem.decisions.judged[date]={key,at:new Date().toISOString(),notes};dataVersion++;remember();journal('model',`Weighed ${date} against your keep-in-mind rules with ${modelName()} in ${seconds(Date.now()-t0)}: ${notes.length?notes.length+' '+(notes.length===1?'note':'notes'):'nothing stood out'}`);return mem.decisions.judged[date];}
  function dismissNote(date,id){(mem.decisions.dismissed[date]??={})[id]=true;dataVersion++;remember();const n=(mem.decisions.judged[date]?.notes||[]).find(x=>x.id===id);journal('action',`Note dismissed for ${date}: "${n?.text||''}"`);}
