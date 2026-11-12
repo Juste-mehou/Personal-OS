@@ -37,6 +37,7 @@ from (values
   ('030 companions work through a list', exists(select 1 from fn where proname = 'automatic_window' and def like '%030%')),
   ('031 tasks are tried once per attempt', exists(select 1 from fn where proname = 'attempted')),
   ('037 edits do not stop work',   exists(select 1 from fn where proname = 'pos_companion_worker_v1' and def like '%secondPassOf%')),
-  ('038 companion drive',         exists(select 1 from fn where proname = 'apply_next') and exists(select 1 from fn where proname = 'pos_companion_worker_v1' and def like '%drive-next:%'))
+  ('038 companion drive',         exists(select 1 from fn where proname = 'apply_next') and exists(select 1 from fn where proname = 'pos_companion_worker_v1' and def like '%drive-next:%')),
+  ('039 model levels and caps',   exists(select 1 from fn where proname = 'tier_allows') and exists(select 1 from fn where proname = 'pos_companion_worker_v1' and def like '%tier_profile%'))
 ) as m(migration, installed)
 order by m.migration;

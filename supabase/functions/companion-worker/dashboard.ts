@@ -2,9 +2,9 @@
 // Paste this complete file into the Supabase companion-worker editor.
 /* Portable worker core: Node testable, Deno deployable. No browser secrets. */
 export const OUTPUT_TOKENS=1600;
-export const WORKER_VERSION='drive-1';
-/* The app reads this generation from the worker's status line to know what the deployed worker can do (51+: follow-ups and drafted tasks; 58+: the drive: next-step and Brief runs, found). */
-export const WORKER_GENERATION=58;
+export const WORKER_VERSION='drive-2';
+/* The app reads this generation from the worker's status line to know what the deployed worker can do (51+: follow-ups and drafted tasks; 58+: the drive: next-step and Brief runs, found; 59+: Flex variants for the routine level). */
+export const WORKER_GENERATION=59;
 function outputLimit(value){const n=value??OUTPUT_TOKENS;if(!Number.isInteger(n)||n<128||n>16000)throw Error('INVALID_OUTPUT_TOKEN_CONFIGURATION');return n;}
 function modelProblem(code,diagnostic){const error=Error(code);error.diagnostic=diagnostic;return error;}
 function responseDiagnostic(c,data,limit,text){
@@ -117,11 +117,15 @@ export function profileRegistry(env){
  let list;if(env.COMPANION_PROFILES){try{list=JSON.parse(env.COMPANION_PROFILES);}catch{throw Error('INVALID_PROFILE_JSON');}}
  else list=[{id:'openai',provider:'openai',model:env.COMPANION_MODEL,keyEnv:'OPENAI_API_KEY',inputRate:env.COMPANION_INPUT_USD_PER_MILLION,outputRate:env.COMPANION_OUTPUT_USD_PER_MILLION,...(env.COMPANION_WEB_SEARCH_MAX_CALLS?{webSearch:{maxCalls:env.COMPANION_WEB_SEARCH_MAX_CALLS}}:{})}];
  if(!Array.isArray(list)||!list.length||list.length>20)throw Error('INVALID_PROFILES');
+ /* 039: every OpenAI profile also comes as "<id>-flex", the same model on OpenAI's Flex processing
+    (half price, slower, sometimes busy), for the routine level. Unless that id is taken or too long. */
+ list=list.flatMap(p=>p&&p.provider==='openai'&&!p.serviceTier&&typeof p.id==='string'&&p.id.length<=35&&!p.id.endsWith('-flex')&&!list.some(q=>q?.id===p.id+'-flex')?[p,{...p,id:p.id+'-flex',serviceTier:'flex'}]:[p]);
  /* COMPANION_WEB_SEARCH_MAX_CALLS also applies to profiles in COMPANION_PROFILES that do not set
     webSearch themselves, when their provider supports web lookup (others are left as they are). */
  if(env.COMPANION_WEB_SEARCH_MAX_CALLS&&env.COMPANION_PROFILES)list=list.map(p=>p&&p.webSearch==null&&webAdapters[p?.provider]?{...p,webSearch:{maxCalls:env.COMPANION_WEB_SEARCH_MAX_CALLS}}:p);
  const profiles={},warnings=[];Object.defineProperty(profiles,'warnings',{value:warnings,enumerable:false});for(const p of list){
   if(!/^[a-z0-9_-]{1,40}$/.test(p.id)||!['openai','claude','local'].includes(p.provider)||typeof p.model!=='string'||!p.model||p.model.length>120)throw Error('INVALID_PROFILE');
+  if(p.serviceTier!=null&&(p.serviceTier!=='flex'||p.provider!=='openai'))throw Error('INVALID_PROFILE');
   if(p.keyEnv&&(typeof p.keyEnv!=='string'||! /^[A-Z][A-Z0-9_]{0,80}$/.test(p.keyEnv)||p.keyEnv.startsWith('SUPABASE_')||p.keyEnv.startsWith('COMPANION_')))throw Error('INVALID_PROVIDER_KEY_REFERENCE');
   const maxOutputTokens=outputLimit(p.maxOutputTokens);
   const local=p.provider==='local',inputRate=rate(p.inputRate,local),outputRate=rate(p.outputRate,local),key=p.keyEnv?env[p.keyEnv]:null;
@@ -136,9 +140,10 @@ export function profileRegistry(env){
 export function configuration(env){return Object.values(profileRegistry(env))[0];}
 const webCeiling=c=>c.webCeiling??c.webCalls??0;
 function usageDiagnostic(usage,c,calls){const n=v=>Number.isSafeInteger(v)&&v>=0?v:'unknown';return `worker=${WORKER_VERSION}; input=${n(usage?.input_tokens)}; inputBound=${n(c.inputBound||INPUT_TOKEN_BOUND)}; output=${n(usage?.output_tokens)}; outputLimit=${outputLimit(c.maxOutputTokens)}; webCalls=${n(calls)}; webAsked=${n(c.webCalls||0)}; webCeiling=${n(webCeiling(c))}`;}
-export function costCents(usage,c,webCalls=0){
+/* factor: 0.5 when OpenAI reports that Flex processed the request. */
+export function costCents(usage,c,webCalls=0,factor=1){
  if(!Number.isInteger(usage?.input_tokens)||!Number.isInteger(usage?.output_tokens)||usage.input_tokens<0||usage.output_tokens<0||usage.input_tokens>(c.inputBound||INPUT_TOKEN_BOUND)||usage.output_tokens>outputLimit(c.maxOutputTokens)||webCalls>webCeiling(c))throw modelProblem('INVALID_OR_EXCESS_USAGE',usageDiagnostic(usage,c,webCalls));
- return Math.ceil((usage.input_tokens*c.inputRate+usage.output_tokens*c.outputRate)/10000)+webCalls*WEB_CALL_CENTS;
+ return Math.ceil((usage.input_tokens*c.inputRate+usage.output_tokens*c.outputRate)*factor/10000)+webCalls*WEB_CALL_CENTS;
 }
 export function selectedFileContext(input){
  const keep=input?.mode==='activity'?input?.activity?.entry?.aiSources:undefined;
@@ -155,6 +160,7 @@ export async function callModel(c,input,fetcher=fetch){
   url='https://api.openai.com/v1/responses';headers.Authorization='Bearer '+c.key;
   body={model:c.model,store:false,instructions:policy,input:context,max_output_tokens:limit,text:{format:{type:'json_schema',name:'companion_session',strict:true,schema}}};
   if(web)body=webAdapters.openai.request({...body,instructions:withWeb(policy)},c.webCalls);
+  if(c.serviceTier==='flex')body.service_tier='flex';
  }else if(c.provider==='claude'){
   url='https://api.anthropic.com/v1/messages';headers['x-api-key']=c.key;headers['anthropic-version']='2023-06-01';
   body={model:c.model,max_tokens:limit,system:policy,messages:[{role:'user',content:context}],output_config:{format:{type:'json_schema',schema}}};
@@ -163,8 +169,16 @@ export async function callModel(c,input,fetcher=fetch){
   body={model:c.model,stream:false,max_tokens:limit,messages:[{role:'system',content:policy},{role:'user',content:context}],response_format:{type:'json_schema',json_schema:{name:'companion_session',strict:true,schema}}};
  }
  if(new TextEncoder().encode(JSON.stringify(body)).length>70000)throw Error('CONTEXT_TOO_LARGE');
- // No automatic retry, redirect, fallback provider or credential forwarding.
- const response=await fetcher(url,{method:'POST',headers,body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(c.provider==='local'?90000:75000)});
+ // No redirect, fallback provider or credential forwarding. One exception (039): a Flex request that
+ // OpenAI turns away as busy (429, 503), does not offer for this model (400), or that takes over 60
+ // seconds, is sent once more at standard processing, so routine work is not lost to Flex capacity.
+ let response,fellBack=false;
+ if(body.service_tier==='flex'){
+  try{response=await fetcher(url,{method:'POST',headers,body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(60000)});}
+  catch(e){if(!['TimeoutError','AbortError'].includes(e.name))throw e;response=null;}
+  if(!response||[400,408,429,503].includes(response.status)){fellBack=true;delete body.service_tier;response=null;}
+ }
+ if(!response)response=await fetcher(url,{method:'POST',headers,body:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(c.provider==='local'?90000:fellBack?55000:75000)});
  if(!response.ok)throw Error('MODEL_HTTP_'+response.status);
  const data=await response.json();let text,usage;
  if(c.provider==='openai'){
@@ -184,14 +198,15 @@ export async function callModel(c,input,fetcher=fetch){
  output=fitOutput(output);
  const read=web?webAdapters[c.provider].read(data):null;if(read&&read.calls>webCeiling(c))throw modelProblem('INVALID_OR_EXCESS_USAGE',usageDiagnostic(usage,c,read.calls));
  if(read)output=withSources(output,read);
- return {output,usage:{input_tokens:usage?.input_tokens,output_tokens:usage?.output_tokens,response_id:data.id,...(read?{web_search_calls:read.calls,web_sources:read.sources.length}:{})},chargedCents:costCents(usage,c,read?.calls||0)};
+ const flex=c.provider==='openai'&&data.service_tier==='flex';
+ return {output,usage:{input_tokens:usage?.input_tokens,output_tokens:usage?.output_tokens,response_id:data.id,...(read?{web_search_calls:read.calls,web_sources:read.sources.length}:{}),...(c.serviceTier?{service_tier:flex?'flex':'standard',...(fellBack?{flex_fell_back:true}:{})}:{})},chargedCents:costCents(usage,c,read?.calls||0,flex?0.5:1)};
 }
 export function createWorker(env,fetcher=fetch){
  const executor=env.COMPANION_EXECUTOR_ID||'cloud';
  async function rpc(body){const response=await fetcher(env.SUPABASE_URL+'/rest/v1/rpc/pos_companion_worker_v1',{method:'POST',headers:{'content-type':'application/json',apikey:env.SUPABASE_SERVICE_ROLE_KEY,Authorization:'Bearer '+env.SUPABASE_SERVICE_ROLE_KEY},body:JSON.stringify({p_request:{...body,executorId:executor}}),signal:AbortSignal.timeout(18000)});if(!response.ok)throw Error('WORKER_RPC_'+response.status);return response.json();}
  return async function tick(){
   let profiles;try{profiles=profileRegistry(env);}catch(e){await rpc({action:'dispatch',ready:false,model:'',profiles:{},error:e.message});return {ready:false,workerVersion:WORKER_VERSION};}
-  const catalog=Object.fromEntries(Object.entries(profiles).map(([id,p])=>[id,{provider:p.provider,model:p.model,reservationCents:p.reservationCents,activityRuns:true,planningDrafts:true,automaticActivities:true,weeklyDrafts:true,...(p.webCalls?{webSearch:p.webCalls}:{})}]));
+  const catalog=Object.fromEntries(Object.entries(profiles).map(([id,p])=>[id,{provider:p.provider,model:p.model,reservationCents:p.reservationCents,activityRuns:true,planningDrafts:true,automaticActivities:true,weeklyDrafts:true,...(p.webCalls?{webSearch:p.webCalls}:{}),...(p.serviceTier?{serviceTier:p.serviceTier}:{})}]));
   const legacy=profiles['cloud.openai'];
   await rpc({action:'dispatch',ready:true,model:`Provider profiles · ${WORKER_VERSION} · g${WORKER_GENERATION}`,profiles:catalog,error:profiles.warnings?.length?profiles.warnings.join('; ').slice(0,300):null});
   const {job}=await rpc({action:'claim',profiles:catalog,...(legacy?{reservationCents:legacy.reservationCents,model:legacy.model}:{})});if(!job)return {workerVersion:WORKER_VERSION,ready:true,processed:false};
