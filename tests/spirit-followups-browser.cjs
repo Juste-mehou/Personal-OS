@@ -29,8 +29,10 @@ const e=(id,date,start,extra={})=>({id,title:'Work',categoryId:'work',date,start
   assert.equal(acts().filter(a=>a.followUpOf).length,0,'Spirit adds no follow-up itself');
   assert.equal(await page.evaluate(()=>PersonalOSSpirit.companionQuestions().notes.length),0);
   await page.evaluate(()=>PersonalOSSpirit.open('questions'));const shell=page.locator('.sp-shell');
+  // Let Spirit's own refresh settle, so the next render does not clear what is typed.
+  await shell.locator('.sp-new-task').waitFor();await page.evaluate(()=>PersonalOSSpirit.refreshQuestions({force:true}));await page.waitForTimeout(600);
   // A task in a line: sent to Legal to draft; nothing runs on its own before review.
-  const card=shell.locator('.sp-new-task');await card.getByLabel('The task in a line').fill('timeline of all USCIS notices as a table');
+  const card=shell.locator('.sp-new-task');await card.getByLabel('The task in a line').fill('timeline of all USCIS notices as a table');assert.equal(await card.getByLabel('The task in a line').inputValue(),'timeline of all USCIS notices as a table');
   await card.getByRole('button',{name:'Send for drafting'}).click();await page.getByText('Sent. The draft comes back here for your review.').waitFor();
   const t=acts().find(a=>a.taskDraft);assert.deepEqual([t.note,t.autoRun,t.status,t.duration],['Draft this task: timeline of all USCIS notices as a table',false,'planned',30]);
   const run=calls.find(c=>c.action==='work_run');assert.deepEqual([run.activityId,run.planningRevision],[t.id,store['c-legal'].revision]);
