@@ -1,4 +1,5 @@
 // Owner to-dos (src/kernel/todos.js): reading `[]` lines without a model, and planning them.
+import {timeOrder,orderProblems} from '../src/kernel/schedule.js';
 import {readTodoText,readTodoLines,todoLine,setTodoDone,findTodoLine,todoFingerprint,todoKind,planTodos,swapCandidates,todoCalibration,guessEffort} from '../src/kernel/todos.js';
 const results=[];const check=(name,ok,detail='')=>{results.push(!!ok);if(!ok||process.env.VERBOSE)console.log((ok?'PASS ':'FAIL ')+name+(ok?'':'\n  '+detail));};
 const T='2026-11-12';// a Thursday
@@ -155,4 +156,12 @@ const cal=todoCalibration(closed);
 check('calibration: median ratio, from 3 to-dos on',cal.w?.factor===1.4&&cal.w.n===3&&!cal.r,JSON.stringify(cal));
 check('effort guess from similar to-dos, else the default',guessEffort('w',closed)===90&&guessEffort('z',closed)===60);
 
+// 8. Time order of a day (src/kernel/schedule.js).
+const E=(id,s,m,x={})=>({id,startTime:s,durationMin:m,requestedDurationMin:m,...x});
+const unordered=[E('read','18:00',60),E('gym','12:00',60),E('flow',null,30),E('doc','15:00',30,{locked:true})];
+check('timeOrder: by start time, untimed entries follow their predecessor',timeOrder(unordered,'06:00').map(e=>e.id).join()==='gym,flow,doc,read');
+const pr=orderProblems(unordered,'06:00');
+check('orderProblems: names what shows elsewhere only because of the order',pr.some(x=>x.id==='gym'&&x.requested===720)&&!pr.some(x=>x.id==='doc'),JSON.stringify(pr));
+check('a day in order has no problems, even with overlaps',orderProblems([E('a','09:00',90),E('b','10:00',60)],'06:00').length===0);
+check('after midnight belongs to the end of the day',timeOrder([E('late','00:30',30),E('eve','22:00',60)],'06:00').map(e=>e.id).join()==='eve,late');
 const failed=results.filter(x=>!x).length;console.log(`${results.length-failed}/${results.length} to-do kernel checks pass`);if(failed)process.exit(1);

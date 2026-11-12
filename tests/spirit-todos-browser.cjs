@@ -70,7 +70,8 @@ const T='2026-11-12';
   const gsug=(await S(()=>PersonalOSSpirit.dayInfo('2026-11-12'))).todos.suggestions.find(x=>x.title==='gather letters');
   if(gsug){await strip.getByRole('button',{name:'Adjust gather letters at '}).first().click();
    await strip.getByLabel('Start').fill('16:00');await strip.getByLabel('End').fill('16:45');await strip.getByLabel('Effort in all').fill('3h');
-   await strip.locator('.sp-day-adjust').getByRole('button',{name:'Add'}).click();
+   assert.deepEqual(await strip.locator('.sp-day-todo').filter({has:page.locator('.sp-day-adjust')}).getByRole('button').allTextContents(),['Add on Today at 16:00','Cancel'],'one Add while adjusting, saying where the block goes');
+   await strip.locator('.sp-day-adjust').getByRole('button',{name:'Add on Today at 16:00'}).click();
    await page.waitForFunction(id=>stage2Test.repository.read('log:2026-11-12').some(e=>e.todoId===id&&e.startTime==='16:00'&&e.durationMin===45&&e.todoAdjusted),parts.id);
    assert.equal((await byTitle('gather letters')).effort.minutes,180);
    console.log('PASS Adjust: another time and length, and a new effort for the whole to-do');}
@@ -169,7 +170,35 @@ const T='2026-11-12';
   await page.clock.runFor(4000);await page.waitForFunction(()=>PersonalOSSpirit.todos.list().some(t=>t.title==='automatic one'),null,{timeout:10000});
   console.log('PASS a saved note is read by itself a few seconds later');
 
-  // 17. Calibration: three writing to-dos that took 1.5x their estimate; the next estimate is multiplied, and one without an estimate is guessed from them.
+  // 17. Adjust to another day: the block is created on that day, and the strip says where it went. The To-dos tab plans one too.
+  await page.getByRole('tab',{name:'Daily schedule'}).click().catch(()=>{});await strip.waitFor();if(await toggle.getAttribute('aria-expanded')!=='true')await toggle.click();
+  await page.evaluate(()=>PersonalOSSpirit.todos.create('slides writing 1h in 5d'));await reopen();
+  const slides=strip.locator('.sp-day-todo').filter({hasText:'slides writing'}).first();await slides.waitFor();
+  assert.deepEqual(await slides.getByRole('button').allTextContents(),['✓ Add','Adjust','Not now']);
+  await slides.getByRole('button',{name:/^Adjust/}).click();await slides.getByRole('button',{name:'Cancel'}).click();
+  assert.deepEqual(await slides.getByRole('button').allTextContents(),['✓ Add','Adjust','Not now'],'Cancel brings the row back');
+  await slides.getByRole('button',{name:/^Adjust/}).click();
+  await slides.getByLabel('Activity').selectOption('admin');await slides.getByLabel('Deadline',{exact:true}).fill('2026-11-19');await slides.getByLabel('Hard deadline').check();
+  await slides.getByLabel('Day').selectOption('2026-11-13');await slides.getByLabel('Start').fill('14:00');await slides.getByLabel('End').fill('14:45');
+  assert.deepEqual(await slides.getByRole('button').allTextContents(),['Add on Tomorrow at 14:00','Cancel']);
+  await slides.getByRole('button',{name:'Add on Tomorrow at 14:00'}).click();
+  await strip.locator('.sp-day-message').filter({hasText:'Added on Tomorrow at 14:00.'}).waitFor();
+  assert.ok(await S(()=>stage2Test.repository.read('log:2026-11-13').some(e=>e.startTime==='14:00'&&e.durationMin===45&&e.note==='slides writing'&&e.todoId)),'created on the next day');
+  assert.ok((await S(()=>stage2Test.repository.read('log-index'))).includes('2026-11-13'));
+  const sl=await byTitle('slides writing');assert.deepEqual([sl.activityId,sl.deadline,sl.hard],['admin','2026-11-19',true],'activity, deadline and hard saved from the form');
+  assert.ok(await S(()=>stage2Test.repository.read('log:2026-11-13').some(e=>e.startTime==='14:00'&&e.activityId==='admin')),'the block uses the chosen activity');
+  await page.evaluate(()=>PersonalOSSpirit.todos.create('poster writing 30m in 4d'));await reopen();
+  const poster=strip.locator('.sp-day-todo').filter({hasText:'poster writing'}).first();await poster.waitFor();await poster.getByRole('button',{name:'Not now: poster writing'}).click();
+  await page.waitForFunction(()=>!PersonalOSSpirit.dayInfo('2026-11-12').todos.suggestions.some(x=>x.title==='poster writing'));
+  assert.ok(await S(()=>{const t=PersonalOSSpirit.todos.list().find(t=>t.title==='poster writing');return t.skip['2026-11-12']&&PersonalOSSpirit.todos.plan().status[t.id].placed===30;}),'Not now skips today; the work is planned on another day');
+  await page.evaluate(()=>PersonalOSSpirit.open('todos'));
+  const row=page.locator('.sp-todo').filter({hasText:'slides writing'});await row.getByRole('button',{name:'Edit'}).click();
+  await page.getByLabel('Day of the block').selectOption('2026-11-14');await page.getByLabel('Block start').fill('10:00');await page.getByLabel('Block end').fill('10:30');
+  await page.getByRole('button',{name:'Add the block'}).click();await page.locator('.sp-todo-flash').filter({hasText:'added on Sat, Nov 14 at 10:00.'}).waitFor();
+  assert.ok(await S(()=>(stage2Test.repository.read('log:2026-11-14')||[]).some(e=>e.startTime==='10:00'&&e.durationMin===30&&e.todoId)));
+  console.log('PASS Adjust to another day creates the block on that day (one Add, saying where); the To-dos tab plans a block on any day too');
+
+  // 18. Calibration: three writing to-dos that took 1.5x their estimate; the next estimate is multiplied, and one without an estimate is guessed from them.
   await page.evaluate(async()=>{const T=PersonalOSSpirit.todos,repo=stage2Test.repository,rows=[...repo.read('log:2026-11-11')||[]];
    for(let i=0;i<3;i++){const t=T.create('calibration piece '+i+' writing 1h').todo;rows.push({id:'cal'+i,activityId:'writing',startTime:String(8+i*2).padStart(2,'0')+':00',durationMin:90,requestedDurationMin:90,locked:false,pending:false,note:null,cost:null,loggedAt:'2026-11-11T12:00:00.000Z',todoId:t.id});}
    stage2Test.app().set('log:2026-11-11',rows);await repo.flush();for(const t of T.list().filter(t=>/^calibration piece/.test(t.title)))T.done(t.id);});

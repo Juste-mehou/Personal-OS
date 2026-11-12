@@ -141,3 +141,4 @@ details.sp-rule>summary{list-style:none}details.sp-rule>summary::-webkit-details
 .sp-todo-bar span[data-full=true]{background:var(--warn-tc,#8a651c)}.sp-todo-bar small{font-size:9.5px;color:var(--text3)}
 .sp-todo-short{color:var(--red-tc,#a52d27);font-size:12.5px}.sp-todo-settings{margin-top:16px}.sp-todo-settings .sp-row{display:flex;flex-wrap:wrap;gap:6px}.sp-todo-settings .sp-row input{width:52px}
 .sp-chips{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0}.sp-chips .sp-mini{margin:0}
+.sp-todo-flash{color:#2f7d62;font-weight:500;margin:4px 0 8px}
