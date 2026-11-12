@@ -31,9 +31,9 @@ const doc=()=>({roots:[{id:'work',name:'Work'},{id:'relationships',name:'Relatio
   await page.locator('.pos-launchers').getByRole('button',{name:'Companions'}).click();const item=page.getByRole('menuitem',{name:'Legal'});await (await item.count()?item:page.getByRole('button',{name:/^Legal/})).click();
   const shell=page.locator('.cp-shell'),list=shell.locator('.cp-next .cp-queue-item');await list.nth(2).waitFor();
   const order=async()=>(await list.locator('.cp-queue-what').allTextContents());
-  // One header, Tasks, Goals and Questions; the menu keeps what is used by hand.
+  // One header, Tasks, Brief and Questions; the menu keeps what is used by hand.
   assert.equal(await shell.locator('.cp-header h2').textContent(),'Legal');
-  assert.deepEqual(await shell.locator('.cp-views button').allTextContents(),['Tasks','Goals','Questions · 1']);
+  assert.deepEqual(await shell.locator('.cp-views button').allTextContents(),['Tasks','Brief','Questions · 1']);
   await shell.locator('.cp-menu summary').click();
   assert.deepEqual(await shell.locator('.cp-menu-list button').allTextContents(),['Taxonomy','Instructions','Work routine','Work history','Change history','New companion']);
   await shell.locator('.cp-menu summary').click();

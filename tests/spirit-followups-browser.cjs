@@ -1,7 +1,6 @@
 // Follow-ups and drafted tasks (v0.9.51), in the built app with the clock fixed on Tuesday 2026-11-10
 // 08:00 New York and a stand-in backend. When a companion finishes an entry and says a next step
-// remains, Spirit adds it at the companion's next free time, running on its own, tagged, and leaves
-// the owner a note; once only, and at most 3 in a row. A one-line task goes to the companion, whose
+// remains, the server adds it (038; Spirit no longer does). A one-line task goes to the companion, whose
 // AI drafts the full assignment; it shows in Spirit for review, and Approve makes it ready to run.
 const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');
 const at='2026-11-10T12:50:00.000Z';
@@ -25,22 +24,15 @@ const e=(id,date,start,extra={})=>({id,title:'Work',categoryId:'work',date,start
   await page.goto('file://'+path.resolve(__dirname,'../dist/test.html'));await page.waitForFunction(()=>window.PersonalOSSpirit?.memory);
   await page.evaluate(()=>{const t=stage2Test.sync.transport;t.config={url:'https://proj.supabase.co',key:'k'};t.session={access_token:'t',refresh_token:'r',expires_at:Date.now()/1000+3600,user:{id:'u'}};});
   await page.evaluate(()=>PersonalOSSpirit.refreshQuestions({force:true}));
-  // The follow-up: first in the companion's list (it carries on with it next), on its own, tagged, with a note.
-  const acts=()=>store['c-legal'].document.activities,fu=acts().filter(a=>a.followUpOf);
-  assert.equal(fu.length,1,'one follow-up; the 4th in a row is not added');const f=fu[0];
-  assert.deepEqual([f.followUpOf,f.followUpOfEntry,f.date,f.start,f.duration,f.autoRun,f.spiritAdded,f.status],['r1','src','2026-11-10','00:00',30,true,true,'planned']);assert.equal(acts().find(a=>a.id==='busy').start,'00:01','the rest of the list follows');
-  assert.match(f.note,/^Put the 4 notices in a dated table\.\nThen check gaps\.\n\n\(Follow-up of "Work" on 2026-11-10 at 07:00; added by Spirit\.\)$/);
-  assert.equal(acts().find(a=>a.id==='f3').followUpStopped,'r3');
-  const notes=await page.evaluate(()=>PersonalOSSpirit.companionQuestions().notes.map(n=>n.text));
-  assert.deepEqual(notes,['Legal finished "Work" and continues next with: Put the 4 notices in a dated table.','Legal suggested another follow-up of "Work" 2026-11-09, but 3 in a row have been added already; plan it yourself if you want it.']);
-  await page.evaluate(()=>PersonalOSSpirit.refreshQuestions({force:true}));assert.equal(acts().filter(a=>a.followUpOf).length,1,'not added twice');
-  assert.equal(await page.evaluate(()=>PersonalOSSpirit.companionQuestions().notes.length),2,'notes not repeated');
-  // The notes show in Spirit › Companions and go away with OK.
-  await page.evaluate(()=>PersonalOSSpirit.open('questions'));const shell=page.locator('.sp-shell'),ns=shell.locator('.sp-notes');
-  await ns.getByText('Legal finished "Work" and continues next with',{exact:false}).waitFor();
-  await ns.locator('.sp-note').first().getByRole('button',{name:'OK'}).click();await shell.locator('.sp-note').nth(0).waitFor();assert.equal(await shell.locator('.sp-note').count(),1);
+  // 038: follow-ups are added by the server when a run ends (tests/companion-drive.mjs); Spirit adds none.
+  const acts=()=>store['c-legal'].document.activities;
+  assert.equal(acts().filter(a=>a.followUpOf).length,0,'Spirit adds no follow-up itself');
+  assert.equal(await page.evaluate(()=>PersonalOSSpirit.companionQuestions().notes.length),0);
+  await page.evaluate(()=>PersonalOSSpirit.open('questions'));const shell=page.locator('.sp-shell');
+  // Let Spirit's own refresh settle, so the next render does not clear what is typed.
+  await shell.locator('.sp-new-task').waitFor();await page.evaluate(()=>PersonalOSSpirit.refreshQuestions({force:true}));await page.waitForTimeout(600);
   // A task in a line: sent to Legal to draft; nothing runs on its own before review.
-  const card=shell.locator('.sp-new-task');await card.getByLabel('The task in a line').fill('timeline of all USCIS notices as a table');
+  const card=shell.locator('.sp-new-task');await card.getByLabel('The task in a line').fill('timeline of all USCIS notices as a table');assert.equal(await card.getByLabel('The task in a line').inputValue(),'timeline of all USCIS notices as a table');
   await card.getByRole('button',{name:'Send for drafting'}).click();await page.getByText('Sent. The draft comes back here for your review.').waitFor();
   const t=acts().find(a=>a.taskDraft);assert.deepEqual([t.note,t.autoRun,t.status,t.duration],['Draft this task: timeline of all USCIS notices as a table',false,'planned',30]);
   const run=calls.find(c=>c.action==='work_run');assert.deepEqual([run.activityId,run.planningRevision],[t.id,store['c-legal'].revision]);
@@ -53,22 +45,22 @@ const e=(id,date,start,extra={})=>({id,title:'Work',categoryId:'work',date,start
   await d.getByText('What it understood: You want a dated table of every USCIS notice.').waitFor();
   assert.match(await d.getByLabel('The drafted assignment').inputValue(),/^List every USCIS notice/);assert.equal(await d.getByLabel('Start').count(),0,'no times to set');
   assert.equal(await page.evaluate(()=>PersonalOSSpirit.companionQuestions().results.some(r=>r.runId==='r-draft')),false,'a draft is not a finished result');
-  assert.equal(acts().filter(a=>a.followUpOf).length,1,'a drafting run adds no follow-up');
+  assert.equal(acts().filter(a=>a.followUpOf).length,0,'a drafting run adds no follow-up');
   await d.getByRole('button',{name:'Approve'}).click();await page.getByText("Approved: it is in Legal's list.").waitFor();
   const ok=acts().find(a=>a.id===t.id);
-  assert.deepEqual([ok.note,ok.autoRun,ok.taskDraft,ok.result,ok.start],['List every USCIS notice in the case files with its date, form and receipt number, as a Markdown table sorted by date.\n\nDone when: Every notice in the files is in the table.',true,false,'','00:02'],'it keeps its place in the list');
+  assert.deepEqual([ok.note,ok.autoRun,ok.taskDraft,ok.result,ok.start],['List every USCIS notice in the case files with its date, form and receipt number, as a Markdown table sorted by date.\n\nDone when: Every notice in the files is in the table.',true,false,'','00:01'],'it keeps its place in the list');
   assert.equal(await shell.locator('.sp-draft').count(),0);
   await page.evaluate(()=>PersonalOSSpirit.refreshQuestions({force:true}));
   assert.equal(acts().find(a=>a.id===t.id).result,'','old drafting output must not complete the approved task');
   // Tasks given through Spirit join the end of the list.
   const send=async b=>{await card.getByLabel('The task in a line').fill(b);await card.getByRole('button',{name:'Send for drafting'}).click();for(let i=0;i<50&&!acts().some(a=>a.note==='Draft this task: '+b);i++)await page.waitForTimeout(100);await page.waitForTimeout(200);return acts().find(a=>a.note==='Draft this task: '+b);};
   const A=await send('task A'),B=await send('task B');
-  assert.deepEqual([A.date,A.start,B.date,B.start],['2026-11-10','00:03','2026-11-10','00:04']);
+  assert.deepEqual([A.date,A.start,B.date,B.start],['2026-11-10','00:02','2026-11-10','00:03']);
   // The companion's own view shows them, and what Spirit adds while it is open appears without a reload.
   await page.keyboard.press('Escape');await page.locator('.pos-launchers').getByRole('button',{name:'Companions'}).click();await page.locator('#pos-companion-menu').getByRole('button',{name:/^Legal/}).click();
   const view=page.locator('.cp-shell'),vlist=view.locator('.cp-next .cp-queue-what');await view.getByText('task B',{exact:true}).waitFor();await view.getByText('being drafted, review in Spirit').first().waitFor();
   await page.evaluate(()=>PersonalOSSpirit.draftTask('c-legal','task C'));await view.getByText('task C',{exact:true}).waitFor();
-  const C=acts().find(a=>a.note==='Draft this task: task C');assert.equal(C.start,'00:05');
+  const C=acts().find(a=>a.note==='Draft this task: task C');assert.equal(C.start,'00:04');
   assert.deepEqual((await vlist.allTextContents()).slice(-3),['task A','task B','task C'],'in order in the companion\'s list');
   await page.keyboard.press('Escape');await page.evaluate(()=>PersonalOSSpirit.open('questions'));
   for(const x of [A,B,C])await page.evaluate(id=>PersonalOSSpirit.reviewDraft({companionId:'c-legal',companion:'Legal',entryId:id,brief:'x',date:'',start:''},{approve:false}),x.id);
@@ -94,7 +86,7 @@ const e=(id,date,start,extra={})=>({id,title:'Work',categoryId:'work',date,start
   const e10=acts().find(a=>a.id==='d10');assert.deepEqual([e10.note,e10.taskDraft,e10.autoRun,e10.duration],['check the fees',false,true,30]);
   assert.deepEqual(await page.evaluate(()=>[PersonalOSSpirit.workerGeneration({worker:{model:'Provider profiles · follow-ups-2 · g55'}}),PersonalOSSpirit.workerGeneration({worker:{model:'Provider profiles'}})]),[55,0]);
   assert.equal(errors.length,0,errors.join('\n'));
-  console.log('PASS follow-ups and drafted tasks: a next step goes first in the list, on its own, tagged, with a note (at most 3 in a row); notes show and clear; a one-line task is sent to the companion to draft, comes back for review with what it understood, Approve keeps its place in the list, Discard removes it; tasks given through Spirit join the end of the list and show in the companion list, including those added while it is open; drafts that do not come back say why');
+  console.log('PASS follow-ups and drafted tasks: follow-ups are left to the server (038); a one-line task is sent to the companion to draft, comes back for review with what it understood, Approve keeps its place in the list, Discard removes it; tasks given through Spirit join the end of the list and show in the companion list, including those added while it is open; drafts that do not come back say why');
   await ctx.close();
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

@@ -579,7 +579,6 @@ ${list}`;
     for(const c of list){const plan=docs.get(c.id);if(!plan)continue;const doc=plan.doc,name=c.config?.name||'Companion',applied=id=>[...(doc.activities||[]),...(doc.reflections||[])].some(r=>r.sourcePlanningRunId===id);
      const status=statuses.get(c.id),seen=new Set((doc.seen||[]).map(x=>x.id));
      const i=status?idleOf(c,doc,status):null;if(i&&!(mem.later?.['idle:'+c.id]>Date.now()))idle.push(i);
-     if(i?.reason==='empty'&&leader)proposeIfEmpty(client,c,{revision:plan.revision},status).catch(()=>{});
      states.set(c.id,companionState(c,doc,status,i,items.filter(x=>x.companionId===c.id)));
      /* Runs that ended waiting on you, and results of the last 3 days you have not seen. */
      const describe=id=>{const a=(doc.activities||[]).find(x=>x.id===id);if(!a)return 'an entry';const n=String(a.note||'').split('\n').map(x=>x.trim()).find(Boolean)||'';return `"${a.title}"`+(n?` (${n.length>80?n.slice(0,79)+'…':n})`:'')+` on ${a.date}`;};
@@ -590,6 +589,9 @@ ${list}`;
      const done=r=>['completed','partial'].includes(r.state)&&!applied(r.id)&&!seen.has(r.id)&&!(mem.later?.['run:'+r.id]>Date.now());
      const day=(status?.runs||[]).filter(r=>r.draftDay&&r.checkpoint?.draft&&r.draftDay>=t&&done(r)).sort((a,b)=>b.draftDay.localeCompare(a.draftDay))[0];
      if(day)reviews.push({companionId:c.id,companion:name,kind:'tomorrow',runId:day.id,title:`${name} drafted its plan for ${day.draftDay===addDays(t,1)?'tomorrow':day.draftDay}`,detail:day.checkpoint.summary||`${(day.checkpoint.draft.activities||[]).length} entries proposed`});
+     /* 038: its drafted Brief, and what it proposes (objective reached, new objectives or duties, changes). */
+     const bf=doc.brief||{};if(bf.status!=='approved'&&bf.draft&&!(mem.later?.['run:brief:'+c.id]>Date.now()))reviews.push({companionId:c.id,companion:name,kind:'brief',runId:'brief:'+c.id,title:`${name} drafted its Brief`,detail:String(bf.draft.summary||bf.draft.role||'').slice(0,300)});
+     for(const p of (bf.proposals||[]).filter(p=>p.status==='open'&&!(mem.later?.['run:'+p.id]>Date.now())).slice(0,6))reviews.push({companionId:c.id,companion:name,kind:'proposal',runId:p.id,proposalId:p.id,proposalKind:p.kind,title:`${name}: ${CompanionBrief.describe(p)} ${p.title.replace(/^Objective reached: /,'')}`,detail:String(p.body||'').slice(0,300)});
      const week=(status?.runs||[]).filter(r=>r.weekStart&&r.checkpoint?.weekly&&r.weekStart>=addDays(t,-7)&&done(r)).sort((a,b)=>b.weekStart.localeCompare(a.weekStart))[0];
      if(week)reviews.push({companionId:c.id,companion:name,kind:'week',runId:week.id,title:`${name} drafted its review and priorities for the week of ${week.weekStart}`,detail:week.checkpoint.summary||''});
      for(const a of (doc.activities||[]).filter(a=>['critique','revision'].includes(a.productStage)).slice(0,6)){let r=null;try{r=await client.call({action:'plan_product_proposals',companionId:c.id,activityId:a.id});}catch{continue;}
@@ -705,9 +707,17 @@ ${list}`;
   for(const item of companionQ.items.slice()){if(ModelQueue.ownerBusy())break;const d=mem.qdrafts[item.companionId+':'+item.q.id];if(d&&d.at>Date.now()-864e5)continue;
    if(n>=limit)break;try{await draftAnswer(item,{background:true});n++;}catch(e){if(e?.name==='AbortError')break;}}
   if(n){dataVersion++;UI.signal();if(stage2Workspaces.isActive('spirit')&&UI.view==='questions')UI.render();}return n;}
- function openReview(r){const run=v=>{if(r.kind==='open')return;if(r.kind==='draft')v.tomorrowDraft(true);else if(r.kind==='tomorrow')v.tomorrowDraft(false);else if(r.kind==='week')v.tomorrowDraft(false,true);else{const a=v.doc?.activities?.find(x=>x.id===r.activityId);if(a)v.reviewVersionProposal(a);}};
+ function openReview(r){const run=v=>{if(r.kind==='open')return;if(r.kind==='brief'||r.kind==='proposal'){v.openBrief?.();return;}if(r.kind==='draft')v.tomorrowDraft(true);else if(r.kind==='tomorrow')v.tomorrowDraft(false);else if(r.kind==='week')v.tomorrowDraft(false,true);else{const a=v.doc?.activities?.find(x=>x.id===r.activityId);if(a)v.reviewVersionProposal(a);}};
   for(const st of companionPlanningState.values())for(const v of st.views||[])if(v.id===r.companionId&&v.doc&&v.host?.isConnected){stage2Workspaces.select('companion-'+r.companionId);run(v);return;}
   (window.stage2CompanionPending??={})[r.companionId]=run;stage2OpenCompanions({companionId:r.companionId});}
+ /* Accepts or declines what a companion proposed for its Brief. */
+ async function decideProposal(r,accept){const client=companionClient();if(!client)return {ok:false,reason:'Sign in through Settings › Cloud sync first.'};
+  for(let attempt=0;attempt<3;attempt++){const saved=await client.call({action:'plan_get',companionId:r.companionId}),doc=planDoc(saved.document);
+   try{const p=accept?CompanionBrief.accept(doc,r.proposalId):CompanionBrief.decline(doc,r.proposalId);
+    await client.call({action:'plan_save',companionId:r.companionId,requestId:crypto.randomUUID(),expectedRevision:saved.revision,document:CompanionLife.normalize(doc)});
+    journal('action',`${accept?'Accepted':'Declined'} ${r.companion}'s proposal: ${p.title}`);companionQ.reviews=companionQ.reviews.filter(x=>x!==r);dataVersion++;UI.signal();return {ok:true};}
+   catch(e){if(!/changed on another device|revision/i.test(e.message))return {ok:false,reason:e.message};}}
+  return {ok:false,reason:'The plan kept changing; try again.'};}
  function reviewLater(r){(mem.later??={})['run:'+r.runId]=Date.now()+20*3600000;remember();companionQ.reviews=companionQ.reviews.filter(x=>x!==r);dataVersion++;UI.signal();}
  function questionLater(item){(mem.later??={})[item.companionId+':'+item.q.id]=Date.now()+20*3600000;remember();companionQ.items=companionQ.items.filter(x=>x!==item);dataVersion++;UI.signal();}
  /* ── no clock running ───────────────────────────────────────────────────────
@@ -738,7 +748,7 @@ ${list}`;
     in a note. Limits keep it from running away: at most 3 follow-ups in a row from one entry and 6
     a day per companion. A task the owner writes in one line is sent to the companion, whose own AI
     rewrites it as a full assignment; it waits for the owner's review before it can run. */
- const TASK_PREFIX='Draft this task:',FOLLOW_DEPTH=3,FOLLOW_DAY=6;
+ const TASK_PREFIX='Draft this task:';
  /* The first free start of at least `minutes` in a companion's plan, from now, over 7 days. */
  function companionSlot(doc,tz,dayStart,minutes,from=null){const now=zoneNow(tz,dayStart),ds=hm(dayStart||'00:00'),lm=t=>{const v=hm(t);return v<ds?v+1440:v;};
   const first=Math.ceil((lm(now.time)+5)/5)*5;
@@ -759,20 +769,6 @@ ${list}`;
   const q=(doc.activities||[]).filter(queued).sort((x,y)=>x.date.localeCompare(y.date)||lm(x.start)-lm(y.start));const i=q.findIndex(a=>a.id===fromId);if(i<0)return;
   for(let k=i+1;k<q.length;k++){const p=q[k-1],a=q[k],pend=lm(p.start)+(+p.duration||0);if(a.date>p.date||lm(a.start)>=pend)continue;
    const later=new Set(q.slice(k).map(x=>x.id)),others={...doc,activities:doc.activities.filter(x=>!later.has(x.id))},s=companionSlot(others,tz,dayStart,+a.duration||30,{date:p.date,min:pend});if(s)Object.assign(a,s);}}
- function followDepth(doc,a){let d=0,cur=a;const seen=new Set();while(cur?.followUpOfEntry&&!seen.has(cur.id)&&d<10){seen.add(cur.id);d++;cur=(doc.activities||[]).find(x=>x.id===cur.followUpOfEntry);}return d;}
- function addFollowUps(doc,c,runs,status){const notes=[],tz=c.config?.timezone,dayStart=status?.settings?.day_start||'00:00',today0=zoneNow(tz,dayStart).date;
-  for(const r of runs){const k=r.checkpoint||{},f=k.followUp;if(r.state!=='completed'||!r.activityId||!f?.needed||!String(f.note||'').trim())continue;
-   if((doc.activities||[]).some(a=>a.followUpOf===r.id))continue;const src=(doc.activities||[]).find(a=>a.id===r.activityId);if(!src||src.taskDraft||k.taskDraft?.note||src.followUpStopped===r.id||(src.attemptAt&&String(r.created_at||'')<src.attemptAt))continue;
-   if(followDepth(doc,src)>=FOLLOW_DEPTH){notes.push(`${c.config?.name} suggested another follow-up of "${src.title}" ${src.date}, but ${FOLLOW_DEPTH} in a row have been added already; plan it yourself if you want it.`);doc.activities.find(a=>a.id===src.id).followUpStopped=r.id;continue;}
-   if((doc.activities||[]).filter(a=>a.followUpOf&&a.addedOn===today0).length>=FOLLOW_DAY)continue;
-   const minutes=Math.max(15,Math.min(240,Math.round(+f.minutes||30)));
-   const a={id:crypto.randomUUID(),title:src.title,categoryId:src.categoryId,goalId:src.goalId||'',date:today0,start:'00:00',duration:minutes,status:'planned',
-    note:String(f.note).trim().slice(0,4000)+`\n\n(Follow-up of "${src.title}" on ${src.date} at ${src.start}; added by Spirit.)`,writing:'',result:'',locked:false,autoRun:true,recordId:'',followUpOf:r.id,followUpOfEntry:src.id,spiritAdded:true,addedOn:today0};
-   if(src.productId&&src.baseVersionId)Object.assign(a,{productId:src.productId,baseVersionId:src.baseVersionId,productStage:'reference',critiqueVersionId:''});
-   /* A follow-up goes first in the list: the companion carries on with it next. */
-   CompanionLife.queueInsert(doc,a,{first:true,date:zoneNow(tz,'00:00').date});const n=String(f.note).trim().split('\n')[0].slice(0,120).replace(/[.;:,]+$/,'');
-   notes.push(`${c.config?.name} finished "${src.title}" and continues next with: ${n}.`);}
-  return notes;}
  /* Sends a one-line task to the companion: an entry asking its AI to draft the assignment, run now. */
  async function draftTask(companionId,brief){const client=companionClient();if(!client)return {ok:false,reason:'Sign in through Settings › Cloud sync first.'};brief=String(brief||'').trim();if(brief.length<3)return {ok:false,reason:'Write the task first.'};
   const saved=await client.call({action:'plan_get',companionId}),doc=planDoc(saved.document),c=companionQ.list.find(x=>x.id===companionId),status=await client.call({action:'work_status',companionId}).catch(()=>null);
@@ -843,20 +839,24 @@ ${list}`;
    const quiet=Date.now()-Math.max(last,seen.get(c.id));if(quiet<3*60000)return null;
    return {...base,reason:'stuck',text:`${name} has ${by.ready.length} ready ${by.ready.length===1?'task':'tasks'} (next: "${what(by.ready[0])}") but nothing has started for ${Math.round(quiet/60000)} minutes. Check that migrations 030 and 031 are applied, or use Run now in its list.`,action:'open'};}
   companionQ.readySince?.delete(c.id);
+  /* 038: nothing ready. The server plans the next step within a minute or two; idle is only for the
+     reasons it cannot work through on its own. */
+  const brief=doc.brief||{},aims=(doc.goals||[]).filter(g=>['objective','duty'].includes(g.kind)&&g.status==='active');
+  const drive=runs.filter(r=>r.drive).sort((x,y)=>String(y.created_at).localeCompare(String(x.created_at)))[0];
+  if(brief.status!=='approved'&&brief.draft)return {...base,reason:'brief',text:`${name} drafted its Brief. Review and approve it, and it plans its own work from then on.`,action:'brief'};
+  if(drive&&['failed'].includes(drive.state)&&Date.now()-Date.parse(drive.updated_at||drive.created_at)<6*3600000)
+   return {...base,reason:'failed',text:`${name} could not plan its next step${drive.error?': '+String(drive.error).slice(0,200):''}. It tries again (up to 3 times); after that, check the worker.`,action:'open'};
+  if(brief.status==='approved'&&!aims.length)return {...base,reason:'done',text:`${name} has reached all its objectives and has no duties. Add an objective or a duty in its Brief to give it more.`,action:'brief'};
+  if(brief.status==='approved'&&brief.waiting&&(!drive||drive.id===brief.waiting.runId))return {...base,reason:'blocked',text:`${name} is waiting on you: ${String(brief.waiting.text||'everything left needs your input').slice(0,300)}`,action:'answer'};
   if(last&&Date.now()-last<idleMinutes()*60000)return null;
+  /* What is in its list and why none of it can start (the next step is planned around these). */
   const parts=[by.failed?.length&&`${by.failed.length} whose last try failed`,by.held?.length&&`${by.held.length} on hold`,by.blocked?.length&&`${by.blocked.length} waiting on your answer`,by.later?.length&&`${by.later.length} not before a later time`,by.draft?.length&&`${by.draft.length} being drafted`,(by['no-note']?.length||0)+(by['no-activity']?.length||0)&&`${(by['no-note']?.length||0)+(by['no-activity']?.length||0)} missing a note or an activity`].filter(Boolean);
   if(by.failed?.length){const t=CompanionLife.lastTry(by.failed[0],runs);return {...base,reason:'failed',text:`${name} has nothing ready: ${parts.join(', ')}. Next: "${what(by.failed[0])}"${t?.error?' failed with: '+String(t.error).slice(0,160):''}. Use Try again in its list, or edit the task first.`,action:'open'};}
   if(by.held?.length)return {...base,reason:'held',text:`${name} has nothing ready: ${parts.join(', ')}. Resume one in its list.`,action:'open'};
   if(by.blocked?.length)return {...base,reason:'blocked',text:`${name} has nothing ready: ${parts.join(', ')}.`,action:'answer'};
   if(parts.length)return {...base,reason:'waiting',text:`${name} has nothing ready: ${parts.join(', ')}.`,action:'open'};
-  return {...base,reason:'empty',text:`${name}'s list is empty. It has been asked to propose its next tasks; give it one in a line below meanwhile.`,action:'give'};}
- /* An empty list: once a day, ask the companion to propose its next tasks (they come to Spirit for review). */
- async function proposeIfEmpty(client,c,saved,status){const day=zoneNow(c.config?.timezone,'00:00').date,key='propose:'+c.id;
-  if(mem.later?.[key]===day||status?.settings?.enabled===false||c.config?.status==='paused')return;
-  if((status?.runs||[]).some(r=>r.draftDay&&String(r.created_at||'').slice(0,10)===day))return;
-  (mem.later??={})[key]=day;remember();
-  try{await client.call({action:'work_run',companionId:c.id,planningRevision:saved.revision,draftTomorrow:true,requestId:crypto.randomUUID()});journal('action',`${c.config?.name||'A companion'}'s list was empty; asked it to propose its next tasks`);}
-  catch(e){journal('action',`${c.config?.name||'A companion'}'s list was empty; asking it to propose tasks failed: ${String(e.message).slice(0,120)}`);}}
+  if(!last&&!drive)return null;
+  return {...base,reason:'stuck',text:`${name} has nothing ready and has not ${brief.status==='approved'?'planned its next step':'drafted its Brief'} for ${idleMinutes()} minutes or more. Check that migration 038 is applied and the companion worker is drive-1 or later (Menu › Work routine shows it).`,action:'open'};}
  /* Moves an entry to now (rounded up to five minutes) in the companion's plan, then starts it. */
  async function startNow(item){const client=companionClient();if(!client)return {ok:false,reason:'Sign in through Settings › Cloud sync first.'};
   const saved=await client.call({action:'plan_get',companionId:item.companionId}),doc=planDoc(saved.document),a=(doc.activities||[]).find(x=>x.id===item.entry.id);
@@ -872,9 +872,9 @@ ${list}`;
   companionQ.idle=companionQ.idle.filter(x=>x!==item);dataVersion++;UI.signal();return {ok:true};}
  /* The sign each companion carries: working, idle (and why), waiting on you, or about to work. */
  function companionState(c,doc,status,idle,questions){const runs=status?.runs||[],run=runs.find(r=>['queued','generating'].includes(r.state));
-  if(run){const a=(doc.activities||[]).find(x=>x.id===run.activityId);const what=a&&(String(a.note||'').split('\n').map(x=>x.trim()).find(Boolean)||a.title);return {state:'working',label:'Working',activityId:a?.id||null,title:a?`Working on: ${what.slice(0,140)}`:run.draftDay?'Drafting its plan':run.weekStart?'Drafting its week':'Working'};}
+  if(run){const a=(doc.activities||[]).find(x=>x.id===run.activityId);const what=a&&(String(a.note||'').split('\n').map(x=>x.trim()).find(Boolean)||a.title);return {state:'working',label:'Working',activityId:a?.id||null,title:a?`Working on: ${what.slice(0,140)}`:run.drive==='next'?'Planning its next step':run.drive==='brief'?'Drafting its Brief':run.draftDay?'Drafting its plan':run.weekStart?'Drafting its week':'Working'};}
   if(!status)return {state:'unknown',label:'Unknown',title:'Spirit could not read its work status.'};
-  if(idle){const map={paused:['paused','Paused'],offline:['offline','Offline'],routine:['paused','Routine off'],limit:['limit','Limit reached'],blocked:['waiting','Waiting on you'],review:['waiting','Waiting on you'],held:['paused','On hold'],stuck:['offline','Stuck'],failed:['offline','Last try failed']};const [state,label]=map[idle.reason]||['idle','Idle'];
+  if(idle){const map={paused:['paused','Paused'],offline:['offline','Offline'],routine:['paused','Routine off'],limit:['limit','Limit reached'],blocked:['waiting','Waiting on you'],review:['waiting','Waiting on you'],held:['paused','On hold'],stuck:['offline','Stuck'],failed:['offline','Last try failed'],brief:['waiting','Waiting on you'],done:['done','Done']};const [state,label]=map[idle.reason]||['idle','Idle'];
    return {state,label:state==='idle'?'Idle':label,title:idle.since+'. '+idle.text};}
   const blocking=questions.filter(q=>q.q.blocking).length;
   return {state:'active',label:'Active',title:`Worked in the last ${idleMinutes()} minutes or has an entry under way.`+(blocking?` ${blocking} blocking ${blocking===1?'question':'questions'} waiting on you.`:'')};}
@@ -929,7 +929,9 @@ ${list}`;
     doc.productVersions.push({id:vid,productId:p.id,title:'Written by AI run',stage:'draft',content:md,changes:'',openIssues:'',sourceActivityId:r.activityId,sourceRunId:r.id+':document',createdAt:new Date().toISOString()});
     const a=doc.activities.find(x=>x.id===r.activityId);if(a&&!a.productId)Object.assign(a,{productId:p.id,baseVersionId:vid,productStage:'reference',critiqueVersionId:''});
     dn++;notes.push(title);}}
-  const fnotes=addFollowUps(doc,c,runs,status);for(const n of fnotes)journal('action',n);(companionQ.pendingNotes??=[]).push(...fnotes);
+  /* 038: follow-ups, questions and documents are applied by the server when a run ends; this only
+     catches runs that ended before the server did it. */
+  const fnotes=[];
   if(!qn&&!dn&&!tn&&!fnotes.length)return null;
   const next=await client.call({action:'plan_save',companionId:c.id,requestId:crypto.randomUUID(),expectedRevision:saved.revision,document:CompanionLife.normalize(doc)});
   const name=c.config?.name||'Companion';if(qn||dn)journal('action',`Added from ${name}'s work: ${[qn?`${qn} ${qn===1?'question':'questions'} (not blocking)`:'',dn?`${dn===1?'the document':dn+' documents'} "${notes.join('", "')}"`:''].filter(Boolean).join(' and ')}`);
@@ -1468,6 +1470,7 @@ ${list}`;
         h('li',{text:'SQL editor: select status_code, left(content::text,200), created from net._http_response order by created desc limit 5;  (401 = the worker token does not match; 5xx = the worker failed)'})))
       :r.action==='give'?h('button',{type:'button',class:'sp-primary',onclick:()=>{this.taskFor=r.companionId;const card=document.querySelector('.sp-new-task');if(card){const sel=card.querySelector('select');if(sel)sel.value=r.companionId;card.scrollIntoView({block:'center'});card.querySelector('textarea')?.focus();}}},'Give it a task')
       :r.action==='answer'?h('button',{type:'button',class:'sp-primary',onclick:()=>{document.querySelector('.sp-q-section')?.scrollIntoView({block:'start'});}},'See the questions')
+      :r.action==='brief'?h('button',{type:'button',class:'sp-primary',onclick:()=>openReview({...r,kind:'brief'})},'Open its Brief')
       :r.action==='draft'?h('button',{type:'button',class:'sp-primary',onclick:()=>openReview({...r,kind:'draft'})},'Ask it to draft its plan')
       :r.action==='open'?h('button',{type:'button',class:'sp-primary',onclick:()=>openReview({...r,kind:'open'})},'Open '+r.companion):null;
      sec.append(h('div',{class:'sp-item sp-idle-item','data-reason':r.reason},h('div',{},h('b',{text:r.companion+' · '+r.since}),h('small',{class:'sp-muted',text:r.text}),st),
@@ -1489,6 +1492,8 @@ ${list}`;
    if(companionQ.reviews.length){const sec=h('section',{class:'sp-card sp-reviews'},h('h4',{text:'To review'}));
     for(const r of companionQ.reviews)sec.append(h('div',{class:'sp-item sp-review','data-kind':r.kind},h('div',{},h('b',{text:r.title}),r.detail?h('small',{class:'sp-muted',text:r.detail}):null),
      h('div',{class:'sp-row'},h('button',{type:'button',class:'sp-primary',onclick:()=>openReview(r)},'Review'),h('button',{type:'button',onclick:()=>{reviewLater(r);this.render();}},'Not now'),
+      r.kind==='proposal'?h('button',{type:'button',class:'sp-primary',onclick:async ev=>{ev.target.disabled=true;const x=await decideProposal(r,true).catch(e=>({ok:false,reason:e.message}));if(!x.ok){this.toast(x.reason);ev.target.disabled=false;}this.render();}},r.proposalKind==='reached'?'Yes, reached':'Accept'):null,
+      r.kind==='proposal'?h('button',{type:'button',onclick:async ev=>{ev.target.disabled=true;const x=await decideProposal(r,false).catch(e=>({ok:false,reason:e.message}));if(!x.ok){this.toast(x.reason);ev.target.disabled=false;}this.render();}},'Decline'):null,
       ['tomorrow','week'].includes(r.kind)?h('button',{type:'button',onclick:async ev=>{ev.target.disabled=true;await declineReview(r).catch(e=>this.toast('Could not decline: '+e.message));this.render();}},'Decline'):null)));
     wrap.append(sec);}
    if(companionQ.items.length)wrap.append(h('h4',{class:'sp-q-section',text:'Questions'}));

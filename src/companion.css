@@ -86,3 +86,13 @@
 .cp-task>summary::-webkit-details-marker{display:none}.cp-task .cp-entry-body{margin-top:8px;display:flex;flex-direction:column;gap:6px}
 .cp-add-task{display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap}.cp-add-task input{flex:1;min-width:200px;font:inherit;padding:6px 8px;border:1px solid var(--border2);border-radius:8px;background:var(--bg);color:var(--text)}
 .cp-done-item{border-left-color:#1D9E75}.cp-done-item .cp-queue-text{cursor:default}
+
+/* 038: the Brief, and the companion's own work in its list. */
+.cp-state[data-state=done]{color:#2c6aa0;border-color:#2c6aa0}.cp-state[data-state=done]::before{background:#2c6aa0}
+.cp-brief,.cp-reflections{margin:0 0 22px}.cp-brief h4{margin:18px 0 6px;font-size:13px}
+.cp-brief-item{border:1px solid var(--border);border-radius:8px;padding:8px 12px;margin:6px 0;background:var(--bg)}
+.cp-brief-item summary{display:flex;gap:10px;align-items:baseline;justify-content:space-between;cursor:pointer}
+.cp-brief-item[data-status=completed] summary,.cp-brief-item[data-status=archived] summary{color:var(--text3)}
+.cp-brief-draft{border:1px solid #7b4fbd;border-radius:10px;padding:12px 14px;background:var(--bg2)}
+.cp-brief-proposal{border-left:3px solid #7b4fbd;padding:6px 10px;margin:8px 0}
+.cp-entry-self{color:#1D7A5A}.cp-entry-tier{color:var(--text3)}

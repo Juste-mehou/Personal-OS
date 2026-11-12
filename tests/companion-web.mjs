@@ -27,7 +27,7 @@ const r=await callModel(web,activity,fetcher),b=sent[0];
 assert.deepEqual(b.tools,[{type:'web_search'}]);assert.equal(b.max_tool_calls,3);assert.deepEqual(b.include,['web_search_call.action.sources']);assert(b.instructions.endsWith(webInstructions));assert(!b.instructions.includes('You have no web'),'the base line no longer denies the tool');assert(b.instructions.includes('You have a web search tool and no messaging tools.'));
 assert.equal(b.text.format.type,'json_schema','the structured reply is kept');
 // Entry work can ask up to three questions and return one Markdown document (strict schema, all fields required).
-assert.deepEqual(b.text.format.schema.required,['summary','handover','waitingForOwner','proposals','questions','document','followUp','taskDraft']);assert(b.instructions.includes('Draft this task:'),'drafting instructions present');assert.deepEqual(b.text.format.schema,activitySchema);
+assert.deepEqual(b.text.format.schema.required,['summary','handover','waitingForOwner','proposals','questions','document','followUp','taskDraft','found']);assert(b.instructions.includes('Draft this task:'),'drafting instructions present');assert.deepEqual(b.text.format.schema,activitySchema);
 assert.equal(activitySchema.properties.questions.maxItems,3);assert.deepEqual(activitySchema.properties.questions.items.required,['question','why','canInvestigate']);assert(b.instructions.includes(askAndWrite.trim().slice(0,60)));
 const big=fitOutput({...output,summary:'s',document:{title:'T',markdown:('| a | b |\n|---|---|\n'+'| x | y |\n'.repeat(4000))}});assert(new TextEncoder().encode(JSON.stringify(big)).length<=19000);assert.match(big.document.markdown,/Shortened to fit/);
 assert.equal(fitOutput(output),output,'small output untouched');
@@ -43,7 +43,7 @@ assert.equal(sent[2].tools,undefined);
 await assert.rejects(callModel({...web,webCalls:1,webCeiling:1},activity,async()=>new Response(JSON.stringify({...reply,output:[reply.output[0],reply.output[0],reply.output[1]]}),{status:200})),/INVALID_OR_EXCESS_USAGE/);
 assert.throws(()=>costCents({input_tokens:30000,output_tokens:10},plain,1),/INVALID_OR_EXCESS_USAGE/);
 const long=withSources({...output,summary:'x'.repeat(7990)},{calls:1,sources:[{url:'https://a.example/'+'p'.repeat(200)}]});assert.equal(long.summary.length,7990,'no room, no block');
-assert.equal(WORKER_VERSION,'queue-4');
+assert.equal(WORKER_VERSION,'drive-1');
 console.log('PASS companion web lookup: per-profile switch and limit, entry work only, sources written under the summary by the worker, each search charged and reserved, unsupported providers refused');
 {const base={SUPABASE_URL:'https://fixture.supabase.co',SUPABASE_SERVICE_ROLE_KEY:'k',OPENAI_API_KEY:'sk',COMPANION_MODEL:'gpt-test',COMPANION_INPUT_USD_PER_MILLION:'1',COMPANION_OUTPUT_USD_PER_MILLION:'2'};
  for(const [v,n] of [['2',2],['"2"',2],[' 3',3],['two',0],['9',5]])assert.equal(profileRegistry({...base,COMPANION_WEB_SEARCH_MAX_CALLS:v})['cloud.openai'].webCalls,n,v);

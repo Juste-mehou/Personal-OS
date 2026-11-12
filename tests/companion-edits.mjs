@@ -10,12 +10,13 @@ await db.exec(`insert into auth.users(id,email) values('${owner}','o@example.com
  insert into pos_companion.work_settings(owner_id,companion_id,enabled,per_run_cents) values('${owner}','${cid}',true,50);
  insert into pos_companion.work_accounts(owner_id,daily_cents,monthly_cents) values('${owner}',500,5000);`);
 const task=(id,start,extra={})=>({id,title:'Work',categoryId:'work',goalId:'',date:'2026-11-10',start,duration:30,status:'planned',note:'Do '+id+'.',writing:'',result:'',locked:false,autoRun:true,recordId:'',...extra});
-const doc={roots:[{id:'work',name:'Work'},{id:'relationships',name:'Relationships / Others'},{id:'self',name:'Self'},{id:'overhead',name:'Overhead'}],categories:[],goals:[],reflections:[],questions:[],products:[],productVersions:[],
+/* 038: an approved Brief with no objectives or duties, so the drive stays out of these task tests. */
+const doc={brief:{status:'approved',role:'Test',proposals:[]},roots:[{id:'work',name:'Work'},{id:'relationships',name:'Relationships / Others'},{id:'self',name:'Self'},{id:'overhead',name:'Overhead'}],categories:[],goals:[],reflections:[],questions:[],products:[],productVersions:[],
  activities:[task('a','00:00'),task('b','00:01'),task('c','00:02')]};
 await db.query("insert into pos_companion.planning(owner_id,companion_id,revision,document) values($1,$2,1,$3::jsonb)",[owner,cid,JSON.stringify(doc)]);
 const profiles={'cloud.openai':{provider:'openai',model:'m',reservationCents:5,activityRuns:true,planningDrafts:true,automaticActivities:true,weeklyDrafts:true}};
 const worker=async body=>(await db.query("select public.pos_companion_worker_v1($1::jsonb) as r",[JSON.stringify({executorId:'cloud',...body})])).rows[0].r;
-const dispatch=async()=>{await worker({action:'dispatch',ready:true,model:'test',profiles});return (await db.query("select id,activity_id from pos_companion.runs where state='queued'")).rows;};
+const dispatch=async()=>{await worker({action:'dispatch',ready:true,model:'test',profiles});return (await db.query("select id,activity_id from pos_companion.runs where state='queued' and drive is null")).rows;};
 const plan=async()=>(await db.query("select revision,document from pos_companion.planning")).rows[0];
 /* The owner saves the plan: the revision goes up, as with any save from the app. */
 const edit=async f=>{const p=await plan();f(p.document);await db.query("update pos_companion.planning set document=$1::jsonb,revision=revision+1",[JSON.stringify(p.document)]);};
