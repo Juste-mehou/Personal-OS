@@ -39,6 +39,7 @@ from (values
   ('037 edits do not stop work',   exists(select 1 from fn where proname = 'pos_companion_worker_v1' and def like '%secondPassOf%')),
   ('038 companion drive',         exists(select 1 from fn where proname = 'apply_next') and exists(select 1 from fn where proname = 'pos_companion_worker_v1' and def like '%drive-next:%')),
   ('039 model levels and caps',   exists(select 1 from fn where proname = 'tier_allows') and exists(select 1 from fn where proname = 'pos_companion_worker_v1' and def like '%tier_profile%')),
-  ('040 fewer paid searches',     exists(select 1 from fn where proname = 'add_due_checks' and def like '%pagesCover%'))
+  ('040 fewer paid searches',     exists(select 1 from fn where proname = 'add_due_checks' and def like '%pagesCover%')),
+  ('041 buckets',                 exists(select 1 from fn where proname = 'bucket_deficits') and exists(select 1 from fn where proname = 'pos_companion_worker_v1' and def like '%bucket_deficits%'))
 ) as m(migration, installed)
 order by m.migration;

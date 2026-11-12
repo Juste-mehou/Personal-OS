@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.55, November 12, 2026 (fewer paid searches; OpenAI-compatible providers; v0.9.65)
+**Revision:** 6.56, November 12, 2026 (buckets: balance between Work, Self and Relationships, and lasting records; v0.9.66)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -640,6 +640,20 @@ Opening the menu or a companion asks Spirit for a fresh check (at most every 5 m
 - A check lists its duties' source addresses (`readPages`). The worker reads them itself, which costs nothing: public https only, no IP addresses or private names, redirects checked, 5 pages, 15 seconds and 2 MB each. It gives their text to the model as untrusted data. When every duty in the check has sources and they could be read (`pagesCover`), the paid search is left off.
 - The worker says per duty where it found something new (`found.dutyIds`), so each duty backs off on its own; one analysis task follows for those with news.
 - Provider `compatible`: any OpenAI-compatible chat-completions service over https (open models from DeepSeek, Qwen and others), with its own key, rates and endpoint, so cheaper models can be compared on real work.
+
+**v0.9.66: the buckets (migration 041, worker drive-4).** Design: `docs/COMPANION_BUCKETS.md`.
+- `brief.mix` holds the companion's balance:
+  - shares of daily spending for Work, Self and Relationships (default 70, 15, 15);
+  - the routine share within each bucket (default 25, 50, 75);
+  - a daily floor of one meaningful task per bucket;
+  - the records it keeps.
+
+  All are adjustable in the Brief, next to 7 days of spending by bucket and level.
+- Among the companion's own ready tasks, the server starts the one from the bucket furthest behind its share today (stride scheduling). The owner's tasks and continuations come first, in list order. Runs record their bucket; planning runs count as Overhead.
+- Objectives and duties have a bucket. Duty checks are filed under it, by default watch under Relationships, study under Self and upkeep under Overhead.
+- Records are work products marked with `record`: playbook, knowledge (one per topic), errors, calibration, exemplars, counterparts, people, colleagues, communities. A task that keeps one creates it the first time, and later works from its current version and returns the whole updated record.
+- The planning input carries the balance (settings, deficits, today's spending and completed tasks by bucket), the records and the playbook in full. Daily reflections report each bucket.
+- People: public figures and organizations may be researched; private individuals only from what the owner shared, never searched; contact is always drafted, never sent.
 
 ### 11.2 Handoffs: Spirit as your delegate
 

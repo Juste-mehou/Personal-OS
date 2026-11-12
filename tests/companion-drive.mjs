@@ -44,7 +44,7 @@ const approved=d=>{const b=d.brief.draft;d.goals=[{id:'g1',kind:'objective',titl
 let saved=await call({action:'plan_save',requestId:crypto.randomUUID(),expectedRevision:p.revision,document:approved(p.document)});
 /* Due duty: a check task, first; it runs next. */
 q=await dispatch();p=await plan();const check=p.document.activities.find(a=>a.dutyCheck);assert.ok(check,'a check task for the due duty');
-assert.deepEqual([check.goalId,check.tier,check.addedBy,check.categoryId,check.title],['d1','routine','drive','self','Self']);assert.match(check.note,/^Duty check \(watch\): USCIS policy changes/);
+assert.deepEqual([check.goalId,check.tier,check.addedBy,check.categoryId,check.title],['d1','routine','drive','relationships','Relationships / Others'],'a watch duty is filed under Relationships (041)');assert.match(check.note,/^Duty check \(watch\): USCIS policy changes/);
 assert.ok(Date.parse(p.document.goals.find(g=>g.id==='d1').nextDue)>Date.now(),'provisional next due, so removing it does not bring it back at once');
 q=await dispatch();assert.deepEqual(q.map(x=>x.activity_id),[check.id]);
 r=await run(i=>{assert.equal(i.brief.role,'Legal counsellor for immigration matters.','tasks see the Brief');return activityOut({found:{newInformation:false,what:''}});});
@@ -81,9 +81,11 @@ const queue=p.document.activities.filter(a=>a.status==='planned'&&!a.result).sor
 saved=await call({action:'plan_save',requestId:crypto.randomUUID(),expectedRevision:p.revision,document:p.document});assert.equal(saved.revision,p.revision+1);
 
 /* 5. A duty check that found something: the interval resets and an analysis follows, first. */
+/* (041: the other tasks are held here, since the companion's own tasks are otherwise ordered by bucket balance.) */
+await db.query("update pos_companion.planning set document=jsonb_set(document,'{activities}',(select jsonb_agg(case when a->>'status'='planned' and coalesce(a->>'result','')='' then a||'{\"autoRun\":false}'::jsonb else a end) from jsonb_array_elements(document->'activities') a)),revision=revision+1");
 await db.query("update pos_companion.planning set document=jsonb_set(document,'{goals}',(select jsonb_agg(case when g->>'id'='d1' then g||'{\"nextDue\":\"2020-01-01T00:00:00Z\"}'::jsonb else g end) from jsonb_array_elements(document->'goals') g)),revision=revision+1");
 q=await dispatch();p=await plan();const check2=p.document.activities.find(a=>a.dutyCheck&&!a.result);assert.ok(check2);
-q=await dispatch();assert.deepEqual(q.map(x=>x.activity_id),[check2.id],'the check runs before the rest');
+q=await dispatch();assert.deepEqual(q.map(x=>x.activity_id),[check2.id],'the check runs');
 r=await run(activityOut({summary:'USCIS updated its NIW guidance.',found:{newInformation:true,what:'New NIW policy manual section.'}}));
 p=await plan();duty=p.document.goals.find(g=>g.id==='d1');assert.equal(duty.quietChecks,0);
 const analysis=p.document.activities.find(a=>a.followUpOfEntry===check2.id);assert.equal(analysis.tier,'deep');assert.match(analysis.note,/New NIW policy manual section\./);
