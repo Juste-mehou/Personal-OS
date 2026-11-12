@@ -656,6 +656,10 @@ Opening the menu or a companion asks Spirit for a fresh check (at most every 5 m
 - Done anywhere ticks `[]` to `[x]` in the note (and in an open editor). Estimates are multiplied by how long similar to-dos really took; a missing estimate is guessed from them.
 - To-dos sync in Spirit's store as one record per to-do (`todo:<id>`, newest edit wins), with their bookkeeping in `todos-meta`. Each has a `who` field (the owner) for delegation to companions later.
 
+**v0.9.69: adjusting a to-do block.** The day strip's Adjust has a Day field (the next two weeks), one Add that says where the block goes (the row's own buttons hide while adjusting), the to-do's effort prefilled, and a message when the block lands on another day. The To-dos tab's Edit can plan a block on any day too.
+- Time order: a day is read in order, so an entry listed after a later one is pushed past it. Spirit now reads free time from the entries' own times (`kernel/schedule.js` `timeOrder`), checks that everything it adds lands exactly at its time (refusing, with the reason, when a day out of order would push it), and never reorders the owner's entries by itself: a day out of order is named on its strip (`orderProblems`), locked and anchored entries that would move in the list included, with Put in time order (undoable) or Leave it.
+- Everything Spirit adds carries `spiritAdded` and shows "added by Spirit": rule proposals, preloaded habits, note suggestions, calendar copies, to-do blocks, swaps and writing slots (rules added without asking also carry `spiritAuto`).
+
   All are adjustable in the Brief, next to 7 days of spending by bucket and level.
 - Among the companion's own ready tasks, the server starts the one from the bucket furthest behind its share today (stride scheduling). The owner's tasks and continuations come first, in list order. Runs record their bucket; planning runs count as Overhead.
 - Objectives and duties have a bucket. Duty checks are filed under it, by default watch under Relationships, study under Self and upkeep under Overhead.

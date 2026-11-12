@@ -175,7 +175,7 @@ function SpiritTodos(ctx){
   const id=ctx.uuidFrom('todo|'+todoId+'|'+date+'|'+start),with_=t.kind==='with';
   const entry={id,activityId:t.activityId,durationMin:minutes,requestedDurationMin:minutes,startTime:toTime(start),locked:false,pending:true,note:note??(with_?`[to confirm with ${(t.people||[]).join(', ')}] ${t.title}`:t.title),cost:null,loggedAt:now(),todoId,spiritAdded:true,...(with_?{todoWith:true}:{}),...(adjusted?{todoAdjusted:true}:{})};
   const r=ctx.placeEntry(date,entry,start,[],{});if(!r.ok)return r;delete t.skip?.[date];save(t,'block added '+date+' '+toTime(start));
-  ctx.journal('action',`Added ${fmt(minutes)} for "${t.title}" ${dayName(date)} at ${toTime(start)}`);return {ok:true,id};}
+  ctx.journal('action',`Added ${fmt(minutes)} for "${t.title}" ${dayName(date)} at ${toTime(start)}`);return {ok:true,id,date,start};}
  function notNow(date,todoId){const t=get(todoId);if(!t)return;t.skip={...(t.skip||{}),[date]:true};save(t,'not now on '+date);}
  function adjust(date,todoId,a){const t=get(todoId);if(!t)return {ok:false,reason:'That to-do is gone.'};
   if(a.effort!=null&&a.effort!==''){const m=K.readTodoText('x '+a.effort,today()).effort;if(!m)return {ok:false,reason:'Effort: write it like 2h or 45m.'};t.effort={...t.effort,minutes:m,given:true,owner:true};t.extra=0;}
@@ -277,6 +277,7 @@ function SpiritTodos(ctx){
  /* ── the To-dos view ───────────────────────────────────────────────────── */
  function view(h,{rerender,toast,openRule}){const wrap=h('div',{class:'sp-todos'}),tax=taxonomy(),s=settings(),p=plan(),filter=view.filter||'';
   if(!mem().todoBaselined){wrap.append(h('p',{class:'sp-muted',text:'To-dos start shortly: Spirit is noting the [] lines you already have, which it leaves alone.'}));return wrap;}
+  if(view.flash&&view.flash.until>Date.now())wrap.append(h('p',{class:'sp-todo-flash',role:'status',text:view.flash.text}));
   wrap.append(h('p',{class:'sp-muted',text:'Write [] at the start of a line anywhere you write (notes, reflections, goals) or "todo: …" in chat. Add a time (2h), a deadline (fri, nov30, in 2w), ! for a hard deadline, @someone, #goal. Spirit plans them across the coming days and suggests entries on each day.'}));
   /* Load, next 14 days. */
   const max=Math.max(...Object.values(p.load),60),bars=h('div',{class:'sp-todo-load','aria-label':'To-do time per day, next 14 days'});
@@ -300,9 +301,16 @@ function SpiritTodos(ctx){
  function editor(h,t,rerender){const f={effort:h('input',{value:t.effort?.given?fmt(t.effort.minutes):'','aria-label':'Effort',placeholder:'e.g. 2h'}),deadline:h('input',{type:'date',value:t.deadline||'','aria-label':'Deadline'}),hard:h('input',{type:'checkbox','aria-label':'Hard deadline'}),
    activity:h('select',{'aria-label':'Activity'},h('option',{value:''},'Choose the activity…'),...activities().map(a=>h('option',{value:a.id},a.path.join(' › ')))),newName:h('input',{'aria-label':'New activity name',value:t.title}),parent:h('select',{'aria-label':'Under'},h('option',{value:''},'At the top'),...activities().map(a=>h('option',{value:a.id},a.path.join(' › '))))};
   f.hard.checked=!!t.hard;f.activity.value=t.activityId||'';f.parent.value=guessParent(t)||'';
+  /* Plan a block now: a day in the next two weeks, a start and an end. */
+  const b={day:h('select',{'aria-label':'Day of the block'},...Array.from({length:14},(_,i)=>{const d=addDays(today(),i);return h('option',{value:d},d===today()?'Today':dayName(d).replace(/^./,c=>c.toUpperCase()));})),start:h('input',{type:'time','aria-label':'Block start'}),end:h('input',{type:'time','aria-label':'Block end'}),msg:h('small',{class:'sp-muted',role:'status'})};
+  const plan=h('div',{class:'sp-field'},h('span',{text:'Plan a block'}),h('div',{class:'sp-row'},b.day,b.start,b.end,h('button',{type:'button',onclick:()=>{if(!b.start.value||!b.end.value){b.msg.textContent='Give a start and an end.';return;}
+   const r=adjust(b.day.value,t.id,{start:b.start.value,end:b.end.value});if(!r.ok){b.msg.textContent=r.reason;return;}
+   /* The view redraws on every change, so the confirmation is kept in its state and shown above the list. */
+   view.flash={text:`"${t.title}": added on ${dayName(b.day.value)} at ${b.start.value}.`,until:Date.now()+8000};view.editing=null;rerender();}},'Add the block')),b.msg);
   return h('div',{class:'sp-todo-edit'},h('label',{class:'sp-field'},h('span',{text:'Effort'}),f.effort),h('label',{class:'sp-field'},h('span',{text:'Deadline'}),f.deadline),h('label',null,f.hard,' Hard deadline'),h('label',{class:'sp-field'},h('span',{text:'Activity'}),f.activity),
    h('details',null,h('summary',null,'Or create a new activity'),h('label',{class:'sp-field'},h('span',{text:'Name'}),f.newName),h('label',{class:'sp-field'},h('span',{text:'Under'}),f.parent),
     h('button',{type:'button',onclick:()=>{const r=createActivity(f.newName.value,f.parent.value||null);if(r.ok){setActivity(t.id,r.id);view.editing=null;rerender();}}},'Create and use it')),
+   plan,
    h('div',{class:'sp-actions'},h('button',{type:'button',class:'sp-primary',onclick:()=>{adjust(today(),t.id,{effort:f.effort.value.trim()||null,deadline:f.deadline.value||null,hard:f.hard.checked,activityId:f.activity.value||null});view.editing=null;rerender();}},'Save'),h('button',{type:'button',onclick:()=>{view.editing=null;rerender();}},'Cancel')));}
  function settingsForm(h,rerender){const s=settings(),WD=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],d=h('details',{class:'sp-todo-settings'},h('summary',null,'To-do settings'));
   const hours=WD.map((n,i)=>{const x=h('input',{type:'number',min:'0',max:'16',step:'0.5',value:String((s.dailyMinutes[i]??480)/60),'aria-label':'To-do hours on '+n});x.onchange=()=>{const v=[...s.dailyMinutes];v[i]=Math.round(+x.value*60);setSettings({dailyMinutes:v});};return h('label',null,n+' ',x);});
@@ -319,5 +327,5 @@ function SpiritTodos(ctx){
   if(/^goals|^node-notes|^compass|^reflections/.test(src.key)&&typeof stage2OpenGoals==='function'){stage2OpenGoals();return;}
   if(src.key==='review'&&window.PersonalOSReview?.open)window.PersonalOSReview.open();}
 
- return {scan,create,plan,state,day,accept,notNow,adjust,confirmWith,didntWork,setActivity,createActivity,guessParent,done,reopen,drop,keep,more,onTrack,answerFor,twins,setDeadline,answerRepeat,acceptSwap,declineSwap,answerProtect,setSettings,settings,command,installChip,view,list:all,get,progress,describe,openNote,readBack,calibration,STATE};
+ return {today,scan,create,plan,state,day,accept,notNow,adjust,confirmWith,didntWork,setActivity,createActivity,guessParent,done,reopen,drop,keep,more,onTrack,answerFor,twins,setDeadline,answerRepeat,acceptSwap,declineSwap,answerProtect,setSettings,settings,command,installChip,view,list:all,get,progress,describe,openNote,readBack,calibration,STATE};
 }

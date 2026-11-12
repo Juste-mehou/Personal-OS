@@ -176,7 +176,7 @@ const PersonalOSSpirit=(()=>{
   const clash=before.find(r=>r.entry.activityId===activityId&&r.endMin>start-90&&r.startMin<start+dur+90);
   if(clash)return {ok:false,reason:'already in the day around then'};
   const id=uuidFrom('spirit|'+date+'|'+key);if(entries.some(e=>e.id===id))return {ok:false,reason:'already planned'};
-  const entry={id,activityId,durationMin:dur,requestedDurationMin:dur,startTime:toTime(start),locked:false,pending:true,note,cost:null,loggedAt:new Date().toISOString(),spiritKey:key};
+  const entry={id,activityId,durationMin:dur,requestedDurationMin:dur,startTime:toTime(start),locked:false,pending:true,note,cost:null,loggedAt:new Date().toISOString(),spiritKey:key,spiritAdded:true};
   let at=before.findIndex(r=>r.startMin>=start);const next=entries.slice();if(at<0)next.push(entry);else next.splice(at,0,entry);
   const after=planOf(next),old=new Map(before.map(r=>[r.entry.id,r]));
   const moved=after.some(r=>{const o=old.get(r.entry.id);return o&&(o.startMin!==r.startMin||o.endMin!==r.endMin);});
@@ -282,6 +282,8 @@ const PersonalOSSpirit=(()=>{
   repo().commit({['log:'+date]:next});const undo={id:crypto.randomUUID(),at:Date.now(),confirmed:[],deleted:[],edited:[{date,index:i,entry:before}]};mem.undos[undo.id]=undo;remember();
   journal('action',`Confirmed ${label(taxonomy(),before.activityId)} on ${date} as ${toTime(s0)}–${toTime(s0+dur)}${note!=null&&String(note)!==String(before.note||'')?' with a new note':''}`,{undo:undo.id});return {ok:true,undo:undo.id};}
  function undoBatch(id){const u=mem.undos[id];if(!u||u.undone)return false;const updates={};const day=d=>updates['log:'+d]||log(d);
+  /* Putting a day in time order is undone by restoring that order (entries changed since are kept as they are now). */
+  if(u.order){const cur=new Map(log(u.order.date).map(e=>[e.id,e])),back=u.order.rows.filter(e=>cur.has(e.id)).map(e=>cur.get(e.id)),added=[...cur.values()].filter(e=>!u.order.rows.some(o=>o.id===e.id));repo().commit({['log:'+u.order.date]:[...back,...added]});u.undone=true;remember();journal('action',`Undid putting ${u.order.date} in time order`);return true;}
   for(const x of u.edited||[]){const rows=day(x.date).filter(e=>e.id!==x.entry.id);rows.splice(Math.min(x.index,rows.length),0,x.entry);updates['log:'+x.date]=rows;}
   for(const c of u.confirmed){const rows=day(c.date),i=rows.findIndex(e=>e.id===c.id);if(i>=0){const n=rows.slice();n[i]={...n[i],pending:true};updates['log:'+c.date]=n;}}
   for(const d of [...u.deleted].sort((a,b)=>a.index-b.index)){const rows=day(d.date);if(rows.some(e=>e.id===d.entry.id))continue;const n=rows.slice();n.splice(Math.min(d.index,n.length),0,d.entry);updates['log:'+d.date]=n;}
@@ -327,6 +329,8 @@ const PersonalOSSpirit=(()=>{
   const b=mem.briefs[date];let comments=[];
   const confirms=overdueOn(date,tax);
   if(date>=t&&date<=last)notices.push(...calendarChanges(date,tax));
+  {const o=orderIssues(date),dis=new Set(all.flatMap(d=>Object.keys(d?.dismissed?.[date]||{})));if(o.length&&date>=addDays(t,-1)&&!dis.has('order:'+canon(o.map(x=>x.id)))){const rows=log(date),sorted=PersonalOSKernel.timeOrder(rows,dayStart()),fixed=rows.filter((e,i)=>(e.locked||e.calendarKey||e.spiritRule)&&sorted[i]?.id!==e.id).map(e=>({label:label(tax,e.activityId),locked:!!e.locked,at:e.startTime?xe(PersonalOSKernel.minuteOfLogicalDay(e.startTime,dayStartMin())):null}));
+   notices.push({kind:'order',count:o.length,text:'This day is not in time order: '+o.slice(0,3).map(x=>`${x.label}${x.requested!=null?' ('+xe(x.requested)+')':''} ${x.shownEnd>x.shown?'shows at '+xe(x.shown)+'–'+xe(x.shownEnd):'has no room (squeezed to nothing at '+xe(x.shown)+')'}`).join('; ')+(o.length>3?` and ${o.length-3} more`:'')+'.'+(fixed.length?' '+fixed.map(x=>x.label+(x.at?' ('+x.at+')':'')+(x.locked?', locked,':', anchored to a calendar or rule,')).join('; ')+' would move in the list and keep its time.':'')+' Put it in time order?',label:''});}}
   if(date===t){const cn=clockNotice();if(cn)notices.unshift(cn);}
   /* What the companions are waiting on shows on today and the days either side (late nights, early mornings). */
   if(date>=addDays(t,-1)&&date<=addDays(t,1)&&(companionQ.items.length||companionQ.reviews.length||companionQ.idle.length||companionQ.needs.length||companionQ.results.length||companionQ.drafts.some(d=>d.draft)||(companionQ.notes||[]).length)){const n=companionQ.items.length+companionQ.needs.length,b=companionQ.items.filter(x=>x.q.blocking).length,m=companionQ.reviews.length+companionQ.results.length+companionQ.drafts.filter(d=>d.draft).length,fn=(companionQ.notes||[]).length,dr=companionQ.items.filter(x=>mem.qdrafts[x.companionId+':'+x.q.id]?.text).length,k=companionQ.idle.length;
@@ -341,8 +345,8 @@ const PersonalOSSpirit=(()=>{
  function dismissComment(date){const b=mem.briefs[date];if(b){b.dismissed=true;remember();journal('action',`Comment dismissed for ${date}`);}}
  function seeComments(date){const b=mem.briefs[date];if(b&&!b.seen){b.seen=true;remember();UI.signal();}}
  function acceptProposal(date,ruleId,{auto=false}={}){const p=evaluate(date).proposals.find(x=>x.ruleId===ruleId);if(!p)return {ok:false,reason:'This proposal is no longer open.'};
-  const entry={id:uuidFrom('rule|'+ruleId+'|'+date),activityId:p.activityId,durationMin:p.minutes,requestedDurationMin:p.minutes,startTime:p.startTime,locked:false,pending:true,note:null,cost:null,loggedAt:new Date().toISOString(),spiritRule:ruleId,...(auto?{spiritAdded:true}:{})};
-  const fit=PersonalOSKernel.fitEntry(log(date),dayStart(),entry,p.start);if(!fit.ok)return {ok:false,reason:'It no longer fits without moving something.'};
+  const entry={id:uuidFrom('rule|'+ruleId+'|'+date),activityId:p.activityId,durationMin:p.minutes,requestedDurationMin:p.minutes,startTime:p.startTime,locked:false,pending:true,note:null,cost:null,loggedAt:new Date().toISOString(),spiritRule:ruleId,spiritAdded:true,...(auto?{spiritAuto:true}:{})};
+  const fit=PersonalOSKernel.fitEntry(log(date),dayStart(),entry,p.start);if(!fit.ok)return {ok:false,reason:orderReason(date)||'It no longer fits without moving something.'};
   repo().commit({['log:'+date]:fit.entries});journal('action',`${auto?'Added without asking':'Added'} ${label(taxonomy(),p.activityId)} ${whenOf(date,p.start)} for ${fmtDur(p.minutes)}, from your rule "${p.rule.text}"`);return {ok:true,entry};}
  /* Rules tagged "add without asking" are written into the next 7 days directly, once per day: an
     entry deleted afterwards is not put back (the rule then shows as an ordinary proposal), and
@@ -431,7 +435,7 @@ const PersonalOSSpirit=(()=>{
   if(at!=null&&at!==''){if(!/^\d{1,2}:\d{2}$/.test(at))return {ok:false,reason:'Choose a time.'};start=PersonalOSKernel.minuteOfLogicalDay(at,dayStartMin());}
   if(mode==='at')mode='add';
   const dur=entry.durationMin,end=start+dur,rows=log(date),pl=planOf(rows),over=pl.filter(r=>r.endMin>r.startMin&&r.startMin<end&&r.endMin>start),tax=taxonomy(),name=r=>label(tax,r.entry.activityId);
-  entry={...entry,startTime:toTime(start)};let how=at?` at ${xe(start)}`:'';
+  entry={...entry,startTime:toTime(start),spiritAdded:true};let how=at?` at ${xe(start)}`:'';
   if(mode==='add'&&over.length)return {ok:false,overlapping:over.map(r=>r.entry.id),reason:`At ${xe(start)} it overlaps ${over.map(r=>name(r)+' ('+xe(r.startMin)+'–'+xe(r.endMin)+(r.entry.locked?', locked':'')+')').join(', ')}. Choose Replace it, Move it after or Add then.`};
   /* Each row's start after the change; rows are then ordered by it. */
   const place=new Map(pl.map(r=>[r.entry.id,{e:r.entry,start:r.startMin,dur:r.requestedDurationMin}]));const extra=[];
@@ -451,8 +455,20 @@ const PersonalOSSpirit=(()=>{
    if(pushed.length)how+=`, moving ${pushed.join(', ')} later`;}
   const all=[...place.values(),...extra,{e:entry,start,dur}].filter(x=>x.dur>0||x.e.id===entry.id).sort((a,b)=>a.start-b.start||(a.e.id===entry.id?-1:1));
   const next=all.map(x=>x.dur!==(x.e.requestedDurationMin??x.e.durationMin)?{...x.e,durationMin:x.dur,requestedDurationMin:x.dur}:x.e);
+  /* It must land exactly at its time: on a day whose entries are not in time order it could be pushed, so it is refused instead. */
+  const mine=planOf(next).find(r=>r.entry.id===entry.id);if(!mine||mine.startMin!==start||mine.endMin-mine.startMin!==dur)return {ok:false,reason:orderReason(date)||`It would not land at ${xe(start)} without moving something.`};
   const index=repo().read('log-index'),updates={['log:'+date]:next};if(Array.isArray(index)&&!index.includes(date))updates['log-index']=[...index,date].sort();
   repo().commit(updates);return {ok:true,entry,start,how};}
+ /* ── time order of a day ─────────────────────────────────────────────────
+    A day is read in order: an entry listed after a later one is pushed past it. Spirit writes by time and
+    never reorders the owner's entries by itself; when a day is out of order it says so and asks. */
+ function orderIssues(date){const tax=taxonomy(),rows=log(date),byId=new Map(rows.map(e=>[e.id,e]));
+  return PersonalOSKernel.orderProblems(rows,dayStart()).map(p=>({...p,label:label(tax,byId.get(p.id)?.activityId),anchored:!!(byId.get(p.id)?.calendarKey||byId.get(p.id)?.spiritRule)}));}
+ function orderReason(date){const o=orderIssues(date);if(!o.length)return '';const x=o[0];return `This day is not in time order (${x.label}${x.requested!=null?' at '+xe(x.requested):''} ${x.shownEnd>x.shown?'shows at '+xe(x.shown):'has no room'}), so it would not land at its time. Put the day in time order first (Spirit strip for that day).`;}
+ function putInOrder(date){const rows=log(date),next=PersonalOSKernel.timeOrder(rows,dayStart()),moved=orderIssues(date);if(!moved.length)return {ok:true};
+  repo().commit({['log:'+date]:next});const undo={id:crypto.randomUUID(),at:Date.now(),confirmed:[],deleted:[],edited:[],order:{date,rows}};mem.undos[undo.id]=undo;remember();
+  journal('action',`Put ${date} in time order: ${moved.map(x=>x.label+(x.requested!=null?' back at '+xe(x.requested):'')).join(', ')}`,{undo:undo.id});return {ok:true,undo:undo.id};}
+ function leaveOrder(date){(mem.decisions.dismissed[date]??={})['order:'+canon(orderIssues(date).map(x=>x.id))]=true;dataVersion++;remember();journal('action',`Left ${date} as it is (not in time order)`);}
  function calendarProposals(date,tax){const rows=log(date),rejected=rejectedOn(date),planned=planOf(rows);
   return calendarEventsOn(date).filter(x=>!rows.some(e=>e.calendarKey===x.ev.key)&&!rejected.has('cal:'+x.ev.key)).map(x=>{
    const over=planned.filter(r=>r.endMin>r.startMin&&r.startMin<x.start+x.minutes&&r.endMin>x.start),overlap=over[0];
@@ -985,7 +1001,7 @@ ${list}`;
  const hm=t=>{const [h,m]=String(t).split(':').map(Number);return h*60+m;};
  /* Free gaps of a day, in the day's minutes (from the day start, past midnight counting on), inside [from,to] and after now for today. */
  function freeGaps(date,fromT,toT){const ds=dayStartMin(),lm=t=>{const v=hm(t);return v<ds?v+1440:v;};let lo=lm(fromT),hi=lm(toT);if(hi<=lo)hi+=1440;hi=Math.min(hi,ds+1440);
-  if(date===today())lo=Math.max(lo,nowMin()+5);const busy=planOf(log(date)).filter(r=>r.endMin>r.startMin).map(r=>[r.startMin,r.endMin]).sort((a,b)=>a[0]-b[0]);
+  if(date===today())lo=Math.max(lo,nowMin()+5);const busy=planOf(PersonalOSKernel.timeOrder(log(date),dayStart())).filter(r=>r.endMin>r.startMin).map(r=>[r.startMin,r.endMin]).sort((a,b)=>a[0]-b[0]);
   const gaps=[];let t=lo;for(const [s,e] of busy){if(e<=t)continue;if(s>=hi)break;if(s-t>0)gaps.push([t,Math.min(s,hi)]);t=Math.max(t,e);}if(hi>t)gaps.push([t,hi]);return gaps;}
  function placeSlot(date,note,start,minutes){const s=mem.settings,activityId=s.writingActivity&&taxonomy().has(s.writingActivity)?s.writingActivity:note.activityId;
   const entry={id:uuidFrom('continue|'+note.id+'|'+date+'|'+start),activityId,durationMin:minutes,requestedDurationMin:minutes,startTime:toTime(start),locked:false,pending:true,note:'',cost:null,loggedAt:new Date().toISOString(),spiritAdded:true,continues:{id:note.id,date:note.date}};
@@ -1753,7 +1769,7 @@ tailscale serve --bg 11434
  start();
  return {analyze:(d)=>analyze(d),planDay,undoPlan,nudges,briefing,ask,runTool,graduationCandidates,graduate,open:v=>UI.open(v),Runtime,get memory(){return mem;},
   rules:()=>rulesList(),takenAt,dayStartMin:()=>dayStartMin(),judgedAgainst,adjustEntry,addSuggested,suggestedAdd,redraftTask,workerGeneration,applyRunOutputs,draftTask,reviewDraft,companionSlot,companionClient,replyToRun,readRun,companionState:id=>companionQ.states.get(id)||null,startClock,clockOnPurpose,clockNotice,checkClock,startNow,idleOf,openNotes,scheduleWriting,settleWriting,writingIntent,writingInWindow,refreshQuestions,openReview,draftAnswer,draftWaiting,answerQuestion,companionQuestions:()=>companionQ,evidence,resolveRuleConflict,linkRuleEntry,importRecurring,retireRecurring,autoAdd,exchanges:()=>mem.exchanges.slice(),refreshCalendars,acceptCalendarEvent,linkCalendarEvent,activities:()=>activityList().sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))),applyCalendarChange,rejectCalendarEvent,calendarProposals:d=>calendarProposals(d,taxonomy()),reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
-  todos:Todos,newRule:text=>{UI.editing={kind:'schedule',days:[],start:'',minutes:null,text};UI.open('rules');},logSession,endSession,withSpiritId,get leader(){return leader;},ModelQueue,Agenda,JOBS,pump,tick,get session(){return session;},
+  putInOrder,leaveOrder,orderIssues,todos:Todos,newRule:text=>{UI.editing={kind:'schedule',days:[],start:'',minutes:null,text};UI.open('rules');},logSession,endSession,withSpiritId,get leader(){return leader;},ModelQueue,Agenda,JOBS,pump,tick,get session(){return session;},
   judgeDay,dismissNote,dismissComment,now:()=>({...ModelQueue.list(),calendar:calendarReading}),openStrip:date=>{stripRequest=date;},takeStripRequest:date=>{if(stripRequest!==date)return false;stripRequest=null;return true;},
   discussNotice:(text)=>{mem.chat.push({role:'assistant',text,at:Date.now()});remember();UI.open('ask');}};
 })();
@@ -1883,42 +1899,50 @@ function Stage2SpiritDay({dateKey}){
     x.kind==='calendar-moved'?btn('Update',()=>{S.applyCalendarChange(dateKey,x,'update');refresh();},{className:'sp-day-accept'}):null,
     x.kind==='calendar-gone'?btn('Remove',()=>{S.applyCalendarChange(dateKey,x,'remove');refresh();},{className:'sp-day-accept'}):null,
     /^calendar-/.test(x.kind)?btn('Keep',()=>{S.applyCalendarChange(dateKey,x,'keep');refresh();}):null,
+    x.kind==='order'?btn('Put in time order',()=>{const r=S.putInOrder(dateKey);setMessage(r.ok?'':r.reason);refresh();},{className:'sp-day-accept'}):null,
+    x.kind==='order'?btn('Leave it',()=>{S.leaveOrder(dateKey);refresh();}):null,
     x.kind==='form'?btn('Show it',()=>{setOpen(false);window.Stage2EntryForms?.show(x.formId);},{className:'sp-day-accept'}):null,
     x.kind==='missed'?btn('OK',()=>{S.rejectProposal(dateKey,x.ruleId,'ignored');refresh();},{title:'Noted'}):null,
     x.kind==='judgment'&&x.add?btn('✓ Add '+x.add.label+' '+x.add.startTime+'–'+x.add.endTime,()=>{const r=S.addSuggested(dateKey,x.noteId);setMessage(r.ok?'':r.reason);refresh();},{className:'sp-day-accept'}):null,
     x.kind==='judgment'&&x.add?btn('Adjust',()=>openAdjust('j'+x.noteId,{start:x.add.startTime,end:x.add.endTime,note:''}),{'aria-expanded':String(adjust?.key==='j'+x.noteId)}):null,
     x.kind==='conflict'?btn('Not today',()=>{S.rejectProposal(dateKey,x.ruleId,'not-today');refresh();},{'aria-label':'Not today: '+x.label}):null,
-    x.kind==='judgment'?btn(x.add?'Not now':'OK',()=>{S.dismissNote(dateKey,x.noteId);refresh();}):x.kind==='unreconciled'||x.kind==='questions'||x.kind==='clock'||x.kind==='missed'||x.kind==='form'||/^calendar-/.test(x.kind)?null:btn('Edit rule',()=>S.editRule(x.ruleId),x.kind==='conflict'?{className:'sp-day-quiet'}:{}),
+    x.kind==='judgment'?btn(x.add?'Not now':'OK',()=>{S.dismissNote(dateKey,x.noteId);refresh();}):x.kind==='unreconciled'||x.kind==='questions'||x.kind==='clock'||x.kind==='missed'||x.kind==='form'||x.kind==='order'||/^calendar-/.test(x.kind)?null:btn('Edit rule',()=>S.editRule(x.ruleId),x.kind==='conflict'?{className:'sp-day-quiet'}:{}),
     x.kind==='rejected-often'?btn('Discuss',()=>S.discussNotice((x.kind==='judgment'?'About '+dateKey+': ':'')+x.text+(x.ruleText?' (your guidance: "'+x.ruleText+'")':''))):null),
    x.kind==='judgment'&&x.add?adjustForm('j'+x.noteId,null,a=>S.addSuggested(dateKey,x.noteId,a),'Add'):null,
    x.kind==='conflict'&&x.overlapping?.length?conflictChoices({key:'rule:'+x.ruleId,what:x.label,start:x.start,minutes:x.minutes,overlapping:x.overlapping,run:o=>S.resolveRuleConflict(dateKey,x.ruleId,o),
      first:btn('Already there',()=>{const r=S.linkRuleEntry(dateKey,x.ruleId,x.overlapping[0].id);setMessage(r.ok?'':r.reason);refresh();},{'aria-label':'Already there: the '+x.overlapping[0].label+' entry counts for '+x.label,title:'The entry already there counts for this rule'})}):null)),
   /* Owner to-dos (spirit-todos.js): suggested blocks, two times to offer for someone, and what Spirit asks. */
-  T.suggestions.map(x=>{const hm=m=>PersonalOSKernel.formatTime(((m%1440)+1440)%1440),key='t'+x.key,acts=S.activities();
+  T.suggestions.map(x=>{const hm=m=>PersonalOSKernel.formatTime(((m%1440)+1440)%1440),key='t'+x.key,acts=S.activities(),fmtE=m=>m<60?m+'m':Math.floor(m/60)+'h'+(m%60?String(m%60).padStart(2,'0'):'');
+   /* The days a block can go on: the next two weeks, starting today. */
+   const dayLabel=d=>{const t=S.todos.today();if(d===t)return 'Today';if(d===PersonalOSKernel.addDays(t,1))return 'Tomorrow';return new Date(d+'T12:00:00Z').toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric',timeZone:'UTC'});};
+   const days=Array.from({length:14},(_,i)=>PersonalOSKernel.addDays(S.todos.today(),i));
+   /* One Add while adjusting: the form's, which says where the block goes. */
+   const save=a=>{const r=S.todos.adjust(adjust.date,x.todoId,{start:adjust.start,end:adjust.end,note:adjust.note,effort:adjust.effort.trim()&&adjust.effort.trim()!==adjust.effort0?adjust.effort.trim():null,deadline:adjust.deadline||null,hard:adjust.hard,activityId:adjust.activityId});
+    setMessage(r.ok?(adjust.date!==dateKey?'Added on '+dayLabel(adjust.date)+' at '+adjust.start+'.':''):r.reason);if(r.ok)setAdjust(null);refresh();};
    const form=a=>adjust?.key===a.key&&e('div',{className:'sp-day-adjust'},
-    e('label',null,'Start ',e('input',{type:'time',value:adjust.start,'aria-label':'Start',onChange:ev=>setAdjust({...adjust,start:ev.target.value})})),
+    e('label',null,'Day ',e('select',{value:adjust.date,'aria-label':'Day',onChange:ev=>setAdjust({...adjust,date:ev.target.value})},days.map(d=>e('option',{key:d,value:d},dayLabel(d))))),
+    e('label',null,' Start ',e('input',{type:'time',value:adjust.start,'aria-label':'Start',onChange:ev=>setAdjust({...adjust,start:ev.target.value})})),
     e('label',null,' End ',e('input',{type:'time',value:adjust.end,'aria-label':'End',onChange:ev=>setAdjust({...adjust,end:ev.target.value})})),
-    e('label',null,' Effort ',e('input',{value:adjust.effort,placeholder:'e.g. 6h','aria-label':'Effort in all',size:5,onChange:ev=>setAdjust({...adjust,effort:ev.target.value})})),
+    e('label',null,' Effort in all ',e('input',{value:adjust.effort,placeholder:'e.g. 6h','aria-label':'Effort in all',size:5,onChange:ev=>setAdjust({...adjust,effort:ev.target.value})})),
     e('label',null,' Due ',e('input',{type:'date',value:adjust.deadline,'aria-label':'Deadline',onChange:ev=>setAdjust({...adjust,deadline:ev.target.value})})),
     e('label',null,e('input',{type:'checkbox',checked:!!adjust.hard,'aria-label':'Hard deadline',onChange:ev=>setAdjust({...adjust,hard:ev.target.checked})}),' hard'),
     e('select',{className:'sp-day-activity','aria-label':'Activity',value:adjust.activityId,onChange:ev=>setAdjust({...adjust,activityId:ev.target.value})},acts.map(o=>e('option',{key:o.id,value:o.id},o.path.join(' › ')))),
     e('textarea',{rows:2,value:adjust.note,placeholder:'Note (optional)','aria-label':'Note',onChange:ev=>setAdjust({...adjust,note:ev.target.value})}),
-    e('div',{className:'sp-day-actions'},btn('Add',()=>{const r=S.todos.adjust(a.date,x.todoId,{start:adjust.start,end:adjust.end,note:adjust.note,effort:adjust.effort.trim()||null,deadline:adjust.deadline||null,hard:adjust.hard,activityId:adjust.activityId});setMessage(r.ok?'':r.reason);if(r.ok)setAdjust(null);refresh();},{className:'sp-day-accept'}),btn('Cancel',()=>setAdjust(null),{className:'sp-day-quiet'})));
-   const init=(k,d,st,mi)=>({key:k,date:d,start:hm(st),end:hm(st+mi),note:'',effort:'',deadline:x.deadline||'',hard:!!x.hard,activityId:S.todos.get(x.todoId)?.activityId||''});
+    e('div',{className:'sp-day-actions'},btn('Add on '+dayLabel(adjust.date)+' at '+(adjust.start||'…'),save,{className:'sp-day-accept'}),btn('Cancel',()=>setAdjust(null),{className:'sp-day-quiet'})));
+   const init=(k,d,st,mi)=>{const eff=fmtE(x.effort||0);return {key:k,date:d,start:hm(st),end:hm(st+mi),note:'',effort:eff,effort0:eff,deadline:x.deadline||'',hard:!!x.hard,activityId:S.todos.get(x.todoId)?.activityId||''};};
+   const adjusting=k=>adjust?.key===k;
    if(x.candidates)return e('div',{key:key,className:'sp-day-item sp-day-proposal sp-day-todo','data-kind':'with'},
     e('div',null,e('b',null,x.title+' with '+x.people.map(p=>'@'+p).join(', ')),e('small',null,'Two times to offer; pick the one that works, then confirm when they agree. '+x.why)),
-    x.candidates.map((c,i)=>e('div',{key:'c'+i,className:'sp-day-actions'},
-     btn('✓ '+c.when+' '+xe(c.start)+' – '+xe(c.start+c.minutes),()=>{const r=S.todos.accept(c.date,x.todoId,c.start,c.minutes);setMessage(r.ok?'':r.reason);refresh();},{className:'sp-day-accept','aria-label':'Offer '+c.when+' at '+xe(c.start)+' for '+x.title}),
-     btn('Adjust',()=>openAdjust(key+':'+i,init(key+':'+i,c.date,c.start,c.minutes)),{'aria-label':'Adjust the '+c.when+' time for '+x.title,'aria-expanded':String(adjust?.key===key+':'+i)}),
-     form({key:key+':'+i,date:c.date}))),
+    x.candidates.map((c,i)=>e('div',{key:'c'+i},adjusting(key+':'+i)?form({key:key+':'+i}):e('div',{className:'sp-day-actions'},
+     btn('✓ '+c.when+' '+xe(c.start)+' – '+xe(c.start+c.minutes),()=>{const r=S.todos.accept(c.date,x.todoId,c.start,c.minutes);setMessage(r.ok?(c.date!==dateKey?'Added on '+dayLabel(c.date)+' at '+hm(c.start)+', to confirm.':''):r.reason);refresh();},{className:'sp-day-accept','aria-label':'Offer '+c.when+' at '+xe(c.start)+' for '+x.title}),
+     btn('Adjust',()=>openAdjust(key+':'+i,init(key+':'+i,c.date,c.start,c.minutes)),{'aria-label':'Adjust the '+c.when+' time for '+x.title,'aria-expanded':'false'})))),
     e('div',{className:'sp-day-actions'},btn('Not now',()=>{S.todos.notNow(dateKey,x.todoId);refresh();},{className:'sp-day-reject'})));
    return e('div',{key:key,className:'sp-day-item sp-day-proposal sp-day-todo'},
     e('div',null,e('b',null,xe(x.start)+' – '+xe(x.start+x.minutes)+' · '+x.title),e('small',null,(x.of>1?'block '+x.index+' of ~'+x.of+' · ':'')+x.why+' · '+x.label)),
-    e('div',{className:'sp-day-actions'},
+    adjusting(key)?form({key}):e('div',{className:'sp-day-actions'},
      btn('✓ Add',()=>{const r=S.todos.accept(dateKey,x.todoId,x.start,x.minutes);setMessage(r.ok?'':r.reason);refresh();},{className:'sp-day-accept','aria-label':'Add '+x.title+' at '+xe(x.start)}),
-     btn('Adjust',()=>openAdjust(key,init(key,dateKey,x.start,x.minutes)),{'aria-label':'Adjust '+x.title+' at '+xe(x.start),'aria-expanded':String(adjust?.key===key)}),
-     btn('Not now',()=>{S.todos.notNow(dateKey,x.todoId);refresh();},{className:'sp-day-reject','aria-label':'Not now: '+x.title})),
-    form({key,date:dateKey}));}),
+     btn('Adjust',()=>openAdjust(key,init(key,dateKey,x.start,x.minutes)),{'aria-label':'Adjust '+x.title+' at '+xe(x.start),'aria-expanded':'false'}),
+     btn('Not now',()=>{S.todos.notNow(dateKey,x.todoId);refresh();},{className:'sp-day-reject','aria-label':'Not now: '+x.title})));}),
   T.notices.map((x,i)=>{const Td=S.todos,go=f=>()=>{const r=f();if(r&&r.ok===false&&r.reason)setMessage(r.reason);refresh();},dk='d'+(x.todoId||x.fp||i),newDate=choice[dk]||'',acts=S.activities();
    const dateIn=label=>e('span',{className:'sp-day-time'},e('input',{type:'date','aria-label':label,value:newDate,onChange:ev=>setChoice({...choice,[dk]:ev.target.value})}),btn('Set',go(()=>{if(!newDate)return {ok:false,reason:'Choose a date.'};Td.setDeadline(x.todoId,newDate,null);}),{disabled:!newDate}));
    const make=choice['m'+x.todoId];

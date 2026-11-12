@@ -35,3 +35,28 @@ export function plan(entries, dayStart = DEFAULT_DAY_START) {
     return { entry: { ...original, durationMin }, startMin, endMin, requestedDurationMin: requested, noRoom, adjustment };
   });
 }
+
+/**
+ * The day in time order: entries with a start time sorted by it (stable), each followed by the entries
+ * without a time that came right after it (they follow their predecessor). Locked entries move with their
+ * time like any other; nothing else changes.
+ */
+export function timeOrder(entries, dayStart = DEFAULT_DAY_START) {
+  const start = parseTime(dayStart || DEFAULT_DAY_START), groups = [];
+  for (const e of entries || []) {
+    if (e.startTime || !groups.length) groups.push({ at: e.startTime ? minuteOfLogicalDay(e.startTime, start) : -1, rows: [e] });
+    else groups.at(-1).rows.push(e);
+  }
+  return groups.map((g, i) => ({ ...g, i })).sort((a, b) => a.at - b.at || a.i - b.i).flatMap(g => g.rows);
+}
+
+/**
+ * Entries that show at another time only because of the order of the day (in time order they would
+ * not): [{ id, requested, shown, shownEnd, locked }]. Overlaps between entries already in order are not
+ * order problems.
+ */
+export function orderProblems(entries, dayStart = DEFAULT_DAY_START) {
+  const start = parseTime(dayStart || DEFAULT_DAY_START), now = plan(entries, dayStart), sorted = new Map(plan(timeOrder(entries, dayStart), dayStart).map(r => [r.entry.id, r]));
+  return now.filter(r => { const s = sorted.get(r.entry.id); return s && (s.startMin !== r.startMin || s.endMin !== r.endMin); })
+    .map(r => ({ id: r.entry.id, requested: r.entry.startTime ? minuteOfLogicalDay(r.entry.startTime, start) : null, shown: r.startMin, shownEnd: r.endMin, locked: !!r.entry.locked }));
+}
