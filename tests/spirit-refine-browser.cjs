@@ -29,7 +29,7 @@ const improvement={changes:[{before:'Filed in March.',after:'Filed on [? the exa
   await page.route('http://localhost:11434/api/tags',r=>r.fulfill({json:{models:[{name:'qwen3.5:4b'}]}}));
   await page.route('http://localhost:11434/api/chat',r=>r.fulfill({json:{message:{role:'assistant',content:'NOT FOUND'}}}));
   await page.clock.install({time:new Date('2026-11-10T08:00:00-05:00')});
-  await page.goto('file://'+path.resolve(__dirname,'../dist/test.html'));await page.waitForFunction(()=>window.PersonalOSSpirit?.memory);
+  await page.goto('file://'+path.resolve(__dirname,'../dist/test.html'));await page.waitForFunction(()=>window.PersonalOSSpirit?.memory);await page.evaluate(()=>{PersonalOSSpirit.memory.foldAll=true;});
   await page.evaluate(async()=>{const t=stage2Test.sync.transport;t.config={url:'https://proj.supabase.co',key:'sb_publishable_test'};t.session={access_token:'token-1',refresh_token:'r',expires_at:Date.now()/1000+3600,user:{id:'u'}};await PersonalOSSpirit.Runtime.resolve();});
   await page.evaluate(()=>PersonalOSSpirit.open('questions'));const shell=page.locator('.sp-shell'),card=()=>shell.locator('.sp-question').first(),box=()=>card().getByRole('textbox',{name:/^Your answer/});
   await card().waitFor();

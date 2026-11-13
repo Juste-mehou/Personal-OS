@@ -1630,6 +1630,7 @@ ${list}`;
   view_questions(){const wrap=h('div');if(!this.qLoaded){this.qLoaded=true;refreshQuestions({force:true}).then(()=>{if(this.view==='questions')this.render();});}
    wrap.append(h('div',{class:'sp-row sp-q-head'},h('p',{class:'sp-muted',text:'Questions your companions are waiting on. Spirit drafts your answers from what you have answered before and marks where each sentence comes from; nothing is sent until you press Share.'}),
     h('div',{class:'sp-actions'},h('button',{type:'button',class:'sp-mini',onclick:()=>{this.view='learned';this.render();}},`What I've learned (${livePrefs().length})`),
+     h('button',{type:'button',class:'sp-mini','aria-pressed':String(!!mem.foldAll),title:'Show every question and item open, or one line each',onclick:()=>{mem.foldAll=!mem.foldAll;remember();this.render();}},mem.foldAll?'Fold all':'Open all'),
      h('button',{type:'button',class:'sp-mini',onclick:async ev=>{ev.target.disabled=true;await refreshQuestions({force:true});this.render();}},companionQ.loading?'Checking…':'Check now'))));
    if(companionQ.error)wrap.append(h('p',{class:'sp-warn',text:companionQ.error}));
    /* Give a companion a task in one line; its AI writes the full assignment back for review. */
@@ -1739,7 +1740,19 @@ ${list}`;
       sources.length?h('button',{type:'button',onclick:()=>send({withSources:true}),title:'Also give the excerpts you cited with [n], for this answer only'},'Share answer and sources'):null,
       h('button',{type:'button',onclick:()=>{questionLater(item);this.render();}},'Not now'),
       h('button',{type:'button',class:'sp-quiet',onclick:()=>{if(confirm('Decline this question? '+item.companion+' will see it as declined.'))send({decline:true});}},'Decline'))));}
-   return wrap;},
+   this.foldItems(wrap);return wrap;},
+  /* Questions and things to review show as one line each (who, what, and whether you started writing);
+     one opens at a time, so the one you write in has the room. Which one is open is kept while you work. */
+  foldItems(wrap){if(mem.foldAll)return;const items=[...wrap.querySelectorAll('.sp-question,.sp-need,.sp-draft-ready,.sp-review,.sp-result')];if(!items.length)return;
+   const keys=items.map(el=>{const title=el.matches('.sp-question')?el.querySelector('.sp-q-title'):el.querySelector('b');return (el.className.split(' ').find(c=>/^sp-(question|need|draft-ready|review|result)$/.test(c))||'')+':'+(title?.textContent||'');});
+   if(this.foldOpen===undefined&&items.length===1)this.foldOpen=keys[0];
+   items.forEach((el,i)=>{const key=keys[i],open=this.foldOpen===key;
+    const head=h('button',{type:'button',class:'sp-tog-head','aria-expanded':String(open)});
+    const started=[...el.querySelectorAll('textarea')].some(t=>t.value.trim()&&!t.closest('.sp-draft-ready')),tag=started?h('span',{class:'sp-tag sp-tag-draft',text:'your draft'}):null,chev=h('span',{class:'sp-tog-chev','aria-hidden':'true',text:open?'▾':'▸'});
+    if(el.matches('.sp-question')){const meta=el.querySelector('.sp-q-meta'),title=el.querySelector('.sp-q-title');head.append(meta,tag||'',chev,title);}
+    else{const b=el.querySelector('b');head.append(h('span',{class:'sp-tog-title'},b),tag||'',chev);}
+    head.onclick=()=>{this.foldOpen=open?null:key;this.render();if(!open)requestAnimationFrame(()=>{const now=[...document.querySelectorAll('.sp-tog.sp-open')][0];now?.scrollIntoView({block:'start',behavior:'smooth'});now?.querySelector('textarea')?.focus({preventScroll:true});});};
+    el.classList.add('sp-tog');if(open)el.classList.add('sp-open');el.prepend(head);});},
   /* What the companion made of the owner's draft: its edits to take one by one, what it still needs, its concerns. */
   refineView(item,rs,box,keep){const who=item.companion;
    if(rs.state==='waiting'){const ord=n=>n+(['th','st','nd','rd'][(n%100-20)%10]||['th','st','nd','rd'][n%100]||'th');

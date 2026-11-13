@@ -23,7 +23,7 @@ const table='## Evidence timeline\n\n| Date | Event | Source |\n|---|:---:|---:|
     {id:'run-t',state:'completed',draftDay:'2026-11-11',updated_at:'2026-11-10T07:00:00Z',checkpoint:{summary:'Three tasks for tomorrow.',draft:{reflection:'r',taxonomyProposal:'',activities:[]}}}]}});
    return r.fulfill({status:503,json:{message:'offline in test'}});});
   await page.clock.install({time:new Date('2026-11-10T08:00:00-05:00')});
-  await page.goto('file://'+path.resolve(__dirname,'../dist/test.html'));await page.waitForFunction(()=>window.PersonalOSSpirit?.memory);
+  await page.goto('file://'+path.resolve(__dirname,'../dist/test.html'));await page.waitForFunction(()=>window.PersonalOSSpirit?.memory);await page.evaluate(()=>{PersonalOSSpirit.memory.foldAll=true;});
   // The renderer alone: structure, and nothing from the text can run.
   const r=await page.evaluate(t=>{const d=PersonalOSMarkdown.render(t);document.body.append(d);return {h:d.querySelector('h3')?.textContent,th:[...d.querySelectorAll('th')].map(x=>x.textContent),td:d.querySelectorAll('td').length,align:d.querySelector('th:nth-child(2)').style.textAlign,bold:d.querySelector('td strong')?.textContent,
    tasks:[...d.querySelectorAll('li input')].map(x=>x.checked),code:d.querySelector('pre code').textContent,img:d.querySelectorAll('img').length,links:[...d.querySelectorAll('a')].map(a=>a.href)};},table);

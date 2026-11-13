@@ -19,7 +19,7 @@ const plan=()=>({revision:4,document:{roots:[],categories:[],goals:[],activities
    if(u.endsWith('/rpc/pos_companion_work_v1'))return r.fulfill({json:{settings:{day_start:'06:30'},runs:[]}});
    return r.fulfill({status:503,json:{message:'offline in test'}});});
   await page.clock.install({time:new Date('2026-11-10T08:00:00-05:00')});
-  await page.goto('file://'+path.resolve(__dirname,'../dist/test.html'));await page.waitForFunction(()=>window.PersonalOSSpirit?.memory);
+  await page.goto('file://'+path.resolve(__dirname,'../dist/test.html'));await page.waitForFunction(()=>window.PersonalOSSpirit?.memory);await page.evaluate(()=>{PersonalOSSpirit.memory.foldAll=true;});
   await page.evaluate(U=>{const t=stage2Test.sync.transport;t.config={url:'https://proj.supabase.co',key:'k'};t.session={access_token:'t',refresh_token:'r',expires_at:Date.now()/1000+3600,user:{id:U}};},U);
   await page.evaluate(()=>PersonalOSSpirit.open('questions'));const shell=page.locator('.sp-shell');await shell.locator('.sp-question').nth(1).waitFor();
   const card=shell.locator('.sp-question',{hasText:'Which documents prove the filing date?'});

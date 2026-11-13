@@ -24,7 +24,7 @@ const doc=()=>({roots,categories:[],questions:[],products:[],productVersions:[],
    if(u.endsWith('/rpc/pos_companion_files_v1'))return r.fulfill({json:{files:[],activityHasFiles:false}});
    return r.fulfill({status:503,json:{message:'offline in test'}});});
   await page.clock.install({time:new Date('2026-11-10T10:00:00-05:00')});
-  await page.goto('file://'+path.resolve(__dirname,'../dist/test.html'));await page.waitForFunction(()=>window.PersonalOSSpirit?.memory);
+  await page.goto('file://'+path.resolve(__dirname,'../dist/test.html'));await page.waitForFunction(()=>window.PersonalOSSpirit?.memory);await page.evaluate(()=>{PersonalOSSpirit.memory.foldAll=true;});
   await page.evaluate(()=>{const t=stage2Test.sync.transport;t.config={url:'https://proj.supabase.co',key:'k'};t.session={access_token:'t',refresh_token:'r',expires_at:Date.now()/1000+3600,user:{id:'u'}};});
   // Spirit: the drafted Brief is to review, and the companion waits on you for it.
   await page.evaluate(()=>PersonalOSSpirit.refreshQuestions({force:true}));
