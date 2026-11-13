@@ -17,18 +17,22 @@ const plans=()=>({
  'c-stuck':{revision:1,document:doc([e('s1',{note:'Index the exhibits.'})])},
  'c-limit':{revision:1,document:doc([e('l1')])},
  'c-busy':{revision:1,document:doc([e('b1')])},
+ 'c-perrun':{revision:1,document:doc([e('p1')])},
+ 'c-refused':{revision:1,document:doc([e('x1',{note:'File the index.'})])},
  'c-failed':{revision:1,document:doc([e('f1',{note:'Reconcile the publications.'})])}});
 (async()=>{
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--disable-gpu','--disable-dev-shm-usage']});
  try{const ctx=await browser.newContext({viewport:{width:1280,height:900},timezoneId:'America/New_York'}),page=await ctx.newPage(),errors=[],calls=[];let store=plans();page.on('pageerror',x=>errors.push(x.message));
-  const names={'c-held':'Held','c-block':'Blocked','c-empty':'Empty','c-stuck':'Stuck','c-limit':'Limit','c-busy':'Busy','c-failed':'Failed'};
+  const names={'c-held':'Held','c-block':'Blocked','c-empty':'Empty','c-stuck':'Stuck','c-limit':'Limit','c-busy':'Busy','c-failed':'Failed','c-perrun':'PerRun','c-refused':'Refused'};
   await page.route('https://proj.supabase.co/**',async r=>{const u=r.request().url(),q=r.request().postDataJSON()?.p_request||{};calls.push(q);
    if(u.endsWith('/rpc/pos_companion_v1')&&q.action==='snapshot')return r.fulfill({json:{companion:{id:q.companionId,config:{name:names[q.companionId],timezone:'America/New_York',status:'active'}},records:[]}});
    if(u.endsWith('/rpc/pos_companion_v1'))return r.fulfill({json:{companions:Object.entries(names).map(([id,name])=>({id,config:{name,timezone:'America/New_York',status:'active'}}))}});
    if(u.endsWith('/rpc/pos_companion_plan_v1')){if(q.action==='plan_save')store[q.companionId]={revision:q.expectedRevision+1,document:q.document};return r.fulfill({json:structuredClone(store[q.companionId])});}
    if(u.endsWith('/rpc/pos_companion_work_v1')){if(q.action==='work_run')return r.fulfill({json:{runId:'r-new',state:'queued'}});
-    const runs=q.companionId==='c-busy'?[{id:'r1',activityId:'b1',state:'generating',created_at:at,updated_at:at}]:q.companionId==='c-failed'?[{id:'rf',activityId:'f1',state:'failed',error:'MODEL_TIMEOUT. The request may have executed.',created_at:hourAgo,updated_at:hourAgo}]:[{id:'r0',state:'completed',updated_at:hourAgo}];
-    return r.fulfill({json:{settings:{enabled:true,day_start:'06:30',daily_cents:q.companionId==='c-limit'?5:500},worker:{ready:true,last_seen:new Date().toISOString(),model:'Provider profiles · queue-2 · g56',error:'Web lookup is off for "openai": its number of web lookups must be a whole number from 1 to 5 (it is "two")'},todayCents:20,runs}});}
+    const runs=q.companionId==='c-busy'?[{id:'r1',activityId:'b1',state:'generating',created_at:at,updated_at:at}]:q.companionId==='c-failed'?[{id:'rf',activityId:'f1',state:'failed',error:'MODEL_TIMEOUT. The request may have executed.',created_at:hourAgo,updated_at:hourAgo}]:q.companionId==='c-refused'?[{id:'rx',activityId:'x1',state:'failed',error:'Budget cap reached or per-run cap below model reservation. No model call was made.',created_at:hourAgo,updated_at:hourAgo}]:[{id:'r0',state:'completed',updated_at:hourAgo}];
+    return r.fulfill({json:{settings:{enabled:true,day_start:'06:30',daily_cents:q.companionId==='c-limit'?5:500},worker:{ready:true,last_seen:new Date().toISOString(),model:'Provider profiles · queue-2 · g56',error:'Web lookup is off for "openai": its number of web lookups must be a whole number from 1 to 5 (it is "two")'},todayCents:20,runs,
+     /* 043: what a run reserves and the account's use. */
+     needs:{deep:5,routine:5,perRunCents:q.companionId==='c-perrun'?3:50},accountUse:{dailyCents:q.companionId==='c-limit'?10:500,dailyUsed:8,monthlyCents:1000,monthlyUsed:8}}});}
    return r.fulfill({status:503,json:{message:'offline in test'}});});
   await page.clock.install({time:new Date('2026-11-10T08:00:00-05:00')});
   await page.goto('file://'+path.resolve(__dirname,'../dist/test.html'));await page.waitForFunction(()=>window.PersonalOSSpirit?.memory);
@@ -36,7 +40,12 @@ const plans=()=>({
   const idle=()=>page.evaluate(()=>PersonalOSSpirit.companionQuestions().idle.map(i=>[i.companion,i.reason]).sort((a,b)=>a[0].localeCompare(b[0])));
   await page.evaluate(()=>PersonalOSSpirit.refreshQuestions({force:true}));
   // Ready work is not idle yet (it starts within a minute); the rest says why nothing is ready.
-  assert.deepEqual(await idle(),[['Blocked','blocked'],['Empty','stuck'],['Failed','failed'],['Held','held'],['Limit','limit']],'a running companion and one with ready work are not idle');
+  assert.deepEqual(await idle(),[['Blocked','blocked'],['Empty','stuck'],['Failed','failed'],['Held','held'],['Limit','limit'],['PerRun','limit'],['Refused','limit']],'a running companion and one with ready work are not idle');
+  // 043: which limit holds work back, with the numbers, and when it clears.
+  const why=id=>page.evaluate(n=>PersonalOSSpirit.companionQuestions().idle.find(i=>i.companion===n).text,id);
+  assert.match(await why('Limit'),/^The daily spending limit for all companions is reached: \$0\.08 of \$0\.10 used today, and a run needs \$0\.05\. It resets .* \(midnight UTC\), or raise it in Menu › Work routine\.$/);
+  assert.equal(await why('PerRun'),'PerRun cannot start: one run on its deep model reserves $0.05, more than its maximum per session ($0.03). Raise "Maximum reserved USD per session" in Menu › Work routine.');
+  assert.equal(await why('Refused'),'Refused\'s last try at "File the index." was refused by a spending limit. There is room again: it starts by itself within a minute or two (or use Try again).');
   await page.evaluate(()=>PersonalOSSpirit.open('questions'));const shell=page.locator('.sp-shell');
   await shell.getByText('The companion worker is running, with a warning').waitFor();await shell.getByText('Web lookup is off for "openai"',{exact:false}).waitFor();
   await shell.locator('.sp-idle-item',{hasText:'Held · '}).getByText('Held has nothing ready: 2 on hold. Resume one in its list.').waitFor();

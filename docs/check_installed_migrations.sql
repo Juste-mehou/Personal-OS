@@ -41,6 +41,7 @@ from (values
   ('039 model levels and caps',   exists(select 1 from fn where proname = 'tier_allows') and exists(select 1 from fn where proname = 'pos_companion_worker_v1' and def like '%tier_profile%')),
   ('040 fewer paid searches',     exists(select 1 from fn where proname = 'add_due_checks' and def like '%pagesCover%')),
   ('041 buckets',                 exists(select 1 from fn where proname = 'bucket_deficits') and exists(select 1 from fn where proname = 'pos_companion_worker_v1' and def like '%bucket_deficits%')),
-  ('042 answer improvements',     exists(select 1 from fn where proname = 'answer_input') and exists(select 1 from fn where proname = 'pos_companion_work_v1' and def like '%work_refine%'))
+  ('042 answer improvements',     exists(select 1 from fn where proname = 'answer_input') and exists(select 1 from fn where proname = 'pos_companion_work_v1' and def like '%work_refine%')),
+  ('043 stuck reasons, queued answers', exists(select 1 from fn where proname = 'profile_need') and exists(select 1 from fn where proname = 'pos_companion_worker_v1' and def like '%:refused:%'))
 ) as m(migration, installed)
 order by m.migration;
