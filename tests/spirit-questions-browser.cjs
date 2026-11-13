@@ -51,13 +51,23 @@ const plans=()=>({
   await shell.locator('.sp-review').getByText('Legal drafted its plan for tomorrow').waitFor();await shell.locator('.sp-review').getByText('Two evidence blocks and a cover letter pass.').waitFor();
   assert.equal(saves.length,0,'nothing sent by reading');
 
-  // A question with no evidence gets no draft (and no model call).
-  const q2=shell.locator('.sp-question').nth(1);await q2.getByRole('button',{name:'Draft with Spirit'}).click();
-  await shell.locator('.sp-question').nth(1).getByText('Nothing reliable in your records answers this. Answer it yourself.').waitFor();assert.equal(chats.length,0);
+  // A question with no evidence gets no draft (and no model call), and what you had written stays (v0.9.72).
+  const q2=shell.locator('.sp-question').nth(1),mine='Blue and grey, like the last deck.';
+  await q2.getByRole('textbox',{name:/^Your answer/}).fill(mine);await q2.getByRole('textbox',{name:/^Your answer/}).blur();
+  await q2.getByRole('button',{name:'Draft with Spirit'}).click();
+  await shell.locator('.sp-question').nth(1).getByText('Nothing reliable in your records answers this. Answer it yourself. Your text is kept.').waitFor();assert.equal(chats.length,0);
+  assert.equal(await shell.locator('.sp-question').nth(1).getByRole('textbox',{name:/^Your answer/}).inputValue(),mine,'your text is not erased');
+
+  // With text already written, Spirit's draft waits beside it; nothing is replaced until you choose.
+  await shell.locator('.sp-question').first().getByRole('textbox',{name:/^Your answer/}).fill('Filed in March.');
 
   // A draft from cited sources: your entry (not visible to Legal) and Coach's work; the family note is not used.
   await shell.locator('.sp-question').first().getByRole('button',{name:'Draft with Spirit'}).click();
   const card=shell.locator('.sp-question').first();await card.getByText('Drafted by Spirit from the sources below. Check it before sharing.').waitFor();
+  assert.equal(await card.getByRole('textbox',{name:/^Your answer/}).inputValue(),'Filed in March.','your text is kept');
+  await card.locator('.sp-q-pending').getByText(/filed on 2026-03-14/).waitFor();
+  await card.getByRole('button',{name:'Insert'}).click();assert.match(await card.getByRole('textbox',{name:/^Your answer/}).inputValue(),/^Filed in March\.\n\nThe I-140 petition was filed/,'inserted after your text');
+  await card.getByRole('button',{name:'Use it instead'}).count().then(n=>assert.equal(n,0,'the draft is placed once'));
   assert.match(await card.getByRole('textbox',{name:/^Your answer/}).inputValue(),/filed on 2026-03-14, receipt IOE0912345678 \[1\]/);
   const src=await card.locator('.sp-q-source b').allTextContents();
   assert.equal(src[0],'[1] Your entry 2026-03-14 10:00 · Legal › Immigration');assert(src.some(s=>/Coach's entry "Weekly review"/.test(s)),src.join(' | '));assert(!src.some(s=>/Family/.test(s)),'unrelated notes are not used');
@@ -91,6 +101,11 @@ const plans=()=>({
   assert.equal(saves.length,savedBefore,'background drafting sends nothing');
   // A drafted plan is brought to you; Review opens it in the companion's workspace.
   await shell.locator('.sp-review').getByRole('button',{name:'Review'}).click();await page.getByRole('dialog',{name:'Review proposed tasks'}).waitFor();
+  // What you typed is kept on this device across a reload.
+  await page.reload();await page.waitForFunction(()=>window.PersonalOSSpirit?.memory);
+  await page.evaluate(async()=>{const t=stage2Test.sync.transport;t.config={url:'https://proj.supabase.co',key:'sb_publishable_test'};t.session={access_token:'token-1',refresh_token:'r',expires_at:Date.now()/1000+3600,user:{id:'u'}};await PersonalOSSpirit.refreshQuestions?.({force:true});PersonalOSSpirit.open('questions');});
+  await page.locator('.sp-question',{hasText:'slide colour palette'}).waitFor();
+  assert.equal(await page.locator('.sp-question',{hasText:'slide colour palette'}).getByRole('textbox',{name:/^Your answer/}).inputValue(),mine,'kept across a reload');
   assert.equal(errors.length,0,errors.join('\n'));
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no sideways scrolling');
   console.log(`PASS ${phone?'phone':'desktop'} companions' needs: drafted plans brought to review; questions shown in full: listed (blocking first) and counted in the pill; drafts only from cited sources, none without evidence; nothing sent until Share; written into that question only with the version check; sources only when chosen; taken back from Activity`);
