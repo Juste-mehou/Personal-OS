@@ -60,7 +60,7 @@ const doc=()=>({roots,categories:[],questions:[],products:[],productVersions:[],
   await ws.hover();await page.mouse.wheel(0,600);await page.waitForFunction(()=>document.querySelector('.cp-brief-workspace').scrollTop>0);
   await ws.evaluate(el=>el.scrollTop=0);await page.setViewportSize({width:1280,height:900});
   // The companion proposes: an objective reached, and a new duty. Accepted and declined from Spirit.
-  saved={revision:saved.revision+1,document:{...saved.document,brief:{...saved.document.brief,proposals:[
+  saved={revision:saved.revision+1,document:{...saved.document,brief:{...saved.document.brief,card:{text:'Now: the evidence map. Open: prong 2. Needs: publications from PhD.',at:'2026-11-10T14:00:00Z',runId:'r5'},proposals:[
    {id:'p1',kind:'reached',goalId:'g1',title:'Objective reached: EB-2 NIW evidence map, all three prongs',body:'Evidence map v3 covers each prong.',status:'open',at:'2026-11-10T14:00:00Z'},
    {id:'p2',kind:'duty',title:'Watch the Visa Bulletin',body:'Monthly; it moves priority dates.',dutyKind:'watch',intervalDays:30,status:'open',at:'2026-11-10T14:00:00Z'}]}}};
   await page.evaluate(()=>PersonalOSSpirit.refreshQuestions({force:true}));
@@ -74,6 +74,13 @@ const doc=()=>({roots,categories:[],questions:[],products:[],productVersions:[],
   for(let i=0;i<50&&saved.document.brief.proposals.find(p=>p.id==='p2').status!=='declined';i++)await page.waitForTimeout(100);
   assert.deepEqual(saved.document.brief.proposals.map(p=>p.status),['accepted','declined']);assert.equal(saved.document.goals.filter(g=>g.title==='Watch the Visa Bulletin').length,0);
   assert.equal(await sp.locator('.sp-review').count(),0);
+  // 044: the card the companion wrote survives the owner's saves and is shown in its Brief.
+  assert.equal(saved.document.brief.card.text,'Now: the evidence map. Open: prong 2. Needs: publications from PhD.');
+  await page.evaluate(()=>PersonalOSSpirit.close?.());
+  await page.locator('.pos-launchers').getByRole('button',{name:'Companions'}).click();await page.locator('#pos-companion-menu').getByRole('button',{name:/^Legal/}).click();
+  await page.locator('.cp-shell .cp-views button',{hasText:'Brief'}).click();
+  const card=page.locator('.cp-brief-workspace .cp-brief-card');await card.getByText('What the other companions see').waitFor();
+  await card.getByText('Now: the evidence map. Open: prong 2. Needs: publications from PhD.').waitFor();
   assert.deepEqual(errors,[]);
   console.log('PASS Brief: Goals replaced by Brief & reflections; a drafted Brief is brought to review, edited and approved (objectives keep their old goal\'s id, so tasks stay linked; duties added); proposals (objective reached, new duty) accepted or declined from Spirit; reflections listed; buckets on objectives and duties; balance settings saved');
  }finally{await browser.close();}

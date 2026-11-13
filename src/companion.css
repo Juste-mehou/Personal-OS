@@ -94,7 +94,7 @@
 .cp-brief-item summary{display:flex;gap:10px;align-items:baseline;justify-content:space-between;cursor:pointer}
 .cp-brief-item[data-status=completed] summary,.cp-brief-item[data-status=archived] summary{color:var(--text3)}
 .cp-brief-draft{border:1px solid #7b4fbd;border-radius:10px;padding:12px 14px;background:var(--bg2)}
-.cp-brief-proposal{border-left:3px solid #7b4fbd;padding:6px 10px;margin:8px 0}
+.cp-brief-proposal{border-left:3px solid #7b4fbd;padding:6px 10px;margin:8px 0}.cp-brief-card{border-left:3px solid var(--text3);padding:6px 10px;margin:8px 0}.cp-brief-card h4{margin:0 0 4px}.cp-brief-card p{margin:0 0 4px;white-space:pre-wrap}
 .cp-entry-self{color:#1D7A5A}.cp-entry-tier{color:var(--text3)}
 
 /* 041: balance and records in the Brief. */
