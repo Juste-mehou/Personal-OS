@@ -171,10 +171,10 @@ function SpiritTodos(ctx){
   return out;}
 
  /* ── acting on suggestions ─────────────────────────────────────────────── */
- function accept(date,todoId,start,minutes,{note=null,adjusted=false}={}){const t=get(todoId);if(!t)return {ok:false,reason:'That to-do is gone.'};if(!t.activityId)return {ok:false,reason:'Choose its activity first.'};
+ function accept(date,todoId,start,minutes,{note=null,adjusted=false,mode=null}={}){const t=get(todoId);if(!t)return {ok:false,reason:'That to-do is gone.'};if(!t.activityId)return {ok:false,reason:'Choose its activity first.'};
   const id=ctx.uuidFrom('todo|'+todoId+'|'+date+'|'+start),with_=t.kind==='with';
   const entry={id,activityId:t.activityId,durationMin:minutes,requestedDurationMin:minutes,startTime:toTime(start),locked:false,pending:true,note:note??(with_?`[to confirm with ${(t.people||[]).join(', ')}] ${t.title}`:t.title),cost:null,loggedAt:now(),todoId,spiritAdded:true,...(with_?{todoWith:true}:{}),...(adjusted?{todoAdjusted:true}:{})};
-  const r=ctx.placeEntry(date,entry,start,[],{});if(!r.ok)return r;delete t.skip?.[date];save(t,'block added '+date+' '+toTime(start));
+  const r=ctx.placeEntry(date,entry,start,[],{mode:mode||'add'});if(!r.ok)return r;delete t.skip?.[date];save(t,'block added '+date+' '+toTime(start));
   ctx.journal('action',`Added ${fmt(minutes)} for "${t.title}" ${dayName(date)} at ${toTime(start)}`);return {ok:true,id,date,start};}
  function notNow(date,todoId){const t=get(todoId);if(!t)return;t.skip={...(t.skip||{}),[date]:true};save(t,'not now on '+date);}
  function adjust(date,todoId,a){const t=get(todoId);if(!t)return {ok:false,reason:'That to-do is gone.'};
@@ -182,8 +182,10 @@ function SpiritTodos(ctx){
   if(a.deadline!==undefined){t.deadline=a.deadline||null;if(a.hard!==undefined)t.hard=!!a.hard;}
   if(a.activityId&&a.activityId!==t.activityId){t.activityId=a.activityId;t.activityBy='owner';learn(t.title,a.activityId);}
   fill(t);save(t,'adjusted in a suggestion');if(!a.start)return {ok:true};
-  const ds=dayStartMin(),s0=K.minuteOfLogicalDay(a.start,ds),e0=a.end?K.minuteOfLogicalDay(a.end,ds):s0+60;if(!(e0>s0))return {ok:false,reason:'The end must come after the start.'};
-  return accept(date,todoId,s0,e0-s0,{note:a.note||null,adjusted:true});}
+  /* An end at or before the start is the next morning; past the end of the logical day is refused. */
+  const ds=dayStartMin(),s0=K.minuteOfLogicalDay(a.start,ds);let e0=a.end?K.minuteOfLogicalDay(a.end,ds):s0+60;if(a.end&&e0<=s0)e0+=1440;
+  if(!(e0>s0))return {ok:false,reason:'The end must come after the start.'};if(e0>ds+1440)return {ok:false,reason:`It would run past the end of this day (${toTime(ds)}).`};
+  return accept(date,todoId,s0,e0-s0,{note:a.note||null,adjusted:true,mode:a.mode||null});}
  function confirmWith(date,entryId){const rows=log(date),e=rows.find(x=>x.id===entryId);if(!e)return {ok:false};const t=get(e.todoId);
   repo().commit({['log:'+date]:rows.map(x=>x.id===entryId?{...x,todoConfirmed:true,note:String(x.note||'').replace(/^\[to confirm with [^\]]*\]\s*/,'')}:x)});if(t)save(t,'confirmed with '+(t.people||[]).join(', '));return {ok:true};}
  function didntWork(date,entryId){const rows=log(date),e=rows.find(x=>x.id===entryId);if(!e)return {ok:false};repo().commit({['log:'+date]:rows.filter(x=>x.id!==entryId)});const t=get(e.todoId);if(t){t.skip={...(t.skip||{}),[date]:true};save(t,'did not work out on '+date);}return {ok:true};}

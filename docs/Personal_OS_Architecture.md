@@ -662,6 +662,8 @@ Opening the menu or a companion asks Spirit for a fresh check (at most every 5 m
 
 **v0.9.70: phone layout.** At 600 px and below: day rows give the text (time, activity, note) the whole first line, with the time and buttons below, so the activity name is readable; the top is compact (title and Settings on one line, launchers scroll sideways); to-do buttons sit under their text; the to-do Adjust form is a two-column grid; Spirit's tabs scroll sideways. Desktop is unchanged. Test: `phone-layout-browser`.
 
+**v0.9.71: adjusting what Spirit suggests.** Every adjust form shows why it was refused inside the form and, when the time is taken, offers Replace it, Move it after and Add then (to-do blocks, keep-in-mind suggestions; the row's own buttons hide while its form is open). An end at or before the start is the next morning (21:00 to 05:00); past the end of the logical day is refused with the reason. A keep-in-mind suggestion whose activity is already in the day moves that entry, keeping its length ("Move Sleep to 21:00"), instead of adding a second one; the owner's moved entry keeps its origin. Spirit's day panel has Larger/Smaller (remembered on the device) and can be resized by its corner. Test: `spirit-adjust-browser`.
+
   All are adjustable in the Brief, next to 7 days of spending by bucket and level.
 - Among the companion's own ready tasks, the server starts the one from the bucket furthest behind its share today (stride scheduling). The owner's tasks and continuations come first, in list order. Runs record their bucket; planning runs count as Overhead.
 - Objectives and duties have a bucket. Duty checks are filed under it, by default watch under Relationships, study under Self and upkeep under Overhead.
