@@ -431,11 +431,11 @@ const PersonalOSSpirit=(()=>{
               entries too (they keep their lock at the new time);
      split    cuts the entry it lands in into two around it (notes on both parts, cost on the
               first); anything else it overlaps is pushed as with move. */
- function placeEntry(date,entry,start,overlapping,{mode='add',at=null}={}){
+ function placeEntry(date,entry,start,overlapping,{mode='add',at=null,keepMark=false}={}){
   if(at!=null&&at!==''){if(!/^\d{1,2}:\d{2}$/.test(at))return {ok:false,reason:'Choose a time.'};start=PersonalOSKernel.minuteOfLogicalDay(at,dayStartMin());}
   if(mode==='at')mode='add';
   const dur=entry.durationMin,end=start+dur,rows=log(date),pl=planOf(rows),over=pl.filter(r=>r.endMin>r.startMin&&r.startMin<end&&r.endMin>start),tax=taxonomy(),name=r=>label(tax,r.entry.activityId);
-  entry={...entry,startTime:toTime(start),spiritAdded:true};let how=at?` at ${xe(start)}`:'';
+  entry={...entry,startTime:toTime(start),...(keepMark?{}:{spiritAdded:true})};let how=at?` at ${xe(start)}`:'';
   if(mode==='add'&&over.length)return {ok:false,overlapping:over.map(r=>r.entry.id),reason:`At ${xe(start)} it overlaps ${over.map(r=>name(r)+' ('+xe(r.startMin)+'–'+xe(r.endMin)+(r.entry.locked?', locked':'')+')').join(', ')}. Choose Replace it, Move it after or Add then.`};
   /* Each row's start after the change; rows are then ordered by it. */
   const place=new Map(pl.map(r=>[r.entry.id,{e:r.entry,start:r.startMin,dur:r.requestedDurationMin}]));const extra=[];
@@ -541,15 +541,25 @@ const PersonalOSSpirit=(()=>{
   const id=parts.map(x=>resolveActivity(tax,x)).find(Boolean)||resolveActivity(tax,String(a.activity||''))||namedActivity(tax,...texts);if(!id)return null;
   let m=Math.round(+a.minutes||0);if(!(m>=5&&m<=600))m=30;const ds=dayStartMin(),t=String(a.start||''),want=/^\d{1,2}:\d{2}$/.test(t)?PersonalOSSchedule.minute(t.padStart(5,'0'),ds):null;
   if(!date)return want==null?null:{activityId:id,start:want,minutes:m};
+  /* The activity is already in the day (Sleep scheduled at the wrong time): the fix is to move that entry, keeping its length. */
+  const same=planOf(log(date)).find(r=>r.entry.activityId===id&&!r.entry.locked);
+  if(same&&want!=null){const ds2=dayStartMin(),mm=Math.max(5,Math.min(same.endMin-same.startMin,ds2+1440-want));return {activityId:id,start:want,minutes:mm,existing:same.entry.id,existingAt:same.startMin};}
   const gaps=freeGaps(date,toTime(ds),toTime(ds)).filter(([s,e])=>e-s>=m);if(!gaps.length)return null;
   const from=want??gaps[0][0],fits=gaps.find(([s,e])=>s<=from&&from+m<=e);if(fits)return {activityId:id,start:from,minutes:m};
   const near=gaps.map(([s,e])=>{const st=Math.min(Math.max(from,s),e-m);return {st,d:Math.abs(st-from)};}).sort((x,y)=>x.d-y.d)[0];return {activityId:id,start:near.st,minutes:m};}
  /* Adds what a note suggested (into free time only), then the note is done. */
- function addSuggested(date,noteId,{start,end,note}={}){const n=[mem.decisions,...Object.values(mem.peerDecisions||{})].map(d=>d?.judged?.[date]).filter(Boolean).flatMap(j=>j.notes||[]).find(x=>x.id===noteId);if(!n?.add)return {ok:false,reason:'That suggestion is gone.'};
-  const ds=dayStartMin(),s0=start?PersonalOSSchedule.minute(start,ds):n.add.start,e0=end?PersonalOSSchedule.minute(end,ds):s0+n.add.minutes,dur=e0>s0?e0-s0:0;if(!dur)return {ok:false,reason:'The end must come after the start.'};
-  const r=insertPlanned(date,{activityId:n.add.activityId,start:s0,dur,key:'judge|'+noteId+'|'+s0,note:note?String(note):null});if(!r.ok)return r;
-  const l=mem.ledger[date]??={at:new Date().toISOString(),planned:[]};l.planned.push({device:Memory.device(),id:r.id,key:'judge|'+noteId,activityId:n.add.activityId,start:s0,why:'Suggested by a keep-in-mind note: '+n.text});
-  (mem.decisions.dismissed[date]??={})[noteId]=true;dataVersion++;remember();journal('action',`Added ${label(taxonomy(),n.add.activityId)} at ${toTime(s0)} on ${date}, as suggested: "${n.text}"`);return {ok:true};}
+ /* An end at or before the start is the next morning; past the end of the logical day is refused. */
+ function spanOf(start,end,fallbackStart,fallbackMinutes){const ds=dayStartMin(),s0=start?PersonalOSSchedule.minute(start,ds):fallbackStart;let e0=end?PersonalOSSchedule.minute(end,ds):s0+fallbackMinutes;
+  if(end&&e0<=s0)e0+=1440;if(e0<=s0)return {reason:'The end must come after the start.'};if(e0>ds+1440)return {reason:`It would run past the end of this day (${xe(ds)}).`};return {s0,dur:e0-s0};}
+ /* Adds what a note suggested, or moves the entry of that activity already in the day; a time that is taken offers Replace it, Move it after or Add then. */
+ function addSuggested(date,noteId,{start,end,note,mode}={}){const n=[mem.decisions,...Object.values(mem.peerDecisions||{})].map(d=>d?.judged?.[date]).filter(Boolean).flatMap(j=>j.notes||[]).find(x=>x.id===noteId);if(!n?.add)return {ok:false,reason:'That suggestion is gone.'};
+  const sp=spanOf(start,end,n.add.start,n.add.minutes);if(sp.reason)return {ok:false,reason:sp.reason};const {s0,dur}=sp,rows=log(date),old=n.add.existing&&rows.find(e=>e.id===n.add.existing);
+  const entry=old?{...old,startTime:toTime(s0),durationMin:dur,requestedDurationMin:dur,...(note?{note:String(note)}:{}),spiritMoved:'judge|'+noteId}
+   :{id:uuidFrom('spirit|'+date+'|judge|'+noteId+'|'+s0),activityId:n.add.activityId,durationMin:dur,requestedDurationMin:dur,startTime:toTime(s0),locked:false,pending:true,note:note?String(note):null,cost:null,loggedAt:new Date().toISOString(),spiritKey:'judge|'+noteId};
+  if(old)repo().commit({['log:'+date]:rows.filter(e=>e.id!==old.id)});
+  const r=placeEntry(date,entry,s0,[],{mode:mode||'add',...(old?{keepMark:true}:{})});if(!r.ok){if(old)repo().commit({['log:'+date]:rows});return r;}
+  const l=mem.ledger[date]??={at:new Date().toISOString(),planned:[]};if(!old)l.planned.push({device:Memory.device(),id:entry.id,key:'judge|'+noteId,activityId:n.add.activityId,start:s0,why:'Suggested by a keep-in-mind note: '+n.text});
+  (mem.decisions.dismissed[date]??={})[noteId]=true;dataVersion++;remember();journal('action',`${old?'Moved':'Added'} ${label(taxonomy(),n.add.activityId)} ${old?'to':'at'} ${toTime(s0)} on ${date}, as suggested: "${n.text}"`);return {ok:true};}
  async function judgeDay(date){const rules=judgmentRules();if(!rules.length||Runtime.status.kind!=='server')return null;
   const key=judgeKey(date),have=mem.decisions.judged[date];if(have&&have.key===key)return have;
   const tax=taxonomy(),day=dayView(date).map(r=>`${r.time} ${r.path} (${r.status})`).join('\n')||'(nothing yet)',y=summarize(addDays(date,-1),addDays(date,-1));
@@ -1822,6 +1832,8 @@ function Stage2SpiritDay({dateKey}){
  g.useEffect(()=>{const wanted=window.PersonalOSSpirit?.takeStripRequest?.(dateKey);setOpen(!!wanted);if(wanted)window.PersonalOSSpirit.seeComments(dateKey);setAsked(null);setMessage('');},[dateKey]);
  const [choice,setChoice]=g.useState({}),[otherTime,setOtherTime]=g.useState(null),[timeValue,setTimeValue]=g.useState('');
  const [adjust,setAdjust]=g.useState(null);
+ /* The panel can be made larger (remembered on this device), and resized by its corner. */
+ const [wide,setWide]=g.useState(()=>{try{return localStorage.getItem('pos-spirit-strip-wide')==='1';}catch{return false;}});
  const S=window.PersonalOSSpirit;let info=null;try{info=S?.dayInfo?.(dateKey);}catch(e){console.warn('Spirit day strip',e);}
  if(!info)return null;/* The pill stays, even when nothing is left to see, so it does not vanish under the hand. */
  const T=info.todos||{suggestions:[],notices:[]};
@@ -1836,7 +1848,12 @@ function Stage2SpiritDay({dateKey}){
    e('label',null,'Start ',e('input',{type:'time',value:adjust.start,'aria-label':'Start','onChange':ev=>setAdjust({...adjust,start:ev.target.value})})),
    e('label',null,' End ',e('input',{type:'time',value:adjust.end,'aria-label':'End','onChange':ev=>setAdjust({...adjust,end:ev.target.value})})),
    e('textarea',{rows:2,value:adjust.note,placeholder:'Note (optional)','aria-label':'Note',onChange:ev=>setAdjust({...adjust,note:ev.target.value})}),
-   e('div',{className:'sp-day-actions'},btn(label,()=>{const r=save(adjust);setMessage(r.ok?'':r.reason);if(r.ok)setAdjust(null);refresh();},{className:'sp-day-accept'}),btn('Cancel',()=>setAdjust(null),{className:'sp-day-quiet'})));
+   formTail(save,label));
+ /* The end of every adjust form: its button, then (in the form itself) why it was refused and, when the time is taken, the choices. */
+ const formTail=(save,label)=>{const go=mode=>{const r=save({...adjust,mode});if(r.ok)setAdjust(null);else setAdjust({...adjust,error:r.reason||'It could not be added.',overlapping:r.overlapping?.length?r.overlapping:null});refresh();};
+  return [e('div',{key:'a',className:'sp-day-actions'},btn(label,()=>go(null),{className:'sp-day-accept'}),btn('Cancel',()=>setAdjust(null),{className:'sp-day-quiet'})),
+   adjust?.error?e('p',{key:'e',className:'sp-day-form-error',role:'alert'},adjust.error):null,
+   adjust?.overlapping?e('div',{key:'c',className:'sp-day-actions'},btn('Replace it',()=>go('replace'),{title:'Remove what is there and put this in its place'}),btn('Move it after',()=>go('move'),{title:'Push what is there to after this'}),btn('Add then',()=>go('split'),{title:'Cut what is there around this'})):null];};
  const openAdjust=(key,init)=>setAdjust(adjust?.key===key?null:{key,...init});
  /* When the time is taken: Replace it, Move it after, Add then (split) at the proposed time, or at
     another time the owner picks; for another time, what is already there is named first. */
@@ -1855,8 +1872,9 @@ function Stage2SpiritDay({dateKey}){
      over.length?btn('Add then',()=>go('split'),{'aria-label':'Add '+what+(chosen?' at '+xe(s0):'')+(host?' inside '+host.label+', splitting it':''),title:host?'Splits '+host.label+' in two around it (notes on both parts, cost on the first)':'Adds it there and pushes what follows later'}):null,
      otherTime===key?e('span',{className:'sp-day-time'},e('input',{type:'time','aria-label':'Other time for '+what,value:timeValue,onChange:ev=>setTimeValue(ev.target.value)}),btn('Back',()=>setOtherTime(null),{className:'sp-day-quiet'}))
       :btn('Other time…',()=>{setOtherTime(key);setTimeValue('');},{'aria-label':'Add '+what+' at another time'})));};
- const body=open&&e('div',{className:'sp-day-body'},
-  e('div',{className:'sp-day-grip',title:'Drag to move','aria-hidden':'true'},e('span',null,'⠿'),' Drag here to move'),
+ const body=open&&e('div',{className:'sp-day-body'+(wide?' sp-day-wide':'')},
+  e('div',{className:'sp-day-head'},e('div',{className:'sp-day-grip',title:'Drag to move','aria-hidden':'true'},e('span',null,'⠿'),' Drag here to move'),
+   btn(wide?'⤡ Smaller':'⤢ Larger',()=>{const v=!wide;setWide(v);try{localStorage.setItem('pos-spirit-strip-wide',v?'1':'');}catch{}},{className:'sp-day-quiet sp-day-size','aria-pressed':String(wide),'aria-label':wide?'Smaller panel':'Larger panel'})),
   info.confirms.map(c=>e('div',{key:'c'+c.id,className:'sp-day-item sp-day-confirm'},
    e('div',null,e('b',null,xe(c.startMin)+' – '+xe(c.endMin)+' · '+c.label),e('small',null,'Planned, not confirmed. Did it happen?')),
    e('div',{className:'sp-day-actions'},
@@ -1903,12 +1921,12 @@ function Stage2SpiritDay({dateKey}){
     x.kind==='order'?btn('Leave it',()=>{S.leaveOrder(dateKey);refresh();}):null,
     x.kind==='form'?btn('Show it',()=>{setOpen(false);window.Stage2EntryForms?.show(x.formId);},{className:'sp-day-accept'}):null,
     x.kind==='missed'?btn('OK',()=>{S.rejectProposal(dateKey,x.ruleId,'ignored');refresh();},{title:'Noted'}):null,
-    x.kind==='judgment'&&x.add?btn('✓ Add '+x.add.label+' '+x.add.startTime+'–'+x.add.endTime,()=>{const r=S.addSuggested(dateKey,x.noteId);setMessage(r.ok?'':r.reason);refresh();},{className:'sp-day-accept'}):null,
-    x.kind==='judgment'&&x.add?btn('Adjust',()=>openAdjust('j'+x.noteId,{start:x.add.startTime,end:x.add.endTime,note:''}),{'aria-expanded':String(adjust?.key==='j'+x.noteId)}):null,
+    x.kind==='judgment'&&x.add&&adjust?.key!=='j'+x.noteId?btn('✓ '+(x.add.existing?'Move ':'Add ')+x.add.label+(x.add.existing?' to ':' ')+x.add.startTime+'–'+x.add.endTime,()=>{const r=S.addSuggested(dateKey,x.noteId);if(!r.ok)openAdjust('j'+x.noteId,{start:x.add.startTime,end:x.add.endTime,note:'',error:r.reason,overlapping:r.overlapping?.length?r.overlapping:null});else setMessage('');refresh();},{className:'sp-day-accept'}):null,
+    x.kind==='judgment'&&x.add&&adjust?.key!=='j'+x.noteId?btn('Adjust',()=>openAdjust('j'+x.noteId,{start:x.add.startTime,end:x.add.endTime,note:''}),{'aria-expanded':String(adjust?.key==='j'+x.noteId)}):null,
     x.kind==='conflict'?btn('Not today',()=>{S.rejectProposal(dateKey,x.ruleId,'not-today');refresh();},{'aria-label':'Not today: '+x.label}):null,
     x.kind==='judgment'?btn(x.add?'Not now':'OK',()=>{S.dismissNote(dateKey,x.noteId);refresh();}):x.kind==='unreconciled'||x.kind==='questions'||x.kind==='clock'||x.kind==='missed'||x.kind==='form'||x.kind==='order'||/^calendar-/.test(x.kind)?null:btn('Edit rule',()=>S.editRule(x.ruleId),x.kind==='conflict'?{className:'sp-day-quiet'}:{}),
     x.kind==='rejected-often'?btn('Discuss',()=>S.discussNotice((x.kind==='judgment'?'About '+dateKey+': ':'')+x.text+(x.ruleText?' (your guidance: "'+x.ruleText+'")':''))):null),
-   x.kind==='judgment'&&x.add?adjustForm('j'+x.noteId,null,a=>S.addSuggested(dateKey,x.noteId,a),'Add'):null,
+   x.kind==='judgment'&&x.add?adjustForm('j'+x.noteId,null,a=>S.addSuggested(dateKey,x.noteId,a),x.add.existing?'Move it here':'Add'):null,
    x.kind==='conflict'&&x.overlapping?.length?conflictChoices({key:'rule:'+x.ruleId,what:x.label,start:x.start,minutes:x.minutes,overlapping:x.overlapping,run:o=>S.resolveRuleConflict(dateKey,x.ruleId,o),
      first:btn('Already there',()=>{const r=S.linkRuleEntry(dateKey,x.ruleId,x.overlapping[0].id);setMessage(r.ok?'':r.reason);refresh();},{'aria-label':'Already there: the '+x.overlapping[0].label+' entry counts for '+x.label,title:'The entry already there counts for this rule'})}):null)),
   /* Owner to-dos (spirit-todos.js): suggested blocks, two times to offer for someone, and what Spirit asks. */
@@ -1917,8 +1935,8 @@ function Stage2SpiritDay({dateKey}){
    const dayLabel=d=>{const t=S.todos.today();if(d===t)return 'Today';if(d===PersonalOSKernel.addDays(t,1))return 'Tomorrow';return new Date(d+'T12:00:00Z').toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric',timeZone:'UTC'});};
    const days=Array.from({length:14},(_,i)=>PersonalOSKernel.addDays(S.todos.today(),i));
    /* One Add while adjusting: the form's, which says where the block goes. */
-   const save=a=>{const r=S.todos.adjust(adjust.date,x.todoId,{start:adjust.start,end:adjust.end,note:adjust.note,effort:adjust.effort.trim()&&adjust.effort.trim()!==adjust.effort0?adjust.effort.trim():null,deadline:adjust.deadline||null,hard:adjust.hard,activityId:adjust.activityId});
-    setMessage(r.ok?(adjust.date!==dateKey?'Added on '+dayLabel(adjust.date)+' at '+adjust.start+'.':''):r.reason);if(r.ok)setAdjust(null);refresh();};
+   const save=a=>{const r=S.todos.adjust(a.date,x.todoId,{start:a.start,end:a.end,note:a.note,effort:a.effort.trim()&&a.effort.trim()!==a.effort0?a.effort.trim():null,deadline:a.deadline||null,hard:a.hard,activityId:a.activityId,mode:a.mode||null});
+    if(r.ok)setMessage(a.date!==dateKey?'Added on '+dayLabel(a.date)+' at '+a.start+'.':'');return r;};
    const form=a=>adjust?.key===a.key&&e('div',{className:'sp-day-adjust'},
     e('label',null,'Day ',e('select',{value:adjust.date,'aria-label':'Day',onChange:ev=>setAdjust({...adjust,date:ev.target.value})},days.map(d=>e('option',{key:d,value:d},dayLabel(d))))),
     e('label',null,' Start ',e('input',{type:'time',value:adjust.start,'aria-label':'Start',onChange:ev=>setAdjust({...adjust,start:ev.target.value})})),
@@ -1928,7 +1946,7 @@ function Stage2SpiritDay({dateKey}){
     e('label',null,e('input',{type:'checkbox',checked:!!adjust.hard,'aria-label':'Hard deadline',onChange:ev=>setAdjust({...adjust,hard:ev.target.checked})}),' hard'),
     e('select',{className:'sp-day-activity','aria-label':'Activity',value:adjust.activityId,onChange:ev=>setAdjust({...adjust,activityId:ev.target.value})},acts.map(o=>e('option',{key:o.id,value:o.id},o.path.join(' › ')))),
     e('textarea',{rows:2,value:adjust.note,placeholder:'Note (optional)','aria-label':'Note',onChange:ev=>setAdjust({...adjust,note:ev.target.value})}),
-    e('div',{className:'sp-day-actions'},btn('Add on '+dayLabel(adjust.date)+' at '+(adjust.start||'…'),save,{className:'sp-day-accept'}),btn('Cancel',()=>setAdjust(null),{className:'sp-day-quiet'})));
+    formTail(save,'Add on '+dayLabel(adjust.date)+' at '+(adjust.start||'…')));
    const init=(k,d,st,mi)=>{const eff=fmtE(x.effort||0);return {key:k,date:d,start:hm(st),end:hm(st+mi),note:'',effort:eff,effort0:eff,deadline:x.deadline||'',hard:!!x.hard,activityId:S.todos.get(x.todoId)?.activityId||''};};
    const adjusting=k=>adjust?.key===k;
    if(x.candidates)return e('div',{key:key,className:'sp-day-item sp-day-proposal sp-day-todo','data-kind':'with'},
@@ -1940,7 +1958,7 @@ function Stage2SpiritDay({dateKey}){
    return e('div',{key:key,className:'sp-day-item sp-day-proposal sp-day-todo'},
     e('div',null,e('b',null,xe(x.start)+' – '+xe(x.start+x.minutes)+' · '+x.title),e('small',null,(x.of>1?'block '+x.index+' of ~'+x.of+' · ':'')+x.why+' · '+x.label)),
     adjusting(key)?form({key}):e('div',{className:'sp-day-actions'},
-     btn('✓ Add',()=>{const r=S.todos.accept(dateKey,x.todoId,x.start,x.minutes);setMessage(r.ok?'':r.reason);refresh();},{className:'sp-day-accept','aria-label':'Add '+x.title+' at '+xe(x.start)}),
+     btn('✓ Add',()=>{const r=S.todos.accept(dateKey,x.todoId,x.start,x.minutes);if(!r.ok)openAdjust(key,{...init(key,dateKey,x.start,x.minutes),error:r.reason,overlapping:r.overlapping?.length?r.overlapping:null});refresh();},{className:'sp-day-accept','aria-label':'Add '+x.title+' at '+xe(x.start)}),
      btn('Adjust',()=>openAdjust(key,init(key,dateKey,x.start,x.minutes)),{'aria-label':'Adjust '+x.title+' at '+xe(x.start),'aria-expanded':'false'}),
      btn('Not now',()=>{S.todos.notNow(dateKey,x.todoId);refresh();},{className:'sp-day-reject','aria-label':'Not now: '+x.title})));}),
   T.notices.map((x,i)=>{const Td=S.todos,go=f=>()=>{const r=f();if(r&&r.ok===false&&r.reason)setMessage(r.reason);refresh();},dk='d'+(x.todoId||x.fp||i),newDate=choice[dk]||'',acts=S.activities();
