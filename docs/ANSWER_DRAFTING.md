@@ -1,6 +1,6 @@
 # Answering companions' questions: Spirit pre-drafts, the companion improves, the owner decides
 
-Status: agreed 2026-11-13 (section 8), built in three releases (section 9): A in v0.9.72, B in v0.9.73. Revises architecture step 4.8 (v0.9.35). Decisions at the end.
+Status: agreed 2026-11-13 (section 8), built in three releases (section 9): A in v0.9.72, B in v0.9.73, C in v0.9.74. Revises architecture step 4.8 (v0.9.35). Decisions at the end.
 
 ## 1. Premises
 
@@ -159,6 +159,6 @@ Each preference keeps the answers it came from, a count of times confirmed and c
 |---|---|---|
 | **A. Your text is safe** | The box is never overwritten; any draft appears beside it with Use / Insert; in-progress text saved per question on the device; "nothing found" is a message, not an empty box | Typing, then drafting, then reloading keeps your text (browser test) |
 | **B. Improve with the companion** (built, v0.9.73) | Migration 042 (question fields, `work_refine`); worker `answer` mode (generation 62) on the deep tier, beside the companion's other work; the companion returns edits that quote the draft, each tagged (from its records, from its field, wording, needs you), taken one by one; 15-second checks while waiting; the old Draft button becomes "Check my notes" | A question can go owner draft → companion version → merged → shared; it stays open throughout; only the box's text reaches the companion |
-| **C. Pre-draft and learning** | `predraft()` from all validated answers plus learned preferences, sentence markers (recorded, inferred, gap), skeleton when there's no basis; answer records; preference learning after each share; What I've learned page; edit-survival line; architecture 4.8 and principle 6 updated | Each new question has a pre-draft within a minute of Spirit seeing it (device open); preferences are created, used, contradicted and retired in tests |
+| **C. Pre-draft and learning** (built, v0.9.74) | `predraft()` from all validated answers plus learned preferences, sentence markers (recorded, inferred, gap), skeleton when there's no basis; answer records; preference learning after each share; What I've learned page; edit-survival line; architecture 4.8 and principle 6 updated | Each new question has a pre-draft at Spirit's next background check (device open, model server running); preferences are created, used, contradicted and retired in tests |
 
 Each release is its own pull request with CI, merged in order, with deploy steps (migration, worker) listed for you.

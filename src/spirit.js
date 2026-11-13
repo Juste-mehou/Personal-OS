@@ -67,6 +67,9 @@ const PersonalOSSpirit=(()=>{
     /* Owner to-dos (spirit-todos.js): one record per to-do, the newest edit wins; their bookkeeping merges by union. */
     else if(k.startsWith('todo:')&&v&&typeof v==='object'){const id=k.slice(5),cur=(state.todos??={})[id];if(!cur||(v.updatedAt||'')>(cur.updatedAt||''))state.todos[id]={...v,id};}
     else if(k==='todos-meta'&&v&&typeof v==='object')mergeTodoMeta(state,v);
+    /* What Spirit learned about the owner from their answers (newest edit wins; forgetting is a dated tombstone), and the answers it learned from. */
+    else if(k.startsWith('pref:')&&v&&typeof v==='object'){const id=k.slice(5),cur=(state.prefs??={})[id];if(!cur||(v.updatedAt||'')>(cur.updatedAt||''))state.prefs[id]={...v,id};}
+    else if(k.startsWith('arec:')&&v&&typeof v==='object'&&(v.at||'')>=(state.arecCut||'')){const id=k.slice(5),cur=(state.arecs??={})[id];if(!cur||(v.updatedAt||'')>(cur.updatedAt||''))state.arecs[id]={...v,id};}
     /* Each device writes only its own decisions; the others are read to honour them everywhere. */
     else if(k.startsWith('decisions:')&&v&&typeof v==='object'){const dev=k.slice(10);
      if(dev===this.device()){for(const [date,ids] of Object.entries(v.rejected||{}))state.decisions.rejected[date]={...ids,...(state.decisions.rejected[date]||{})};
@@ -79,7 +82,7 @@ const PersonalOSSpirit=(()=>{
    return state;},
   load(){let s={};try{s=JSON.parse(localStorage.getItem(this.key())||'{}');}catch{}
    s.settings={...DEFAULTS,...(s.settings||{})};s.ledger??={};s.dismissed??={};s.unmuted??={};s.chat??=[];s.briefs??={};s.sent??=[];
-   s.calendars??={};s.undos??={};s.rules??={};s.decisions??={};s.decisions.rejected??={};s.decisions.suggestions??={};s.decisions.judged??={};s.decisions.dismissed??={};s.decisions.auto??={};s.exchanges??=[];s.qdrafts??={};s.qtyped??={};s.qrefine??={};s.later??={};s.peerDecisions={};s.todos??={};s.todoSeen??={};s.todoLearn??={};s.todoRepeats??={};s.todoDeclines??={};s.todoProtectAsked??={};
+   s.calendars??={};s.undos??={};s.rules??={};s.decisions??={};s.decisions.rejected??={};s.decisions.suggestions??={};s.decisions.judged??={};s.decisions.dismissed??={};s.decisions.auto??={};s.exchanges??=[];s.qdrafts??={};s.qtyped??={};s.qrefine??={};s.prefs??={};s.arecs??={};s.later??={};s.peerDecisions={};s.todos??={};s.todoSeen??={};s.todoLearn??={};s.todoRepeats??={};s.todoDeclines??={};s.todoProtectAsked??={};
    this.lastSynced=canon(this.synced());return this.merge(s,this.synced());},
   prune(state){const cut=addDays(today(),-45);for(const d of Object.keys(state.ledger))if(d<cut)delete state.ledger[d];
    for(const [k,dates] of Object.entries(state.dismissed)){state.dismissed[k]=dates.filter(d=>d>=cut);if(!state.dismissed[k].length)delete state.dismissed[k];}
@@ -96,9 +99,11 @@ const PersonalOSSpirit=(()=>{
     if(k.startsWith('rule:')){const mine=state.rules[k.slice(5)];
      /* Keep what another device wrote unless this device holds a newer edit; drop old tombstones. */
      if(!mine){if(v?.deleted&&(v.updatedAt||'')<cut)continue;next[k]=v;}else next[k]=(mine.updatedAt||'')>=(v?.updatedAt||'')?ruleRecord(mine):v;continue;}
-    if(k.endsWith(':'+dev)||date&&date<cut)continue;next[k]=v;}
+    if(k.endsWith(':'+dev)||date&&date<cut)continue;if(k.startsWith('arec:')&&!state.arecs?.[k.slice(5)]&&(v?.at||'')<(state.arecCut||''))continue;next[k]=v;}
    for(const [id,r] of Object.entries(state.rules))next['rule:'+id]??=ruleRecord(r);
    for(const [id,t] of Object.entries(state.todos||{})){const v=cur['todo:'+id];next['todo:'+id]=!v||(t.updatedAt||'')>=(v.updatedAt||'')?t:v;}
+   for(const [id,x] of Object.entries(state.prefs||{})){const v=cur['pref:'+id];next['pref:'+id]=!v||(x.updatedAt||'')>=(v.updatedAt||'')?x:v;}
+   for(const [id,x] of Object.entries(state.arecs||{})){const v=cur['arec:'+id];next['arec:'+id]=!v||(x.updatedAt||'')>=(v.updatedAt||'')?x:v;}
    if(state.todoBaselined||cur['todos-meta']){const m={...state};if(cur['todos-meta'])mergeTodoMeta(m,cur['todos-meta']);next['todos-meta']=todoMeta(m);}
    if(['rejected','suggestions','judged','dismissed','auto'].some(k=>Object.keys(state.decisions[k]||{}).length))next['decisions:'+dev]=state.decisions;
    if(Object.keys(state.dismissed).length)next['dismissed:'+dev]=state.dismissed;
@@ -748,7 +753,7 @@ ${list}`;
   links=(links||[]).map(l=>{try{const u=new URL(String(l).trim());return u.protocol==='https:'||u.protocol==='http:'?u.href:null;}catch{return null;}}).filter(Boolean);
   let up=null;if(!decline&&files.length){try{up=await uploadForAnswer(client,item,files);}catch(e){return {ok:false,reason:e.message};}}
   text=String(text||'').trim();if(!decline&&!text)return {ok:false,reason:'Write the answer first.'};
-  const d=mem.qdrafts[item.companionId+':'+item.q.id],used=d?.text&&text?(d.sources||[]).filter(s=>text.includes('['+s.n+']')):[];
+  const d=mem.qdrafts[item.companionId+':'+item.q.id],used=d?.text&&text?(d.sources||[]).filter(s=>new RegExp('\\[≈?'+s.n+'\\]').test(text)):[];text=stripMarks(text);
   for(let attempt=0;attempt<2;attempt++){const saved=await client.call({action:'plan_get',companionId:item.companionId}),doc=planDoc(saved.document),q=(doc.questions||[]).find(x=>x.id===item.q.id);
    if(!q)return {ok:false,reason:'The companion removed this question.'};
    if(!OPEN_Q.includes(q.status)||q.title!==item.q.title)return {ok:false,changed:true,reason:'The question changed since you read it. It has been reloaded; check it again.'};
@@ -756,12 +761,13 @@ ${list}`;
    if(decline){q.status='declined';q.basis=[q.basis,'Declined by the owner.'].filter(Boolean).join('\n\n');}
    else{const att=attachToEntry(doc,up,links,'your answer to "'+q.title+'"');
     q.answer=[text,...att].join('\n\n');q.status='validated';var cont=continueAfterAnswer(doc,item.companionId,{entryId:(q.activityIds||[])[0],q,answer:q.answer});
-    const rf=mem.qrefine[item.companionId+':'+item.q.id];
-    q.basis=['Answered and validated by the owner'+(d?.text?' (drafted by Spirit'+(used.length?' from: '+used.map(s=>s.label).join('; '):'')+')':'')+(rf?.applied?` (with ${rf.applied} ${rf.applied===1?'edit':'edits'} suggested by ${item.companion})`:'')+'.',
+    var rf=mem.qrefine[item.companionId+':'+item.q.id],sentDraft=q.ownerDraft||'';
+    q.basis=['Answered and validated by the owner'+(d?.text&&(d.placed||used.length)&&!d.skeleton?' (drafted by Spirit'+(used.length?' from: '+used.map(s=>s.where==='learned'?'what Spirit learned about the owner':s.label).join('; '):'')+')':'')+(rf?.applied?` (with ${rf.applied} ${rf.applied===1?'edit':'edits'} suggested by ${item.companion})`:'')+'.',
      withSources&&used.length?'Sources shared for this answer:\n'+used.map(s=>`[${s.n}] ${s.label}: ${s.excerpt}`).join('\n'):null].filter(Boolean).join('\n\n');}
    try{const r=await client.call({action:'plan_save',companionId:item.companionId,requestId:crypto.randomUUID(),expectedRevision:saved.revision,document:doc});
-    const undoId=crypto.randomUUID().slice(0,8);mem.undos[undoId]={at:Date.now(),kind:'answer',companionId:item.companionId,qid:q.id,before,after:{status:q.status,answer:q.answer??null},cont:decline?null:cont?.id||null};delete mem.qdrafts[item.companionId+':'+item.q.id];delete mem.qrefine[item.companionId+':'+item.q.id];remember();
-    journal('action',decline?`Declined ${item.companion}'s question "${q.title}"`:`Sent your answer to ${item.companion}: "${q.title}"${withSources&&used.length?` with ${used.length} ${used.length===1?'source':'sources'}`:''}${up?.files.length?`, ${up.files.length} ${up.files.length===1?'document':'documents'}`:''}${links.length?`, ${links.length} ${links.length===1?'link':'links'}`:''}${!decline&&cont?'; it continues with it first in its list':''}`,{undo:undoId});
+    const undoId=crypto.randomUUID().slice(0,8);mem.undos[undoId]={at:Date.now(),kind:'answer',companionId:item.companionId,qid:q.id,before,after:{status:q.status,answer:q.answer??null},cont:decline?null:cont?.id||null};
+    var rec=decline?null:recordAnswer(item,{final:text,sent:sentDraft,edits:rf?.applied||0});delete mem.qdrafts[item.companionId+':'+item.q.id];delete mem.qrefine[item.companionId+':'+item.q.id];remember();
+    journal('action',decline?`Declined ${item.companion}'s question "${q.title}"`:`Sent your answer to ${item.companion}: "${q.title}"${withSources&&used.length?` with ${used.length} ${used.length===1?'source':'sources'}`:''}${up?.files.length?`, ${up.files.length} ${up.files.length===1?'document':'documents'}`:''}${links.length?`, ${links.length} ${links.length===1?'link':'links'}`:''}${!decline&&cont?'; it continues with it first in its list':''}${rec?.kept!=null?`. Spirit's draft: ${rec.kept}% kept`:''}`,{undo:undoId});if(rec)setTimeout(()=>learnPending(1).catch(()=>{}),0);
     companionQ.items=companionQ.items.filter(x=>!(x.companionId===item.companionId&&x.q.id===item.q.id));companionQ.docs.set(item.companionId,{doc,revision:r.revision});dataVersion++;UI.signal();return {ok:true};}
    catch(e){if(attempt===0&&/changed on another device|revision/i.test(e.message))continue;return {ok:false,reason:e.message};}}
   return {ok:false,reason:'The plan kept changing; try again.'};}
@@ -769,7 +775,72 @@ ${list}`;
   const saved=await client.call({action:'plan_get',companionId:u.companionId}),doc=planDoc(saved.document),q=(doc.questions||[]).find(x=>x.id===u.qid);
   if(!q||q.status!==u.after.status||(q.answer??null)!==u.after.answer)return false;Object.assign(q,u.before);
   if(u.cont){const i=(doc.activities||[]).findIndex(a=>a.id===u.cont&&CompanionLife.inQueue(a));if(i>=0)doc.activities.splice(i,1);q.activityIds=(q.activityIds||[]).filter(id=>id!==u.cont);}
-  await client.call({action:'plan_save',companionId:u.companionId,requestId:crypto.randomUUID(),expectedRevision:saved.revision,document:doc});u.undone=true;remember();journal('action',`Took back your answer to "${q.title}"`);await refreshQuestions({force:true});return true;}
+  await client.call({action:'plan_save',companionId:u.companionId,requestId:crypto.randomUUID(),expectedRevision:saved.revision,document:doc});u.undone=true;
+  /* An answer taken back is not learned from: its record goes, and notes learned only from it are forgotten. */
+  const rec=Object.values(mem.arecs||{}).filter(r=>r.companionId===u.companionId&&r.qid===u.qid).sort((a,b)=>b.at.localeCompare(a.at))[0];
+  if(rec){const now=new Date().toISOString();Object.assign(rec,{withdrawn:true,updatedAt:now,final:'',spirit:'',sent:''});for(const p of Object.values(mem.prefs||{}))if((p.from||[]).includes(rec.id)){p.from=p.from.filter(x=>x!==rec.id);p.updatedAt=now;if(!p.from.length)p.forgotten=true;else p.confirmed=Math.max(0,(p.confirmed||1)-1);}}
+  remember();journal('action',`Took back your answer to "${q.title}"`);await refreshQuestions({force:true});return true;}
+ /* ── Spirit pre-drafts and learns (v0.9.74, docs/ANSWER_DRAFTING.md) ───────────────────────
+    Every waiting question gets a draft in the owner's voice from their validated answers to all
+    companions and from what Spirit has learned about them; each sentence says where it comes from:
+    [A2] said in an earlier answer, [≈A2] or [≈P1] inferred, [? …] a gap for the owner. Spirit does
+    not read the owner's entries, notes or reflections for this; that is "Check my notes". After each
+    answer it keeps a record and, with the local model, notes what the answer teaches about the owner. */
+ const MARK=/\s?\[≈?[AP]\d+\]/g,GAP=/\[\?[^\]]*\]/;
+ const stripMarks=t=>String(t||'').replace(MARK,'').replace(/[ \t]+([.,;:])/g,'$1').trim();
+ const livePrefs=()=>Object.values(mem.prefs||{}).filter(p=>p&&!p.forgotten&&!p.retired&&p.text);
+ function pastAnswers(){const out=new Map();
+  for(const [cid,{doc}] of companionQ.docs){const name=companionQ.names.get(cid)||'Companion';for(const q of doc.questions||[])if(q.status==='validated'&&String(q.answer||'').trim())out.set(cid+':'+q.id,{companionId:cid,companion:name,title:q.title,answer:stripMarks(q.answer)});}
+  for(const r of Object.values(mem.arecs||{}))if(r?.final&&!r.withdrawn&&!out.has(r.companionId+':'+r.qid))out.set(r.companionId+':'+r.qid,{companionId:r.companionId,companion:r.companion,title:r.question,answer:r.final});
+  return [...out.values()];}
+ function rankBy(list,query,textOf,max){const qw=new Set(words(query));if(!qw.size)return [];
+  return list.map(x=>{const w=new Set(words(textOf(x)));let n=0;for(const t of qw)if(w.has(t))n++;return {x,n};}).filter(z=>z.n>0).sort((a,b)=>b.n-a.n).slice(0,max).map(z=>z.x);}
+ async function predraft(item,{signal=null,background=false}={}){const key=item.companionId+':'+item.q.id,q=item.q,ask=q.title+' '+(q.body||'')+' '+(q.basis||'');
+  const answers=rankBy(pastAnswers().filter(a=>!(a.companionId===item.companionId&&a.title===q.title)),ask,a=>a.title+' '+a.answer,6);
+  const prefs=livePrefs().length<=8?livePrefs():rankBy(livePrefs(),ask,p=>p.text,8);
+  const sources=[...answers.map((a,i)=>({n:'A'+(i+1),where:'answer',label:`Your answer to ${a.companion}: "${a.title}"`,origin:a.companionId===item.companionId?'same':'other',excerpt:a.answer.slice(0,420)})),
+   ...prefs.map((p,i)=>({n:'P'+(i+1),where:'learned',label:'What Spirit learned: '+p.text,origin:'learned',excerpt:p.text,prefId:p.id}))];
+  const save=d=>{mem.qdrafts[key]={...d,kind:'predraft',at:Date.now(),sources};remember();return mem.qdrafts[key];};
+  /* No basis: an outline of what the answer needs, for the owner to fill. */
+  if(!sources.length)return save({text:`[? ${String(q.title||'your answer').replace(/\?\s*$/,'')}]`,skeleton:true});
+  const status=Runtime.status.kind==='none'||Runtime.status.kind==='browser-idle'?await Runtime.resolve():Runtime.status;if(status.kind==='none')return save({text:'',noModel:true});
+  const sys=`You draft the owner's own answer to a question from their companion "${item.companion}", in the owner's voice (first person), from what the owner has said before. [A#] sources are the owner's earlier answers (to this companion and to others); [P#] sources are what Spirit has learned about the owner. After each sentence put its basis: [A2] when an earlier answer states it; [≈A2] or [≈P1] when you infer it (a pattern, a stated preference, a close but different case). Write anything you cannot support as a gap: [? what is needed]. Never state a fact without a basis. Be short and concrete, with no preamble.`;
+  const user=`Question: ${q.title}${q.body?'\n'+q.body:''}${q.basis?'\nWhy it asks: '+q.basis:''}\n\nSources:\n`+sources.map(s=>`[${s.n}] ${s.where==='learned'?s.excerpt:s.label.replace(/^Your answer to /,'Answer to ')+' → '+s.excerpt}`).join('\n');
+  const t0=Date.now(),label=`Drafting your answer for ${item.companion}`;let text='';
+  try{text=status.kind==='server'?(await Runtime.chatServer([{role:'system',content:sys},{role:'user',content:user}],{tools:false,ms:120000,maxTokens:400,signal,label,background})).content:await Runtime.chatBrowser([{role:'system',content:sys},{role:'user',content:user}],null,{signal,label,background});}
+  catch(e){journal('model',`Tried to draft your answer for ${item.companion} with ${modelName()}: ${e?.name==='AbortError'?'stopped':'failed'} after ${seconds(Date.now()-t0)}`);throw e;}
+  const known=new Set(sources.map(s=>s.n));text=String(text||'').replace(/<think>[\s\S]*?<\/think>/g,'').trim().replace(/\[(≈?)([AP]\d+)\]/g,(m,a,n)=>known.has(n)?m:'[? check this]');
+  journal('model',`Drafted your answer to ${item.companion}'s question "${q.title}" with ${modelName()} in ${seconds(Date.now()-t0)}, from ${answers.length} earlier ${answers.length===1?'answer':'answers'} and ${prefs.length} learned ${prefs.length===1?'note':'notes'}`);
+  return save({text:text||`[? ${q.title}]`,by:modelName()});}
+ /* How much of Spirit's draft the owner kept: the longest run of its words, in order, found in the final answer. */
+ function kept(draft,final){const a=String(draft||'').toLowerCase().match(/[a-z0-9]+/g)||[],b=String(final||'').toLowerCase().match(/[a-z0-9]+/g)||[];if(!a.length)return null;
+  const prev=new Array(b.length+1).fill(0);for(let i=1;i<=a.length;i++){let diag=0;for(let j=1;j<=b.length;j++){const t=prev[j];prev[j]=a[i-1]===b[j-1]?diag+1:Math.max(prev[j],prev[j-1]);diag=t;}}
+  return Math.round(100*prev[b.length]/a.length);}
+ function recordAnswer(item,{final,sent,edits}){const d=mem.qdrafts[item.companionId+':'+item.q.id],spirit=d?.kind==='predraft'&&!d.skeleton&&d.placed?stripMarks(d.text):'',id=crypto.randomUUID().slice(0,12),at=new Date().toISOString();
+  const rec={id,at,updatedAt:at,companionId:item.companionId,companion:item.companion,qid:item.q.id,question:item.q.title,spirit,sent:String(sent||''),edits:edits||0,final:String(final||''),kept:spirit?kept(spirit,final):null,learned:false};
+  mem.arecs[id]=rec;const all=Object.values(mem.arecs).sort((a,b)=>b.at.localeCompare(a.at));if(all.length>300){mem.arecCut=all[299].at;for(const r of all.slice(300))delete mem.arecs[r.id];}remember();return rec;}
+ const overlap=(x,y)=>{const a=new Set(words(x)),b=new Set(words(y));if(!a.size||!b.size)return 0;let n=0;for(const w of a)if(b.has(w))n++;return n/Math.min(a.size,b.size);};
+ /* With the local model: 0 to 3 notes about the owner from one answer, and which earlier notes it confirms or contradicts. */
+ async function learnFrom(rec,{background=true}={}){const status=Runtime.status;if(status.kind!=='server')return null;
+  const cands=rankBy(livePrefs(),rec.question+' '+rec.final,p=>p.text,12),numbered=cands.map((p,i)=>`${i+1}. ${p.text}`).join('\n');
+  const sys=`You keep short notes about the owner so that their answers to their companions' questions can be drafted for them later. From the question and the owner's final answer${rec.spirit?', and the draft Spirit proposed (which the owner changed)':''}, write 0 to 3 notes. Each note is one sentence about the owner: a fact, a preference, a position, or how they like answers written; general enough to help with other questions; true according to the final answer.${rec.spirit?' Prefer notes that explain what the owner changed in Spirit\'s draft.':''} Do not repeat an existing note: give the numbers of the existing notes this answer confirms, and of those it contradicts. Reply with one JSON object and nothing else: {"notes":["..."],"confirms":[1],"contradicts":[2]}.`;
+  const user=`Companion: ${rec.companion}\nQuestion: ${rec.question}\n${rec.spirit?'Spirit\'s draft: '+rec.spirit+'\n':''}Owner's final answer: ${rec.final}\n\nExisting notes:\n${numbered||'(none)'}`;
+  let j={};const t0=Date.now();
+  try{const r=await Runtime.chatServer([{role:'system',content:sys},{role:'user',content:user}],{tools:false,json:true,background,ms:120000,maxTokens:300,label:'Learning from your answer to '+rec.companion});
+   const m=String(r.content||'').replace(/<think>[\s\S]*?<\/think>/g,'').match(/\{[\s\S]*\}/);j=m?JSON.parse(m[0]):{};}
+  catch(e){if(e?.name==='AbortError')return null;journal('model',`Tried to learn from your answer to ${rec.companion} with ${modelName()}; it failed (${String(e.message).slice(0,80)})`);return null;}
+  const now=new Date().toISOString(),ids=v=>(Array.isArray(v)?v:[]).map(n=>cands[+n-1]).filter(Boolean),made=[];
+  for(const p of ids(j.confirms)){const x=mem.prefs[p.id];x.confirmed=(x.confirmed||0)+1;x.from=[...new Set([...(x.from||[]),rec.id])].slice(-20);x.updatedAt=now;}
+  for(const p of ids(j.contradicts)){const x=mem.prefs[p.id];x.contradicted=(x.contradicted||0)+1;x.updatedAt=now;if(x.contradicted>=2){x.retired=true;x.retiredAt=now;}}
+  for(const t of (Array.isArray(j.notes)?j.notes:[]).filter(t=>typeof t==='string'&&t.trim().length>=8).slice(0,3)){const text=t.trim().slice(0,240),same=livePrefs().find(p=>overlap(p.text,text)>=0.8);
+   if(same){same.confirmed=(same.confirmed||0)+1;same.from=[...new Set([...(same.from||[]),rec.id])].slice(-20);same.updatedAt=now;continue;}
+   const id=crypto.randomUUID().slice(0,12);mem.prefs[id]={id,text,from:[rec.id],companions:[rec.companion],confirmed:1,contradicted:0,createdAt:now,updatedAt:now};made.push(text);}
+  rec.learned=true;rec.updatedAt=now;dataVersion++;remember();UI.signal();if(stage2Workspaces.isActive('spirit')&&['questions','learned'].includes(UI.view))UI.render();
+  journal('model',`Learned from your answer to ${rec.companion} with ${modelName()} in ${seconds(Date.now()-t0)}: ${made.length?made.length+' new '+(made.length===1?'note':'notes'):'no new note'}${ids(j.confirms).length?`, ${ids(j.confirms).length} confirmed`:''}${ids(j.contradicts).length?`, ${ids(j.contradicts).length} contradicted`:''}`);
+  return {made,confirms:ids(j.confirms).length,contradicts:ids(j.contradicts).length};}
+ async function learnPending(limit=2){if(Runtime.status.kind!=='server')return 0;let n=0;
+  for(const r of Object.values(mem.arecs||{}).filter(r=>!r.learned&&!r.withdrawn).sort((a,b)=>a.at.localeCompare(b.at))){if(n>=limit||ModelQueue.ownerBusy())break;const x=await learnFrom(r).catch(()=>null);if(!x)break;n++;}
+  return n;}
  /* 042: the owner asks the companion that asked to improve their draft before sending it. The draft
     is saved on the question (ownerDraft) and an "answer" run is queued on its deep model; its edits
     come back on the question (companionDraft), which stays open. Only the box's text is shared. */
@@ -812,7 +883,8 @@ ${list}`;
     model server; the in-browser model is kept for the owner. */
  async function draftWaiting(limit=Infinity){if(Runtime.status.kind!=='server')return 0;let n=0;if(companionQ.loading)await Promise.resolve(companionQ.loading).catch(()=>{});
   for(const item of companionQ.items.slice()){if(ModelQueue.ownerBusy())break;const d=mem.qdrafts[item.companionId+':'+item.q.id];if(d&&d.at>Date.now()-864e5)continue;
-   if(n>=limit)break;try{await draftAnswer(item,{background:true});n++;}catch(e){if(e?.name==='AbortError')break;}}
+   if(n>=limit)break;try{await predraft(item,{background:true});n++;}catch(e){if(e?.name==='AbortError')break;}}
+  await learnPending().catch(()=>{});
   if(n){dataVersion++;UI.signal();if(stage2Workspaces.isActive('spirit')&&UI.view==='questions')UI.render();}return n;}
  function openReview(r){const run=v=>{if(r.kind==='open')return;if(r.kind==='brief'||r.kind==='proposal'){v.openBrief?.();return;}if(r.kind==='draft')v.tomorrowDraft(true);else if(r.kind==='tomorrow')v.tomorrowDraft(false);else if(r.kind==='week')v.tomorrowDraft(false,true);else{const a=v.doc?.activities?.find(x=>x.id===r.activityId);if(a)v.reviewVersionProposal(a);}};
   for(const st of companionPlanningState.values())for(const v of st.views||[])if(v.id===r.companionId&&v.doc&&v.host?.isConnected){stage2Workspaces.select('companion-'+r.companionId);run(v);return;}
@@ -1403,7 +1475,7 @@ ${list}`;
   render(){if(!this.host)return;if(!this['view_'+this.view])this.view='ask';const nq=companionQ.items.length+companionQ.reviews.length+companionQ.idle.length+companionQ.needs.length+companionQ.results.length+companionQ.drafts.filter(d=>d.draft).length+(companionQ.notes||[]).length,tabs=[['ask','Chat'],['questions','Companions'+(nq?' · '+nq:'')],['todos','To-dos'],['agenda','Coming up'],['rules','Rules'],['activity','Activity'],['settings','Settings']];
    this.host.replaceChildren(h('header',{class:'sp-head'},h('div',{class:'sp-title'},this.icon(),h('strong',{text:'Spirit'}),h('span',{class:'sp-runtime','data-kind':Runtime.status.kind,text:Runtime.status.detail})),
     h('div',{class:'sp-now',role:'status','aria-live':'polite'}),
-    h('nav',{class:'sp-tabs'},tabs.map(([id,t])=>h('button',{type:'button','aria-current':String(this.view===id||id==='ask'&&this.view==='send'||id==='activity'&&this.view==='reconcile'),onclick:()=>{this.view=id;this.render();}},t)))),
+    h('nav',{class:'sp-tabs'},tabs.map(([id,t])=>h('button',{type:'button','aria-current':String(this.view===id||id==='ask'&&this.view==='send'||id==='activity'&&this.view==='reconcile'||id==='questions'&&this.view==='learned'),onclick:()=>{this.view=id;this.render();}},t)))),
     h('div',{class:'sp-body'},this['view_'+this.view]()));
    if(this.view==='ask')this.host.querySelector('.sp-log')?.scrollTo(0,1e9);this.renderNow();},
   /* Coming up: Spirit's jobs in the owner's order, what each does, when it runs next, and the line
@@ -1546,8 +1618,9 @@ ${list}`;
    linkIn.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addLink();}});
    return [h('div',{class:'sp-q-attach'},h('button',{type:'button',class:'sp-mini',onclick:()=>pick.click()},'Attach a document'),pick,linkIn,h('button',{type:'button',class:'sp-mini',onclick:addLink},'Add link')),chips,att];},
   view_questions(){const wrap=h('div');if(!this.qLoaded){this.qLoaded=true;refreshQuestions({force:true}).then(()=>{if(this.view==='questions')this.render();});}
-   wrap.append(h('div',{class:'sp-row sp-q-head'},h('p',{class:'sp-muted',text:'Questions your companions are waiting on. Spirit drafts from your own records and cites them; nothing is sent until you press Share.'}),
-    h('button',{type:'button',class:'sp-mini',onclick:async ev=>{ev.target.disabled=true;await refreshQuestions({force:true});this.render();}},companionQ.loading?'Checking…':'Check now')));
+   wrap.append(h('div',{class:'sp-row sp-q-head'},h('p',{class:'sp-muted',text:'Questions your companions are waiting on. Spirit drafts your answers from what you have answered before and marks where each sentence comes from; nothing is sent until you press Share.'}),
+    h('div',{class:'sp-actions'},h('button',{type:'button',class:'sp-mini',onclick:()=>{this.view='learned';this.render();}},`What I've learned (${livePrefs().length})`),
+     h('button',{type:'button',class:'sp-mini',onclick:async ev=>{ev.target.disabled=true;await refreshQuestions({force:true});this.render();}},companionQ.loading?'Checking…':'Check now'))));
    if(companionQ.error)wrap.append(h('p',{class:'sp-warn',text:companionQ.error}));
    /* Give a companion a task in one line; its AI writes the full assignment back for review. */
    if(companionQ.list.length){const pick=h('select',{'aria-label':'Companion for the new task'},...companionQ.list.map(c=>h('option',{value:c.id},c.config?.name||'Companion')));pick.value=this.taskFor||companionQ.list[0].id;pick.onchange=()=>{this.taskFor=pick.value;};
@@ -1632,9 +1705,9 @@ ${list}`;
     const status=h('p',{class:'sp-muted',role:'status'});
     /* Documents and links that go with the answer. */
     const [attachRow,chips,att]=this.attachControls(key,status);
-    const send=async(opts)=>{status.textContent=att.files.length?'Uploading and sending…':'Sending…';opts={...opts,files:att.files,links:att.links};const r=await answerQuestion(item,box.value,opts).catch(e=>({ok:false,reason:e.message}));if(r.ok){delete this.qText?.[key];delete this.qAttach?.[key];delete mem.qtyped[key];remember();this.toast(opts.decline?'Question declined.':'Answer sent to '+item.companion+'.');this.render();}else{status.textContent=r.reason;if(r.changed){await refreshQuestions({force:true});this.render();}}};
+    const send=async(opts)=>{if(!opts.decline&&/\[\?[^\]]*\]/.test(box.value)&&!confirm('Your answer still has gaps marked [? …]. Send it anyway?'))return;status.textContent=att.files.length?'Uploading and sending…':'Sending…';opts={...opts,files:att.files,links:att.links};const r=await answerQuestion(item,box.value,opts).catch(e=>({ok:false,reason:e.message}));if(r.ok){delete this.qText?.[key];delete this.qAttach?.[key];delete mem.qtyped[key];remember();this.toast(opts.decline?'Question declined.':'Answer sent to '+item.companion+'.');this.render();}else{status.textContent=r.reason;if(r.changed){await refreshQuestions({force:true});this.render();}}};
     const sources=d?.sources||[],others=sources.filter(s=>s.origin!=='same'),rs=refineState(item);if(rs.state==='waiting')this.pollRefine();
-    const reveal=others.length?`Sharing with sources would show ${item.companion}: `+[...new Set(others.map(s=>s.origin==='personal'?'your own '+({entry:'entries',goal:'goals',reflection:'reflections',note:'notes',answer:'answers'}[s.where]||s.where):'material from other companions'))].join(' and ')+'.':'';
+    const reveal=others.length?`Sharing with sources would show ${item.companion}: `+[...new Set(others.map(s=>s.origin==='personal'?'your own '+({entry:'entries',goal:'goals',reflection:'reflections',note:'notes',answer:'answers'}[s.where]||s.where):s.origin==='learned'?'what Spirit learned about you':'material from other companions'))].join(' and ')+'.':'';
     wrap.append(h('section',{class:'sp-card sp-question','data-blocking':String(!!q.blocking)},
      h('div',{class:'sp-q-meta'},h('b',{text:item.companion}),q.blocking?h('span',{class:'sp-tag sp-tag-warn',text:'blocking work'}):null,h('span',{class:'sp-tag',text:q.kind==='investigable'?'it can investigate':'needs you'}),q.status==='proposed'?h('span',{class:'sp-tag',text:'it proposed an answer'}):null),
      h('h4',{class:'sp-q-title',text:q.title||'(no question text)'}),q.body?h('p',{class:'sp-q-body',text:q.body}):null,
@@ -1642,6 +1715,7 @@ ${list}`;
      item.linked.length?h('small',{class:'sp-muted',text:'Waiting on it: '+item.linked.join(' · ')}):null,
      q.proposedAnswer?h('details',{class:'sp-q-proposed'},h('summary',{text:`${item.companion}'s own proposed answer`}),h('p',{text:q.proposedAnswer}),q.basis?h('small',{class:'sp-muted',text:q.basis}):null,
       h('button',{type:'button',class:'sp-mini',onclick:()=>{box.value=q.proposedAnswer;keep();}},'Use it as a start')):null,
+     d?.kind==='predraft'&&!d.noModel?h('p',{class:'sp-muted sp-q-legend',text:d.skeleton?'Spirit has nothing to go on yet: fill in the gap marked [? …]. It learns from each answer you send.':'Spirit\'s draft from your earlier answers and what it has learned about you: [A1] you said it before, [≈A1] or [≈P1] Spirit inferred it, [? …] only you know. The marks are removed when you send.'}):
      d?h('p',{class:d.none||d.noModel?'sp-warn':'sp-muted',text:d.none?(sources.length?'Your records have related material (below), but not the answer. Answer it yourself.':'Nothing reliable in your records answers this. Answer it yourself.')+(typed.trim()?' Your text is kept.':''):d.noModel?'No model is connected, so there is no draft; the sources Spirit found are below.':'Drafted by Spirit from the sources below. Check it before sharing.'}):null,
      box,pending,
      h('div',{class:'sp-actions sp-q-tools'},
@@ -1649,7 +1723,7 @@ ${list}`;
         const r=await refineAnswer(item,box.value).catch(e=>({ok:false,reason:e.message}));if(!r.ok){status.textContent=r.reason;ev.target.disabled=false;if(r.changed){await refreshQuestions({force:true});this.render();}return;}status.textContent='';this.render();}},rs.state==='ready'?`Improve again with ${item.companion}`:`Improve with ${item.companion}`),
       h('button',{type:'button',title:'Spirit looks in your entries, notes, reflections and goals, and in other companions\' work, and offers what it finds beside your text',onclick:async ev=>{ev.target.disabled=true;ev.target.textContent='Checking…';try{await draftAnswer(item);}catch(e){this.toast('Could not check: '+e.message);}this.render();}},d?'Check my notes again':'Check my notes')),
      this.refineView(item,rs,box,keep),
-     sources.length?h('details',{class:'sp-q-sources',open:true},h('summary',{text:`Sources (${sources.length})`}),...sources.map(s=>h('div',{class:'sp-q-source','data-origin':s.origin},h('b',{text:`[${s.n}] ${s.label}`}),s.origin==='same'?null:h('span',{class:'sp-tag',text:s.origin==='personal'?'not visible to '+item.companion:'from another companion'}),h('p',{text:s.excerpt})))):null,
+     sources.length?h('details',{class:'sp-q-sources',open:true},h('summary',{text:`Sources (${sources.length})`}),...sources.map(s=>h('div',{class:'sp-q-source','data-origin':s.origin},h('b',{text:`[${s.n}] ${s.label}`}),s.origin==='same'?null:h('span',{class:'sp-tag',text:s.origin==='personal'?'not visible to '+item.companion:s.origin==='learned'?'learned by Spirit':'from another companion'}),h('p',{text:s.excerpt})))):null,
      attachRow,chips,reveal?h('small',{class:'sp-muted',text:reveal}):null,status,
      h('div',{class:'sp-actions'},h('button',{type:'button',class:'sp-primary',onclick:()=>send({})},'Share answer'),
       sources.length?h('button',{type:'button',onclick:()=>send({withSources:true}),title:'Also give the excerpts you cited with [n], for this answer only'},'Share answer and sources'):null,
@@ -1686,6 +1760,28 @@ ${list}`;
   pollRefine(){if(this.qPollT)return;this.qPollT=setTimeout(async()=>{this.qPollT=null;if(!(stage2Workspaces.isActive('spirit')&&this.view==='questions'))return;
    const sig=()=>companionQ.items.map(i=>{const r=refineState(i);return i.companionId+':'+i.q.id+':'+r.state+':'+(r.draft?.runId||'');}).join('|'),before=sig();
    await refreshQuestions({force:true}).catch(()=>{});if(sig()!==before)this.render();else if(companionQ.items.some(i=>refineState(i).state==='waiting'))this.pollRefine();},15000);},
+  /* What Spirit learned about the owner from their answers: every note, where it came from, Edit and Forget; how much of its drafts the owner kept. */
+  view_learned(){const wrap=h('div');
+   wrap.append(h('div',{class:'sp-row'},h('button',{type:'button',class:'sp-mini',onclick:()=>{this.view='questions';this.render();}},'← Companions')),
+    h('p',{class:'sp-muted',text:'Spirit learns these from the answers you send your companions, with your local model, and drafts your next answers from them. They stay on your devices; companions never see them. Edit or forget anything here.'}));
+   const live=livePrefs().sort((a,b)=>(b.confirmed||0)-(a.confirmed||0)||b.updatedAt.localeCompare(a.updatedAt)),recs=Object.values(mem.arecs||{}).filter(r=>!r.withdrawn);
+   const sec=h('section',{class:'sp-card sp-learned'},h('h4',{text:`Notes about you (${live.length})`}));
+   if(!live.length)sec.append(h('p',{class:'sp-muted',text:'Nothing yet. Spirit learns from each answer you send.'}));
+   for(const p of live){const from=(p.from||[]).map(id=>mem.arecs[id]).filter(r=>r&&!r.withdrawn);
+    const row=h('div',{class:'sp-pref'},h('p',{class:'sp-pref-text',text:p.text}),
+     h('small',{class:'sp-muted',text:`From ${from.length?from.map(r=>`your answer to ${r.companion} ("${r.question.slice(0,60)}")`).join('; '):'an earlier answer'} · confirmed ${p.confirmed||0}${p.contradicted?`, contradicted ${p.contradicted}`:''}`}),
+     h('div',{class:'sp-actions'},h('button',{type:'button',class:'sp-mini',onclick:()=>{const t=prompt('Edit what Spirit learned',p.text);if(t==null)return;const x=t.trim();if(!x)return;Object.assign(mem.prefs[p.id],{text:x.slice(0,240),updatedAt:new Date().toISOString(),edited:true});remember();journal('action',`Edited a note Spirit learned: "${x.slice(0,80)}"`);this.render();}},'Edit'),
+      h('button',{type:'button',class:'sp-mini sp-quiet',onclick:()=>{Object.assign(mem.prefs[p.id],{forgotten:true,updatedAt:new Date().toISOString()});remember();journal('action',`Forgot a note Spirit learned: "${p.text.slice(0,80)}"`);this.render();}},'Forget')));
+    sec.append(row);}
+   wrap.append(sec);
+   const retired=Object.values(mem.prefs||{}).filter(p=>p.retired&&!p.forgotten);
+   if(retired.length)wrap.append(h('details',{class:'sp-card'},h('summary',{text:`Retired after two contradictions (${retired.length})`}),...retired.map(p=>h('p',{class:'sp-muted',text:p.text}))));
+   const scored=recs.filter(r=>r.kept!=null).sort((a,b)=>b.at.localeCompare(a.at));
+   if(scored.length){const avg=xs=>Math.round(xs.reduce((k,r)=>k+r.kept,0)/xs.length),last=scored.slice(0,10),before=scored.slice(10,20);
+    wrap.append(h('section',{class:'sp-card'},h('h4',{text:'How much of Spirit\'s drafts you kept'}),
+     h('p',{text:`${avg(last)}% on average over your last ${last.length} ${last.length===1?'answer':'answers'}`+(before.length?`, against ${avg(before)}% over the ${before.length} before.`:'.')}),
+     ...last.map(r=>h('small',{class:'sp-muted sp-kept',text:`${r.kept}% · ${r.companion}: "${r.question.slice(0,70)}"`}))));}
+   return wrap;},
   view_activity(){const wrap=h('div'),me=Memory.device();
    const items=[...journalItems().map(i=>({...i,mine:i.device===me})),...mem.chat.filter(m=>m.at).map(m=>({at:new Date(m.at).toISOString(),kind:'message',role:m.role,text:m.text,mine:true,undoId:m.undo}))]
     .sort((a,b)=>b.at.localeCompare(a.at)).slice(0,500);
@@ -1881,7 +1977,7 @@ tailscale serve --bg 11434
   catch(e){console.warn('Spirit could not start',e);}}
  start();
  return {analyze:(d)=>analyze(d),planDay,undoPlan,nudges,briefing,ask,runTool,graduationCandidates,graduate,open:v=>UI.open(v),Runtime,get memory(){return mem;},
-  rules:()=>rulesList(),takenAt,dayStartMin:()=>dayStartMin(),judgedAgainst,adjustEntry,addSuggested,suggestedAdd,redraftTask,workerGeneration,applyRunOutputs,draftTask,reviewDraft,companionSlot,companionClient,replyToRun,readRun,companionState:id=>companionQ.states.get(id)||null,startClock,clockOnPurpose,clockNotice,checkClock,startNow,idleOf,openNotes,scheduleWriting,settleWriting,writingIntent,writingInWindow,refreshQuestions,openReview,draftAnswer,draftWaiting,answerQuestion,companionQuestions:()=>companionQ,evidence,resolveRuleConflict,linkRuleEntry,importRecurring,retireRecurring,autoAdd,exchanges:()=>mem.exchanges.slice(),refreshCalendars,acceptCalendarEvent,linkCalendarEvent,activities:()=>activityList().sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))),applyCalendarChange,rejectCalendarEvent,calendarProposals:d=>calendarProposals(d,taxonomy()),reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
+  rules:()=>rulesList(),takenAt,dayStartMin:()=>dayStartMin(),judgedAgainst,adjustEntry,addSuggested,suggestedAdd,redraftTask,workerGeneration,applyRunOutputs,draftTask,reviewDraft,companionSlot,companionClient,replyToRun,readRun,companionState:id=>companionQ.states.get(id)||null,startClock,clockOnPurpose,clockNotice,checkClock,startNow,idleOf,openNotes,scheduleWriting,settleWriting,writingIntent,writingInWindow,refreshQuestions,predraft,learnFrom,learnPending,stripMarks,keptShare:kept,openReview,draftAnswer,draftWaiting,answerQuestion,companionQuestions:()=>companionQ,evidence,resolveRuleConflict,linkRuleEntry,importRecurring,retireRecurring,autoAdd,exchanges:()=>mem.exchanges.slice(),refreshCalendars,acceptCalendarEvent,linkCalendarEvent,activities:()=>activityList().sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))),applyCalendarChange,rejectCalendarEvent,calendarProposals:d=>calendarProposals(d,taxonomy()),reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
   putInOrder,leaveOrder,orderIssues,todos:Todos,newRule:text=>{UI.editing={kind:'schedule',days:[],start:'',minutes:null,text};UI.open('rules');},logSession,endSession,withSpiritId,get leader(){return leader;},ModelQueue,Agenda,JOBS,pump,tick,get session(){return session;},
   judgeDay,dismissNote,dismissComment,now:()=>({...ModelQueue.list(),calendar:calendarReading}),openStrip:date=>{stripRequest=date;},takeStripRequest:date=>{if(stripRequest!==date)return false;stripRequest=null;return true;},
   discussNotice:(text)=>{mem.chat.push({role:'assistant',text,at:Date.now()});remember();UI.open('ask');}};

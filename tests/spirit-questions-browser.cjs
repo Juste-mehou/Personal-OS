@@ -94,10 +94,12 @@ const plans=()=>({
   await shell.locator('.sp-act',{hasText:'Drafted an answer for Legal'}).getByText('Use ONLY the numbered sources',{exact:false}).waitFor();
   // Spirit keeps busy: a waiting question without a draft is drafted in the background.
   // Spirit keeps busy: a minute after you last used it, the regular check drafts waiting questions in the background.
+  // In the background Spirit pre-drafts from your earlier answers (v0.9.74), never from your notes; with nothing to go on, the draft is the gap to fill.
   const drafts=()=>chats.filter(c=>/You draft an answer/.test(c.messages[0].content)).length,before=drafts(),savedBefore=saves.length;await page.clock.fastForward(11*60000);
   await page.waitForTimeout(800);
-  assert.equal(drafts(),before+1,'only the question with evidence, and not drafted yet, reaches the model');assert.equal(await page.evaluate(()=>PersonalOSSpirit.draftWaiting()),0,'nothing left to draft');
-  await shell.getByRole('button',{name:/^Companions/}).click();await shell.locator('.sp-question').first().getByText('Drafted by Spirit from the sources below. Check it before sharing.').waitFor();
+  assert.equal(drafts(),before,'your notes are not read in the background');assert.equal(await page.evaluate(()=>PersonalOSSpirit.draftWaiting()),0,'nothing left to draft');
+  await shell.getByRole('button',{name:/^Companions/}).click();const first=shell.locator('.sp-question').first();await first.getByText(/^Spirit has nothing to go on yet/).waitFor();
+  assert.equal(await first.getByRole('textbox',{name:/^Your answer/}).inputValue(),'[? When was the I-140 petition filed, and what is its receipt number]');
   assert.equal(saves.length,savedBefore,'background drafting sends nothing');
   // A drafted plan is brought to you; Review opens it in the companion's workspace.
   await shell.locator('.sp-review').getByRole('button',{name:'Review'}).click();await page.getByRole('dialog',{name:'Review proposed tasks'}).waitFor();
