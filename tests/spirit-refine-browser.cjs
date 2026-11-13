@@ -6,7 +6,7 @@
 const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');
 const draft='Filed in March. Receipt IOE0912345678.';
 const question={id:'q1',title:'When was the I-140 petition filed, and what is its receipt number?',kind:'owner',status:'open',blocking:true,activityIds:['a1'],goalIds:[],basis:'The timeline needs the filing date.'};
-const plans=()=>({'c-legal':{revision:7,document:{goals:[],activities:[{id:'a1',title:'Evidence timeline',categoryId:null,date:'2026-11-10'}],questions:[structuredClone(question)]}}});
+const plans=()=>({'c-legal':{revision:7,document:{goals:[],activities:[{id:'a1',title:'Evidence timeline',categoryId:null,date:'2026-11-10'}],questions:[structuredClone(question),{id:'q2',title:'Which slide colours do you prefer?',kind:'owner',status:'open',blocking:false,activityIds:[],goalIds:[]}]}}});
 const improvement={changes:[{before:'Filed in March.',after:'Filed on [? the exact date in March 2026].',why:'The timeline needs the exact date.',kind:'gap'},
  {before:'',after:'The receipt notice is Form I-797C.',why:'USCIS proves receipt with the I-797C.',kind:'domain'},
  {before:'Receipt',after:'Receipt number',why:'Clearer.',kind:'wording'}],needs:['The exact filing date'],concerns:['Check the receipt number against the I-797C.'],summary:'Asked for the exact date and named the notice.'};
@@ -53,9 +53,17 @@ const improvement={changes:[{before:'Filed in March.',after:'Filed on [? the exa
   assert.equal(await card().getByRole('button',{name:'Improve with Legal'}).isDisabled(),true,'not asked twice while waiting');
   console.log('PASS Improve with Legal saves only the box\'s text on the question, keeps it open, and asks once; the card says it is waiting');
 
+  // 043: a second question queues behind the first, with its place in line.
+  runs[0].state='generating';const c2=shell.locator('.sp-question').nth(1);
+  await c2.getByRole('textbox',{name:/^Your answer/}).fill('Blue and grey.');await c2.getByRole('button',{name:'Improve with Legal'}).click();
+  await c2.getByText('Queued: Legal improves this after the one ahead of it (2nd in line). You can keep editing.').waitFor();
+  assert.equal(refines.length,2);assert.equal(refines[1].questionId,'q2');
+  await card().getByText(/Legal is improving your draft on its deep model/).waitFor();
+  console.log('PASS a second improvement queues behind the first and shows its place in line');
+
   // It comes back: found by the 15-second check. The edits are taken one by one.
   await box().fill(draft+' Premium processing: no.');
-  runs[0].state='completed';store['c-legal']={revision:9,document:{...store['c-legal'].document,questions:[{...q,refine:{status:'done',runId:'run-a1',at:'2026-11-10T13:01:00Z'},companionDraft:{...improvement,basedOn:draft,runId:'run-a1',at:'2026-11-10T13:01:00Z'}}]}};
+  runs[0].state='completed';store['c-legal']={revision:9,document:{...store['c-legal'].document,questions:[...store['c-legal'].document.questions.filter(x=>x.id!=='q1'),{...q,refine:{status:'done',runId:'run-a1',at:'2026-11-10T13:01:00Z'},companionDraft:{...improvement,basedOn:draft,runId:'run-a1',at:'2026-11-10T13:01:00Z'}}]}};
   await page.clock.fastForward(16000);const panel=card().getByRole('region',{name:"Legal's improvements"});await panel.waitFor();
   assert.equal(await box().inputValue(),draft+' Premium processing: no.','your text is not touched when it arrives');
   await panel.getByText('Asked for the exact date and named the notice.').waitFor();await panel.getByText('Made for the draft you sent.',{exact:false}).waitFor();
@@ -71,7 +79,7 @@ const improvement={changes:[{before:'Filed in March.',after:'Filed on [? the exa
   // Shared: the answer records the edits taken; the question is answered.
   await box().fill('Filed on 2026-03-14. Receipt number IOE0912345678. The receipt notice is Form I-797C.');
   await card().getByRole('button',{name:'Share answer'}).click();await page.getByText('Answer sent to Legal.').waitFor();
-  q=store['c-legal'].document.questions[0];assert.equal(q.status,'validated');assert.match(q.basis,/^Answered and validated by the owner \(with 2 edits suggested by Legal\)\./);
+  q=store['c-legal'].document.questions.find(x=>x.id==='q1');assert.equal(q.status,'validated');assert.match(q.basis,/^Answered and validated by the owner \(with 2 edits suggested by Legal\)\./);
   assert.equal(errors.length,0,errors.join('\n'));
   console.log('PASS the shared answer records how many of Legal\'s edits were taken');
   await ctx.close();

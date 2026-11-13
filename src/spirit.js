@@ -640,6 +640,7 @@ ${list}`;
   companionQ.loading=(async()=>{try{const statuses=new Map(),drafts=[],list=(await client.list()).filter(c=>c?.config?.status!=='archived'),items=[],docs=new Map();
     for(const c of list){companionQ.names.set(c.id,c.config?.name||'Companion');let saved;try{saved=await client.call({action:'plan_get',companionId:c.id});}catch(e){if(/schema cache|PGRST202/.test(e.message))continue;throw e;}
      let status=null;try{status=await client.call({action:'work_status',companionId:c.id});}catch{}statuses.set(c.id,status);(companionQ.gens??=new Map()).set(c.id,workerGeneration(status));
+     (companionQ.answerQueue??=new Map()).set(c.id,(status?.runs||[]).filter(r=>r.drive==='answer'&&['queued','generating','checkpointed'].includes(r.state)).sort((x,y)=>(x.state==='queued')-(y.state==='queued')||String(x.created_at).localeCompare(String(y.created_at))));
      for(const r of status?.runs||[])if(r.drive==='answer'&&r.questionId){const k=c.id+':'+r.questionId,o=(companionQ.answerRuns??=new Map()).get(k);if(!o||String(r.created_at)>=String(o.created_at))companionQ.answerRuns.set(k,r);}
      (companionQ.dayStarts??=new Map()).set(c.id,status?.settings?.day_start||'00:00');
      try{saved=await applyRunOutputs(client,c,saved,status)||saved;}catch(e){console.info('Spirit could not add a companion\'s questions or document',e.message);}
@@ -868,7 +869,7 @@ ${list}`;
   if(q.refine?.status!=='requested')return {state:'none',key};
   if(local?.error)return {state:'failed',why:local.error,key};
   const asked=Date.parse(q.refine.at||0)||0;
-  if(run&&Date.parse(run.created_at||0)>=asked-60000){if(['queued','generating','checkpointed'].includes(run.state))return {state:'waiting',run,key};
+  if(run&&Date.parse(run.created_at||0)>=asked-60000){if(['queued','generating','checkpointed'].includes(run.state)){const line=companionQ.answerQueue?.get(item.companionId)||[],i=line.findIndex(x=>x.id===run.id);return {state:'waiting',run,key,ahead:Math.max(0,i)};}
    if(['failed','partial','cancelled'].includes(run.state))return {state:'failed',why:run.error||'Its run stopped.',key};
    if(run.state==='completed')return {state:'waiting',run,key};}
   return Date.now()-asked>3*60000?{state:'failed',why:'It did not start. Check that the companion worker is running.',key}:{state:'waiting',key};}
@@ -1010,15 +1011,22 @@ ${list}`;
    return {...base,reason:'offline',text:`${name} cannot work: the companion worker ${seen?'last checked in '+new Date(seen).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'}):'has never checked in'}${status?.worker?.error?' and reported: '+String(status.worker.error).slice(0,200):''}. In Supabase, check that the companion-worker function deployed and that its every-minute schedule runs (How to check, below).`};}
   if(c.config?.status==='paused')return {...base,reason:'paused',text:`${name} is paused.`,action:'open'};
   if(s.enabled===false)return {...base,reason:'routine',text:`${name}'s work routine is off (Menu › Work routine).`,action:'open'};
-  if(s.daily_cents!=null&&+status?.todayCents>=+s.daily_cents)return {...base,reason:'limit',text:`Today's spending limit is reached (${(+status.todayCents/100).toFixed(2)} of ${(+s.daily_cents/100).toFixed(2)} dollars). Raise it in Menu › Work routine, or it resumes tomorrow.`,action:'open'};
   const local=(()=>{const z=zoneNow(tz,'00:00');return z.date+'T'+z.time;})(),q=CompanionLife.queue(doc),by={};for(const a of q){const k=CompanionLife.readiness(doc,a,local,runs);(by[k]??=[]).push(a);}
   const what=a=>String(a.note||'').split('\n').map(x=>x.trim()).find(Boolean)?.slice(0,90)||a.title;
   /* 039: the account's limit, or the level's cap for work it started itself. */
   const tiers=status?.tiers,lvl=a=>a.tier==='routine'?'routine':'deep',self=a=>['drive','worker'].includes(a.addedBy),money=c=>'$'+(Math.max(0,+c||0)/100).toFixed(2);
-  const capOf=l=>tiers?.[l]&&tiers[l].capCents!=null&&+tiers[l].roomCents<=0?tiers[l]:null;
+  /* 043: the server reports what one run reserves on each model and the account's use: room is enough for a whole run, not just above zero. */
+  const need=l=>Math.max(1,+status?.needs?.[l]||0),capOf=l=>tiers?.[l]&&tiers[l].capCents!=null&&+tiers[l].roomCents<need(l)?tiers[l]:null;
+  const at=d=>d.toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'});
+  const moneyFor=l=>{const n=+status?.needs?.[l]||0,per=+status?.needs?.perRunCents,u=status?.accountUse;if(!n)return null;
+   if(per&&n>per)return {...base,reason:'limit',text:`${name} cannot start: one run on its ${l} model reserves ${money(n)}, more than its maximum per session (${money(per)}). Raise "Maximum reserved USD per session" in Menu › Work routine.`,action:'open'};
+   if(u&&+u.dailyUsed+n>+u.dailyCents){const d=new Date();d.setUTCHours(24,0,0,0);return {...base,reason:'limit',text:`The daily spending limit for all companions is reached: ${money(u.dailyUsed)} of ${money(u.dailyCents)} used today, and a run needs ${money(n)}. It resets ${at(d)} (midnight UTC), or raise it in Menu › Work routine.`,action:'open'};}
+   if(u&&+u.monthlyUsed+n>+u.monthlyCents){const d=new Date();d.setUTCMonth(d.getUTCMonth()+1,1);d.setUTCHours(0,0,0,0);return {...base,reason:'limit',text:`The monthly spending limit for all companions is reached: ${money(u.monthlyUsed)} of ${money(u.monthlyCents)} used this month, and a run needs ${money(n)}. It resets ${at(d)} (the 1st, UTC), or raise it in Menu › Work routine.`,action:'open'};}
+   return null;};
   const resumes=t=>t?.resumesAt?new Date(t.resumesAt).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'}):'tomorrow';
-  if(status?.accountRoomCents!=null&&+status.accountRoomCents<=0)return {...base,reason:'limit',text:`The spending limit for all companions is reached. Raise it in Menu › Work routine, or it resumes at the next UTC day or month.`,action:'open'};
+  if(!status?.needs&&status?.accountRoomCents!=null&&+status.accountRoomCents<=0)return {...base,reason:'limit',text:`The spending limit for all companions is reached. Raise it in Menu › Work routine, or it resumes at the next UTC day or month.`,action:'open'};
   const capped=l=>{const t=capOf(l);return {...base,reason:'capped',text:`${name} has used its ${l} budget for now (${money(t.spentCents)} of ${money(t.capCents)} today). It resumes ${resumes(t)}, or raise the cap in Menu › Work routine.`,action:'open'};};
+  if(by.ready?.length){const m=moneyFor(lvl(by.ready[0]));if(m)return m;}
   if(by.ready?.length&&by.ready.every(a=>self(a)&&capOf(lvl(a))))return capped(lvl(by.ready[0]));
   /* Ready work and nothing started for 3 minutes (the worker checks every minute): stuck. */
   if(by.ready?.length){const seen=(companionQ.readySince??=new Map());if(!seen.has(c.id))seen.set(c.id,Date.now());
@@ -1033,12 +1041,14 @@ ${list}`;
   if(drive&&['failed'].includes(drive.state)&&Date.now()-Date.parse(drive.updated_at||drive.created_at)<6*3600000)
    return {...base,reason:'failed',text:`${name} could not plan its next step${drive.error?': '+String(drive.error).slice(0,200):''}. It tries again (up to 3 times); after that, check the worker.`,action:'open'};
   if(brief.status==='approved'&&!aims.length)return {...base,reason:'done',text:`${name} has reached all its objectives and has no duties. Add an objective or a duty in its Brief to give it more.`,action:'brief'};
+  if(brief.status==='approved'&&aims.length){const m=moneyFor('deep');if(m)return m;}
   if(brief.status==='approved'&&aims.length&&capOf('deep'))return capped('deep');
   if(brief.status==='approved'&&brief.waiting&&(!drive||drive.id===brief.waiting.runId))return {...base,reason:'blocked',text:`${name} is waiting on you: ${String(brief.waiting.text||'everything left needs your input').slice(0,300)}`,action:'answer'};
   if(last&&Date.now()-last<idleMinutes()*60000)return null;
   /* What is in its list and why none of it can start (the next step is planned around these). */
   const parts=[by.failed?.length&&`${by.failed.length} whose last try failed`,by.held?.length&&`${by.held.length} on hold`,by.blocked?.length&&`${by.blocked.length} waiting on your answer`,by.later?.length&&`${by.later.length} not before a later time`,by.draft?.length&&`${by.draft.length} being drafted`,(by['no-note']?.length||0)+(by['no-activity']?.length||0)&&`${(by['no-note']?.length||0)+(by['no-activity']?.length||0)} missing a note or an activity`].filter(Boolean);
-  if(by.failed?.length){const t=CompanionLife.lastTry(by.failed[0],runs);return {...base,reason:'failed',text:`${name} has nothing ready: ${parts.join(', ')}. Next: "${what(by.failed[0])}"${t?.error?' failed with: '+String(t.error).slice(0,160):''}. Use Try again in its list, or edit the task first.`,action:'open'};}
+  if(by.failed?.length){const t=CompanionLife.lastTry(by.failed[0],runs);
+   if(/^Budget cap reached/.test(t?.error||''))return moneyFor(lvl(by.failed[0]))||{...base,reason:'limit',text:`${name}'s last try at "${what(by.failed[0])}" was refused by a spending limit. There is room again: it starts by itself within a minute or two (or use Try again).`,action:'open'};return {...base,reason:'failed',text:`${name} has nothing ready: ${parts.join(', ')}. Next: "${what(by.failed[0])}"${t?.error?' failed with: '+String(t.error).slice(0,160):''}. Use Try again in its list, or edit the task first.`,action:'open'};}
   if(by.held?.length)return {...base,reason:'held',text:`${name} has nothing ready: ${parts.join(', ')}. Resume one in its list.`,action:'open'};
   if(by.blocked?.length)return {...base,reason:'blocked',text:`${name} has nothing ready: ${parts.join(', ')}.`,action:'answer'};
   if(parts.length)return {...base,reason:'waiting',text:`${name} has nothing ready: ${parts.join(', ')}.`,action:'open'};
@@ -1059,7 +1069,7 @@ ${list}`;
   companionQ.idle=companionQ.idle.filter(x=>x!==item);dataVersion++;UI.signal();return {ok:true};}
  /* The sign each companion carries: working, idle (and why), waiting on you, or about to work. */
  function companionState(c,doc,status,idle,questions){const runs=status?.runs||[],run=runs.find(r=>['queued','generating'].includes(r.state));
-  if(run){const a=(doc.activities||[]).find(x=>x.id===run.activityId);const what=a&&(String(a.note||'').split('\n').map(x=>x.trim()).find(Boolean)||a.title);return {state:'working',label:'Working',activityId:a?.id||null,title:a?`Working on: ${what.slice(0,140)}`:run.drive==='next'?'Planning its next step':run.drive==='brief'?'Drafting its Brief':run.draftDay?'Drafting its plan':run.weekStart?'Drafting its week':'Working'};}
+  if(run){const a=(doc.activities||[]).find(x=>x.id===run.activityId);const what=a&&(String(a.note||'').split('\n').map(x=>x.trim()).find(Boolean)||a.title);return {state:'working',label:'Working',activityId:a?.id||null,title:a?`Working on: ${what.slice(0,140)}`:run.drive==='answer'?'Improving your draft answer':run.drive==='next'?'Planning its next step':run.drive==='brief'?'Drafting its Brief':run.draftDay?'Drafting its plan':run.weekStart?'Drafting its week':'Working'};}
   if(!status)return {state:'unknown',label:'Unknown',title:'Spirit could not read its work status.'};
   if(idle){const map={paused:['paused','Paused'],offline:['offline','Offline'],routine:['paused','Routine off'],limit:['limit','Limit reached'],blocked:['waiting','Waiting on you'],review:['waiting','Waiting on you'],held:['paused','On hold'],stuck:['offline','Stuck'],failed:['offline','Last try failed'],brief:['waiting','Waiting on you'],done:['done','Done'],capped:['limit','Capped']};const [state,label]=map[idle.reason]||['idle','Idle'];
    return {state,label:state==='idle'?'Idle':label,title:idle.since+'. '+idle.text};}
@@ -1720,7 +1730,7 @@ ${list}`;
      box,pending,
      h('div',{class:'sp-actions sp-q-tools'},
       h('button',{type:'button',class:'sp-primary-soft',disabled:rs.state==='waiting',title:`Send what is in the box to ${item.companion}, which suggests edits for you to take or leave. Nothing is answered yet.`,onclick:async ev=>{ev.target.disabled=true;status.textContent=`Asking ${item.companion}…`;
-        const r=await refineAnswer(item,box.value).catch(e=>({ok:false,reason:e.message}));if(!r.ok){status.textContent=r.reason;ev.target.disabled=false;if(r.changed){await refreshQuestions({force:true});this.render();}return;}status.textContent='';this.render();}},rs.state==='ready'?`Improve again with ${item.companion}`:`Improve with ${item.companion}`),
+        const r=await refineAnswer(item,box.value).catch(e=>({ok:false,reason:e.message}));if(!r.ok){status.textContent=r.reason;ev.target.disabled=false;if(r.changed){await refreshQuestions({force:true});this.render();}return;}status.textContent='';await refreshQuestions({force:true}).catch(()=>{});this.render();}},rs.state==='ready'?`Improve again with ${item.companion}`:`Improve with ${item.companion}`),
       h('button',{type:'button',title:'Spirit looks in your entries, notes, reflections and goals, and in other companions\' work, and offers what it finds beside your text',onclick:async ev=>{ev.target.disabled=true;ev.target.textContent='Checking…';try{await draftAnswer(item);}catch(e){this.toast('Could not check: '+e.message);}this.render();}},d?'Check my notes again':'Check my notes')),
      this.refineView(item,rs,box,keep),
      sources.length?h('details',{class:'sp-q-sources',open:true},h('summary',{text:`Sources (${sources.length})`}),...sources.map(s=>h('div',{class:'sp-q-source','data-origin':s.origin},h('b',{text:`[${s.n}] ${s.label}`}),s.origin==='same'?null:h('span',{class:'sp-tag',text:s.origin==='personal'?'not visible to '+item.companion:s.origin==='learned'?'learned by Spirit':'from another companion'}),h('p',{text:s.excerpt})))):null,
@@ -1732,7 +1742,8 @@ ${list}`;
    return wrap;},
   /* What the companion made of the owner's draft: its edits to take one by one, what it still needs, its concerns. */
   refineView(item,rs,box,keep){const who=item.companion;
-   if(rs.state==='waiting')return h('p',{class:'sp-muted sp-q-refine',role:'status',text:`${who} is improving your draft on its deep model. This usually takes a minute or two; you can keep editing.`});
+   if(rs.state==='waiting'){const ord=n=>n+(['th','st','nd','rd'][(n%100-20)%10]||['th','st','nd','rd'][n%100]||'th');
+    return h('p',{class:'sp-muted sp-q-refine',role:'status',text:rs.ahead?`Queued: ${who} improves this after the ${rs.ahead===1?'one':rs.ahead} ahead of it (${ord(rs.ahead+1)} in line). You can keep editing.`:`${who} is improving your draft on its deep model. This usually takes a minute or two; you can keep editing.`});}
    if(rs.state==='failed')return h('p',{class:'sp-warn sp-q-refine',text:`${who} could not improve it: ${rs.why}`});
    if(rs.state!=='ready')return null;
    const dr=rs.draft,local=mem.qrefine[rs.key]||{};
