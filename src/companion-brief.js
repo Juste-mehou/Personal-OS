@@ -80,6 +80,8 @@ function CompanionBriefView(plan,host){
   const open=CompanionBrief.openProposals(doc);if(open.length){const ps=node('div',undefined,sec);ps.className='cp-brief-proposals';node('h4','It proposes',ps);
    for(const p of open){const it=node('div',undefined,ps);it.className='cp-brief-proposal';it.dataset.kind=p.kind;node('b',CompanionBrief.describe(p)+': '+p.title.replace(/^Objective reached: /,''),it);if(p.body)node('p',p.body,it).className='cp-muted';
     const r=node('div',undefined,it);r.className='sp-row';btn(p.kind==='reached'?'Yes, mark it reached':p.kind==='change'?'Accept (then edit the Brief)':'Accept',()=>{CompanionBrief.accept(doc,p.id);saved();},r).classList.add('cp-primary');btn('Decline',()=>{CompanionBrief.decline(doc,p.id);saved();},r);}}
+  /* Its card: what the owner's other companions see of it (written by its next-step runs). */
+  if(b.card?.text){const c=node('div',undefined,sec);c.className='cp-brief-card';node('h4','What the other companions see',c);node('p',b.card.text,c);if(b.card.at)node('small','Written '+String(b.card.at).slice(0,16).replace('T',' ')+' UTC with its reflection; it rewrites it each day.',c).className='cp-muted';}
   if(b.waiting?.text){const w=node('p',undefined,sec);w.className='cp-entry-waiting';w.append('Waiting on you: '+b.waiting.text+' ');btn('Answer in Spirit',()=>window.PersonalOSSpirit?.open?.('questions'),w).className='cp-link';}
   /* Objectives */
   node('h4','Objectives',sec);const obs=CompanionBrief.objectives(doc).sort((x,y)=>(x.status!=='active')-(y.status!=='active')||(+x.priority||3)-(+y.priority||3));
