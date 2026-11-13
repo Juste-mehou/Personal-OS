@@ -1,6 +1,6 @@
 # Answering companions' questions: Spirit pre-drafts, the companion improves, the owner decides
 
-Status: agreed 2026-11-13 (section 8), to be built in three releases (section 9). Revises architecture step 4.8 (v0.9.35). Decisions at the end.
+Status: agreed 2026-11-13 (section 8), built in three releases (section 9): A in v0.9.72, B in v0.9.73. Revises architecture step 4.8 (v0.9.35). Decisions at the end.
 
 ## 1. Premises
 
@@ -138,7 +138,7 @@ Each preference keeps the answers it came from, a count of times confirmed and c
 | `src/spirit.js` card | Never overwrite the box; machine output in a side panel with Use / Insert; in-progress text saved per question; buttons as in section 5 |
 | `src/spirit.js` drafting | `predraft()` from the answer bank and preferences, with per-sentence markers; `checkNotes()` from today's `evidence()`, returning additions; background pre-drafting replaces `draftWaiting()` |
 | `src/spirit.js` learning | Answer records and preferences in Spirit's memory (synced between your devices like the journal); the CIPHER-style step after each share; What I've learned page |
-| Migration 041 | Question fields `ownerDraft`, `refine`, `companionDraft`; a `work_refine` action that queues an `answer` run first |
+| Migration 042 | Question fields `ownerDraft`, `refine`, `companionDraft`; a `work_refine` action that queues an `answer` run beside the companion's other work |
 | `worker.mjs` | `answer` mode: instructions and schema (section 4 ③); deep tier; no web unless the Brief allows it |
 | Architecture doc | Step 4.8 rewritten; principle 6 clarified: inference allowed when labelled, never presented as recorded |
 | Tests | Typing then drafting keeps the text (the bug); an empty-basis question gets a skeleton, not an empty box; Improve with Legal sends only the box; the question stays open during improvement; preferences learned, used, contradicted and retired |
@@ -158,7 +158,7 @@ Each preference keeps the answers it came from, a count of times confirmed and c
 | Release | Contents | Done when |
 |---|---|---|
 | **A. Your text is safe** | The box is never overwritten; any draft appears beside it with Use / Insert; in-progress text saved per question on the device; "nothing found" is a message, not an empty box | Typing, then drafting, then reloading keeps your text (browser test) |
-| **B. Improve with the companion** | Migration 041 (question fields, `work_refine`); worker `answer` mode on the deep tier, first in queue; review panel with per-change accept, Use whole, send back; 15-second polling while waiting; the old Spirit Draft button becomes "Check my notes" (additions only) | A question can go owner draft → companion version → merged → shared; it stays open throughout; only the box's text reaches the companion |
+| **B. Improve with the companion** (built, v0.9.73) | Migration 042 (question fields, `work_refine`); worker `answer` mode (generation 62) on the deep tier, beside the companion's other work; the companion returns edits that quote the draft, each tagged (from its records, from its field, wording, needs you), taken one by one; 15-second checks while waiting; the old Draft button becomes "Check my notes" | A question can go owner draft → companion version → merged → shared; it stays open throughout; only the box's text reaches the companion |
 | **C. Pre-draft and learning** | `predraft()` from all validated answers plus learned preferences, sentence markers (recorded, inferred, gap), skeleton when there's no basis; answer records; preference learning after each share; What I've learned page; edit-survival line; architecture 4.8 and principle 6 updated | Each new question has a pre-draft within a minute of Spirit seeing it (device open); preferences are created, used, contradicted and retired in tests |
 
 Each release is its own pull request with CI, merged in order, with deploy steps (migration, worker) listed for you.

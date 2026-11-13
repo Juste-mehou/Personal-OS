@@ -54,7 +54,7 @@ const plans=()=>({
   // A question with no evidence gets no draft (and no model call), and what you had written stays (v0.9.72).
   const q2=shell.locator('.sp-question').nth(1),mine='Blue and grey, like the last deck.';
   await q2.getByRole('textbox',{name:/^Your answer/}).fill(mine);await q2.getByRole('textbox',{name:/^Your answer/}).blur();
-  await q2.getByRole('button',{name:'Draft with Spirit'}).click();
+  await q2.getByRole('button',{name:'Check my notes'}).click();
   await shell.locator('.sp-question').nth(1).getByText('Nothing reliable in your records answers this. Answer it yourself. Your text is kept.').waitFor();assert.equal(chats.length,0);
   assert.equal(await shell.locator('.sp-question').nth(1).getByRole('textbox',{name:/^Your answer/}).inputValue(),mine,'your text is not erased');
 
@@ -62,7 +62,7 @@ const plans=()=>({
   await shell.locator('.sp-question').first().getByRole('textbox',{name:/^Your answer/}).fill('Filed in March.');
 
   // A draft from cited sources: your entry (not visible to Legal) and Coach's work; the family note is not used.
-  await shell.locator('.sp-question').first().getByRole('button',{name:'Draft with Spirit'}).click();
+  await shell.locator('.sp-question').first().getByRole('button',{name:'Check my notes'}).click();
   const card=shell.locator('.sp-question').first();await card.getByText('Drafted by Spirit from the sources below. Check it before sharing.').waitFor();
   assert.equal(await card.getByRole('textbox',{name:/^Your answer/}).inputValue(),'Filed in March.','your text is kept');
   await card.locator('.sp-q-pending').getByText(/filed on 2026-03-14/).waitFor();

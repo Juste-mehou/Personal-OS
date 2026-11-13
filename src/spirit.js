@@ -79,7 +79,7 @@ const PersonalOSSpirit=(()=>{
    return state;},
   load(){let s={};try{s=JSON.parse(localStorage.getItem(this.key())||'{}');}catch{}
    s.settings={...DEFAULTS,...(s.settings||{})};s.ledger??={};s.dismissed??={};s.unmuted??={};s.chat??=[];s.briefs??={};s.sent??=[];
-   s.calendars??={};s.undos??={};s.rules??={};s.decisions??={};s.decisions.rejected??={};s.decisions.suggestions??={};s.decisions.judged??={};s.decisions.dismissed??={};s.decisions.auto??={};s.exchanges??=[];s.qdrafts??={};s.qtyped??={};s.later??={};s.peerDecisions={};s.todos??={};s.todoSeen??={};s.todoLearn??={};s.todoRepeats??={};s.todoDeclines??={};s.todoProtectAsked??={};
+   s.calendars??={};s.undos??={};s.rules??={};s.decisions??={};s.decisions.rejected??={};s.decisions.suggestions??={};s.decisions.judged??={};s.decisions.dismissed??={};s.decisions.auto??={};s.exchanges??=[];s.qdrafts??={};s.qtyped??={};s.qrefine??={};s.later??={};s.peerDecisions={};s.todos??={};s.todoSeen??={};s.todoLearn??={};s.todoRepeats??={};s.todoDeclines??={};s.todoProtectAsked??={};
    this.lastSynced=canon(this.synced());return this.merge(s,this.synced());},
   prune(state){const cut=addDays(today(),-45);for(const d of Object.keys(state.ledger))if(d<cut)delete state.ledger[d];
    for(const [k,dates] of Object.entries(state.dismissed)){state.dismissed[k]=dates.filter(d=>d>=cut);if(!state.dismissed[k].length)delete state.dismissed[k];}
@@ -88,7 +88,7 @@ const PersonalOSSpirit=(()=>{
    for(const [id,r] of Object.entries(state.rules))if(r.deleted&&(r.updatedAt||'')<cut)delete state.rules[id];
    for(const [id,u] of Object.entries(state.undos||{}))if(u.at<Date.now()-30*864e5)delete state.undos[id];
    for(const id of Object.keys(state.calendars||{}))if(!state.rules[id]||state.rules[id].deleted)delete state.calendars[id];
-   state.chat=state.chat.filter(m=>!m.at||m.at>=Date.now()-30*864e5).slice(-400);state.exchanges=(state.exchanges||[]).filter(x=>x.at>=Date.now()-30*864e5).slice(-EXCHANGE_MAX);for(const [k,d] of Object.entries(state.qtyped||{}))if(!d?.at||d.at<Date.now()-30*864e5)delete state.qtyped[k];for(const [k,d] of Object.entries(state.qdrafts||{}))if(d.at<Date.now()-30*864e5)delete state.qdrafts[k];for(const [k,t] of Object.entries(state.later||{}))if(t<Date.now())delete state.later[k];state.sent=state.sent.slice(-30);return cut;},
+   state.chat=state.chat.filter(m=>!m.at||m.at>=Date.now()-30*864e5).slice(-400);state.exchanges=(state.exchanges||[]).filter(x=>x.at>=Date.now()-30*864e5).slice(-EXCHANGE_MAX);for(const [k,d] of Object.entries(state.qrefine||{}))if(!d?.at||d.at<Date.now()-30*864e5)delete state.qrefine[k];for(const [k,d] of Object.entries(state.qtyped||{}))if(!d?.at||d.at<Date.now()-30*864e5)delete state.qtyped[k];for(const [k,d] of Object.entries(state.qdrafts||{}))if(d.at<Date.now()-30*864e5)delete state.qdrafts[k];for(const [k,t] of Object.entries(state.later||{}))if(t<Date.now())delete state.later[k];state.sent=state.sent.slice(-30);return cut;},
   save(state){try{const cut=this.prune(state);const {_sharedChanged,peerDecisions,...local}=state;localStorage.setItem(this.key(),JSON.stringify(local));this.commit(state,cut);}catch(e){console.warn('Spirit could not save its memory',e);}},
   commit(state,cut){
    const dev=this.device(),cur=this.synced(),next={};
@@ -634,7 +634,9 @@ ${list}`;
   const client=companionClient();if(!client){companionQ.error='Sign in through Settings › Cloud sync to see your companions\' questions.';companionQ.items=[];return companionQ;}
   companionQ.loading=(async()=>{try{const statuses=new Map(),drafts=[],list=(await client.list()).filter(c=>c?.config?.status!=='archived'),items=[],docs=new Map();
     for(const c of list){companionQ.names.set(c.id,c.config?.name||'Companion');let saved;try{saved=await client.call({action:'plan_get',companionId:c.id});}catch(e){if(/schema cache|PGRST202/.test(e.message))continue;throw e;}
-     let status=null;try{status=await client.call({action:'work_status',companionId:c.id});}catch{}statuses.set(c.id,status);(companionQ.dayStarts??=new Map()).set(c.id,status?.settings?.day_start||'00:00');
+     let status=null;try{status=await client.call({action:'work_status',companionId:c.id});}catch{}statuses.set(c.id,status);(companionQ.gens??=new Map()).set(c.id,workerGeneration(status));
+     for(const r of status?.runs||[])if(r.drive==='answer'&&r.questionId){const k=c.id+':'+r.questionId,o=(companionQ.answerRuns??=new Map()).get(k);if(!o||String(r.created_at)>=String(o.created_at))companionQ.answerRuns.set(k,r);}
+     (companionQ.dayStarts??=new Map()).set(c.id,status?.settings?.day_start||'00:00');
      try{saved=await applyRunOutputs(client,c,saved,status)||saved;}catch(e){console.info('Spirit could not add a companion\'s questions or document',e.message);}
      const doc=planDoc(saved.document);docs.set(c.id,{doc,revision:saved.revision});drafts.push(...draftsFrom(doc,c,status?.runs||[]));if(status?.worker){const fresh=status.worker.ready&&Date.now()-Date.parse(status.worker.last_seen||0)<10*60000;companionQ.workerWarning=fresh&&status.worker.error?String(status.worker.error):'';(companionQ.oldWorker??=new Set())[fresh&&workerGeneration(status)<51?'add':'delete'](c.id);}
      for(const q of doc.questions||[])if(OPEN_Q.includes(q.status)&&!(mem.later?.[c.id+':'+q.id]>Date.now()))items.push({companionId:c.id,companion:c.config?.name||'Companion',q,
@@ -754,10 +756,11 @@ ${list}`;
    if(decline){q.status='declined';q.basis=[q.basis,'Declined by the owner.'].filter(Boolean).join('\n\n');}
    else{const att=attachToEntry(doc,up,links,'your answer to "'+q.title+'"');
     q.answer=[text,...att].join('\n\n');q.status='validated';var cont=continueAfterAnswer(doc,item.companionId,{entryId:(q.activityIds||[])[0],q,answer:q.answer});
-    q.basis=['Answered and validated by the owner'+(d?.text?' (drafted by Spirit'+(used.length?' from: '+used.map(s=>s.label).join('; '):'')+')':'')+'.',
+    const rf=mem.qrefine[item.companionId+':'+item.q.id];
+    q.basis=['Answered and validated by the owner'+(d?.text?' (drafted by Spirit'+(used.length?' from: '+used.map(s=>s.label).join('; '):'')+')':'')+(rf?.applied?` (with ${rf.applied} ${rf.applied===1?'edit':'edits'} suggested by ${item.companion})`:'')+'.',
      withSources&&used.length?'Sources shared for this answer:\n'+used.map(s=>`[${s.n}] ${s.label}: ${s.excerpt}`).join('\n'):null].filter(Boolean).join('\n\n');}
    try{const r=await client.call({action:'plan_save',companionId:item.companionId,requestId:crypto.randomUUID(),expectedRevision:saved.revision,document:doc});
-    const undoId=crypto.randomUUID().slice(0,8);mem.undos[undoId]={at:Date.now(),kind:'answer',companionId:item.companionId,qid:q.id,before,after:{status:q.status,answer:q.answer??null},cont:decline?null:cont?.id||null};delete mem.qdrafts[item.companionId+':'+item.q.id];remember();
+    const undoId=crypto.randomUUID().slice(0,8);mem.undos[undoId]={at:Date.now(),kind:'answer',companionId:item.companionId,qid:q.id,before,after:{status:q.status,answer:q.answer??null},cont:decline?null:cont?.id||null};delete mem.qdrafts[item.companionId+':'+item.q.id];delete mem.qrefine[item.companionId+':'+item.q.id];remember();
     journal('action',decline?`Declined ${item.companion}'s question "${q.title}"`:`Sent your answer to ${item.companion}: "${q.title}"${withSources&&used.length?` with ${used.length} ${used.length===1?'source':'sources'}`:''}${up?.files.length?`, ${up.files.length} ${up.files.length===1?'document':'documents'}`:''}${links.length?`, ${links.length} ${links.length===1?'link':'links'}`:''}${!decline&&cont?'; it continues with it first in its list':''}`,{undo:undoId});
     companionQ.items=companionQ.items.filter(x=>!(x.companionId===item.companionId&&x.q.id===item.q.id));companionQ.docs.set(item.companionId,{doc,revision:r.revision});dataVersion++;UI.signal();return {ok:true};}
    catch(e){if(attempt===0&&/changed on another device|revision/i.test(e.message))continue;return {ok:false,reason:e.message};}}
@@ -767,6 +770,43 @@ ${list}`;
   if(!q||q.status!==u.after.status||(q.answer??null)!==u.after.answer)return false;Object.assign(q,u.before);
   if(u.cont){const i=(doc.activities||[]).findIndex(a=>a.id===u.cont&&CompanionLife.inQueue(a));if(i>=0)doc.activities.splice(i,1);q.activityIds=(q.activityIds||[]).filter(id=>id!==u.cont);}
   await client.call({action:'plan_save',companionId:u.companionId,requestId:crypto.randomUUID(),expectedRevision:saved.revision,document:doc});u.undone=true;remember();journal('action',`Took back your answer to "${q.title}"`);await refreshQuestions({force:true});return true;}
+ /* 042: the owner asks the companion that asked to improve their draft before sending it. The draft
+    is saved on the question (ownerDraft) and an "answer" run is queued on its deep model; its edits
+    come back on the question (companionDraft), which stays open. Only the box's text is shared. */
+ const REFINE_GEN=62;
+ async function refineAnswer(item,text){const client=companionClient();if(!client)return {ok:false,reason:'Sign in through Settings › Cloud sync first.'};
+  const key=item.companionId+':'+item.q.id,gen=companionQ.gens?.get(item.companionId)||0;
+  if(gen&&gen<REFINE_GEN)return {ok:false,reason:`${item.companion}'s worker is an older version. Redeploy the companion worker (generation ${REFINE_GEN} or later) and apply migration 042, then try again.`};
+  text=String(text||'').trim();
+  for(let attempt=0;attempt<2;attempt++){const saved=await client.call({action:'plan_get',companionId:item.companionId}),doc=planDoc(saved.document),q=(doc.questions||[]).find(x=>x.id===item.q.id);
+   if(!q||!OPEN_Q.includes(q.status))return {ok:false,changed:true,reason:'This question is no longer open.'};
+   q.ownerDraft=text.slice(0,8000);q.refine={status:'requested',at:new Date().toISOString()};delete q.companionDraft;
+   let r;try{r=await client.call({action:'plan_save',companionId:item.companionId,requestId:crypto.randomUUID(),expectedRevision:saved.revision,document:doc});}
+   catch(e){if(attempt===0&&/changed on another device|revision/i.test(e.message))continue;return {ok:false,reason:e.message};}
+   companionQ.docs.set(item.companionId,{doc,revision:r.revision});Object.assign(item.q,{ownerDraft:q.ownerDraft,refine:q.refine});delete item.q.companionDraft;
+   try{const run=await client.call({action:'work_refine',companionId:item.companionId,questionId:q.id,planningRevision:r.revision,requestId:crypto.randomUUID()});
+    mem.qrefine[key]={at:Date.now(),runId:run.runId,asked:Date.now()};remember();}
+   catch(e){const why=/Unsupported work action|Unknown work field/.test(e.message)?'Your Supabase project does not have migration 042 yet. Apply it, then try again.':e.message;mem.qrefine[key]={at:Date.now(),error:why};remember();
+    journal('action',`Asked ${item.companion} to improve your draft answer to "${q.title}", but it could not start: ${why}`);return {ok:false,reason:why};}
+   journal('action',`Asked ${item.companion} to improve your draft answer to "${q.title}"${text?'':' (the box was empty: it drafts one, with gaps for what only you know)'}`);
+   dataVersion++;UI.signal();return {ok:true};}
+  return {ok:false,reason:'The plan kept changing; try again.'};}
+ /* Where an improvement stands: none, waiting, failed (with why) or ready. */
+ function refineState(item){const key=item.companionId+':'+item.q.id,q=item.q,local=mem.qrefine[key],run=companionQ.answerRuns?.get(key);
+  if(q.companionDraft&&q.refine?.status==='done')return {state:'ready',draft:q.companionDraft,key};
+  if(q.refine?.status!=='requested')return {state:'none',key};
+  if(local?.error)return {state:'failed',why:local.error,key};
+  const asked=Date.parse(q.refine.at||0)||0;
+  if(run&&Date.parse(run.created_at||0)>=asked-60000){if(['queued','generating','checkpointed'].includes(run.state))return {state:'waiting',run,key};
+   if(['failed','partial','cancelled'].includes(run.state))return {state:'failed',why:run.error||'Its run stopped.',key};
+   if(run.state==='completed')return {state:'waiting',run,key};}
+  return Date.now()-asked>3*60000?{state:'failed',why:'It did not start. Check that the companion worker is running.',key}:{state:'waiting',key};}
+ /* Applies the chosen edits to the owner's current text: each edit's passage is replaced where it is
+    still found; an edit with no passage is added at the end. Returns the text and what was skipped. */
+ function applyEdits(text,changes){let out=String(text||''),skipped=0,applied=0;
+  for(const c of changes){if(!c.before){out=out.trim()?out.replace(/\s*$/,'')+(/^[\s.,;:]/.test(c.after)?'':' ')+c.after:c.after.trim();applied++;continue;}
+   const i=out.indexOf(c.before);if(i<0){skipped++;continue;}out=out.slice(0,i)+c.after+out.slice(i+c.before.length);applied++;}
+  return {text:out,applied,skipped};}
  /* Spirit keeps busy: questions without a draft are drafted in the background (the owner's own
     requests go first), so a draft is usually waiting when the owner opens Questions. Only with the
     model server; the in-browser model is kept for the owner. */
@@ -1593,7 +1633,7 @@ ${list}`;
     /* Documents and links that go with the answer. */
     const [attachRow,chips,att]=this.attachControls(key,status);
     const send=async(opts)=>{status.textContent=att.files.length?'Uploading and sending…':'Sending…';opts={...opts,files:att.files,links:att.links};const r=await answerQuestion(item,box.value,opts).catch(e=>({ok:false,reason:e.message}));if(r.ok){delete this.qText?.[key];delete this.qAttach?.[key];delete mem.qtyped[key];remember();this.toast(opts.decline?'Question declined.':'Answer sent to '+item.companion+'.');this.render();}else{status.textContent=r.reason;if(r.changed){await refreshQuestions({force:true});this.render();}}};
-    const sources=d?.sources||[],others=sources.filter(s=>s.origin!=='same');
+    const sources=d?.sources||[],others=sources.filter(s=>s.origin!=='same'),rs=refineState(item);if(rs.state==='waiting')this.pollRefine();
     const reveal=others.length?`Sharing with sources would show ${item.companion}: `+[...new Set(others.map(s=>s.origin==='personal'?'your own '+({entry:'entries',goal:'goals',reflection:'reflections',note:'notes',answer:'answers'}[s.where]||s.where):'material from other companions'))].join(' and ')+'.':'';
     wrap.append(h('section',{class:'sp-card sp-question','data-blocking':String(!!q.blocking)},
      h('div',{class:'sp-q-meta'},h('b',{text:item.companion}),q.blocking?h('span',{class:'sp-tag sp-tag-warn',text:'blocking work'}):null,h('span',{class:'sp-tag',text:q.kind==='investigable'?'it can investigate':'needs you'}),q.status==='proposed'?h('span',{class:'sp-tag',text:'it proposed an answer'}):null),
@@ -1603,8 +1643,12 @@ ${list}`;
      q.proposedAnswer?h('details',{class:'sp-q-proposed'},h('summary',{text:`${item.companion}'s own proposed answer`}),h('p',{text:q.proposedAnswer}),q.basis?h('small',{class:'sp-muted',text:q.basis}):null,
       h('button',{type:'button',class:'sp-mini',onclick:()=>{box.value=q.proposedAnswer;keep();}},'Use it as a start')):null,
      d?h('p',{class:d.none||d.noModel?'sp-warn':'sp-muted',text:d.none?(sources.length?'Your records have related material (below), but not the answer. Answer it yourself.':'Nothing reliable in your records answers this. Answer it yourself.')+(typed.trim()?' Your text is kept.':''):d.noModel?'No model is connected, so there is no draft; the sources Spirit found are below.':'Drafted by Spirit from the sources below. Check it before sharing.'}):null,
-     h('div',{class:'sp-actions'},h('button',{type:'button',onclick:async ev=>{ev.target.disabled=true;ev.target.textContent='Drafting…';try{await draftAnswer(item);}catch(e){this.toast('Could not draft: '+e.message);}this.render();}},d?'Draft again':'Draft with Spirit')),
      box,pending,
+     h('div',{class:'sp-actions sp-q-tools'},
+      h('button',{type:'button',class:'sp-primary-soft',disabled:rs.state==='waiting',title:`Send what is in the box to ${item.companion}, which suggests edits for you to take or leave. Nothing is answered yet.`,onclick:async ev=>{ev.target.disabled=true;status.textContent=`Asking ${item.companion}…`;
+        const r=await refineAnswer(item,box.value).catch(e=>({ok:false,reason:e.message}));if(!r.ok){status.textContent=r.reason;ev.target.disabled=false;if(r.changed){await refreshQuestions({force:true});this.render();}return;}status.textContent='';this.render();}},rs.state==='ready'?`Improve again with ${item.companion}`:`Improve with ${item.companion}`),
+      h('button',{type:'button',title:'Spirit looks in your entries, notes, reflections and goals, and in other companions\' work, and offers what it finds beside your text',onclick:async ev=>{ev.target.disabled=true;ev.target.textContent='Checking…';try{await draftAnswer(item);}catch(e){this.toast('Could not check: '+e.message);}this.render();}},d?'Check my notes again':'Check my notes')),
+     this.refineView(item,rs,box,keep),
      sources.length?h('details',{class:'sp-q-sources',open:true},h('summary',{text:`Sources (${sources.length})`}),...sources.map(s=>h('div',{class:'sp-q-source','data-origin':s.origin},h('b',{text:`[${s.n}] ${s.label}`}),s.origin==='same'?null:h('span',{class:'sp-tag',text:s.origin==='personal'?'not visible to '+item.companion:'from another companion'}),h('p',{text:s.excerpt})))):null,
      attachRow,chips,reveal?h('small',{class:'sp-muted',text:reveal}):null,status,
      h('div',{class:'sp-actions'},h('button',{type:'button',class:'sp-primary',onclick:()=>send({})},'Share answer'),
@@ -1612,6 +1656,36 @@ ${list}`;
       h('button',{type:'button',onclick:()=>{questionLater(item);this.render();}},'Not now'),
       h('button',{type:'button',class:'sp-quiet',onclick:()=>{if(confirm('Decline this question? '+item.companion+' will see it as declined.'))send({decline:true});}},'Decline'))));}
    return wrap;},
+  /* What the companion made of the owner's draft: its edits to take one by one, what it still needs, its concerns. */
+  refineView(item,rs,box,keep){const who=item.companion;
+   if(rs.state==='waiting')return h('p',{class:'sp-muted sp-q-refine',role:'status',text:`${who} is improving your draft on its deep model. This usually takes a minute or two; you can keep editing.`});
+   if(rs.state==='failed')return h('p',{class:'sp-warn sp-q-refine',text:`${who} could not improve it: ${rs.why}`});
+   if(rs.state!=='ready')return null;
+   const dr=rs.draft,local=mem.qrefine[rs.key]||{};
+   if(local.closed===dr.runId)return h('p',{class:'sp-muted sp-q-refine'},local.applied?`Took ${local.applied} of ${who}'s edits. `:`${who}'s edits are put aside. `,h('button',{type:'button',class:'sp-mini',onclick:()=>{delete local.closed;remember();this.render();}},'Show them again'));
+   const KIND={fact:'From its records',domain:'From its field',wording:'Wording',gap:'Needs you'};
+   const picks=(dr.changes||[]).map(()=>true);
+   const rows=(dr.changes||[]).map((c,i)=>h('label',{class:'sp-q-edit','data-kind':c.kind},
+    h('input',{type:'checkbox',checked:true,onchange:ev=>{picks[i]=ev.target.checked;}}),
+    h('span',{class:'sp-q-edit-body'},h('span',{class:'sp-tag',text:KIND[c.kind]||c.kind}),' ',
+     c.before?h('del',{text:c.before}):h('small',{class:'sp-muted',text:'Add: '}),c.before?' → ':'',c.after?h('ins',{text:c.after}):h('small',{class:'sp-muted',text:'(remove)'}),
+     c.why?h('small',{class:'sp-muted sp-q-edit-why',text:c.why}):null)));
+   const changed=String(dr.basedOn||'').trim()!==box.value.trim();
+   return h('section',{class:'sp-q-improve','aria-label':who+'\'s improvements'},
+    h('h5',{text:`${who}'s improvements`}),dr.summary?h('p',{class:'sp-muted',text:dr.summary}):null,
+    changed?h('small',{class:'sp-muted',text:'Made for the draft you sent. An edit whose passage is no longer in your text is skipped.'}):null,
+    rows.length?h('div',{class:'sp-q-edits'},...rows):h('p',{class:'sp-muted',text:`${who} suggests no changes.`}),
+    dr.needs?.length?h('div',{class:'sp-q-needs'},h('small',{text:'Still needed from you'}),h('ul',{},...dr.needs.map(n=>h('li',{text:n})))):null,
+    dr.concerns?.length?h('div',{class:'sp-q-concerns'},h('small',{text:'Its concerns'}),h('ul',{},...dr.concerns.map(n=>h('li',{text:n})))):null,
+    h('div',{class:'sp-actions'},
+     rows.length?h('button',{type:'button',class:'sp-primary-soft',onclick:()=>{const chosen=(dr.changes||[]).filter((c,i)=>picks[i]);const r=applyEdits(box.value,chosen);box.value=r.text;keep();
+      mem.qrefine[rs.key]={...local,at:Date.now(),closed:dr.runId,applied:r.applied,edits:chosen.length};remember();
+      this.toast(r.skipped?`Took ${r.applied} edits; ${r.skipped} skipped because that passage is no longer in your text.`:`Took ${r.applied} ${r.applied===1?'edit':'edits'} from ${who}.`);this.render();}},'Take the ticked edits'):null,
+     h('button',{type:'button',class:'sp-quiet',onclick:()=>{mem.qrefine[rs.key]={...local,at:Date.now(),closed:dr.runId,applied:0};remember();this.render();}},'Put aside')));},
+  /* While an improvement is on its way, check every 15 seconds; redraw only when something changed. */
+  pollRefine(){if(this.qPollT)return;this.qPollT=setTimeout(async()=>{this.qPollT=null;if(!(stage2Workspaces.isActive('spirit')&&this.view==='questions'))return;
+   const sig=()=>companionQ.items.map(i=>{const r=refineState(i);return i.companionId+':'+i.q.id+':'+r.state+':'+(r.draft?.runId||'');}).join('|'),before=sig();
+   await refreshQuestions({force:true}).catch(()=>{});if(sig()!==before)this.render();else if(companionQ.items.some(i=>refineState(i).state==='waiting'))this.pollRefine();},15000);},
   view_activity(){const wrap=h('div'),me=Memory.device();
    const items=[...journalItems().map(i=>({...i,mine:i.device===me})),...mem.chat.filter(m=>m.at).map(m=>({at:new Date(m.at).toISOString(),kind:'message',role:m.role,text:m.text,mine:true,undoId:m.undo}))]
     .sort((a,b)=>b.at.localeCompare(a.at)).slice(0,500);
