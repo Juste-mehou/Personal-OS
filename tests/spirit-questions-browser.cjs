@@ -8,9 +8,11 @@
 const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');
 const node=(id,label,bucket,level,...children)=>({id,label,bucket,color:'#378ADD',level,archived:false,children});
 const taxonomy=[node('legal','Legal','work',0,node('imm','Immigration','work',1)),node('rel','Relationships','rel',0,node('fam','Family','rel',1))];
+// A long question (as companions write them) must wrap inside its folded card, not run past it.
+const LONG='Which slide colour palette do you prefer: the muted blue and grey set from the last deck, the warmer set with orange accents, or something that matches the firm\'s future site?';
 const plans=()=>({
  'c-legal':{revision:7,document:{goals:[{id:'g1',title:'Evidence ledger complete',level:'monthly'}],activities:[{id:'a1',title:'Evidence ledger',categoryId:null,date:'2026-11-10'}],
-  questions:[{id:'q2',title:'Which slide colour palette do you prefer?',kind:'owner',status:'open',blocking:false},
+  questions:[{id:'q2',title:LONG,kind:'owner',status:'open',blocking:false},
    {id:'q1',title:'When was the I-140 petition filed, and what is its receipt number?',kind:'owner',status:'open',blocking:true,activityIds:['a1'],goalIds:[],basis:'The ledger needs the filing date and receipt number for the timeline section.'},
    {id:'q0',title:'Old question',status:'validated',answer:'done'}]}},
  'c-coach':{revision:3,document:{goals:[],activities:[{id:'b1',title:'Weekly review',note:'The I-140 receipt notice arrived in April; the priority date is confirmed.'}],questions:[]}}});
@@ -43,11 +45,13 @@ const plans=()=>({
   // Waiting questions: in the Questions tab, blocking first; in today's pill.
   await page.evaluate(()=>PersonalOSSpirit.open('questions'));const shell=page.locator('.sp-shell');
   await shell.locator('.sp-question').nth(1).waitFor();
-  assert.deepEqual(await shell.locator('.sp-question h4').allTextContents(),['When was the I-140 petition filed, and what is its receipt number?','Which slide colour palette do you prefer?']);
+  assert.deepEqual(await shell.locator('.sp-question h4').allTextContents(),['When was the I-140 petition filed, and what is its receipt number?',LONG]);
   assert.match(await shell.locator('.sp-tabs').textContent(),/Companions · 3/);
   // v0.9.76: each question and item to review is one line; one opens at a time; a started answer is tagged; Open all shows everything.
   assert.equal(await shell.locator('.sp-tog').count(),3,'two questions and a plan to review, folded');assert.equal(await shell.locator('.sp-tog.sp-open').count(),0);
   assert.equal(await shell.locator('.sp-question').first().getByRole('textbox',{name:/^Your answer/}).isVisible(),false,'one line each');
+  const fits=await page.evaluate(()=>[...document.querySelectorAll('.sp-question')].map(q=>{const c=q.getBoundingClientRect(),t=q.querySelector('.sp-q-title');return t.getBoundingClientRect().right<=c.right+0.5&&t.scrollWidth<=t.clientWidth+1;}));
+  assert.deepEqual(fits,[true,true],'folded question titles wrap inside their card');
   await shell.locator('.sp-question').first().locator('.sp-tog-head').click();await shell.locator('.sp-question').first().getByRole('textbox',{name:/^Your answer/}).fill('Started.');
   await shell.locator('.sp-question').nth(1).locator('.sp-tog-head').click();await shell.locator('.sp-question').nth(1).getByRole('textbox',{name:/^Your answer/}).waitFor();
   assert.equal(await shell.locator('.sp-tog.sp-open').count(),1,'one open at a time');await shell.locator('.sp-question').first().locator('.sp-tog-head').getByText('your draft').waitFor();
