@@ -79,7 +79,7 @@ const PersonalOSSpirit=(()=>{
    return state;},
   load(){let s={};try{s=JSON.parse(localStorage.getItem(this.key())||'{}');}catch{}
    s.settings={...DEFAULTS,...(s.settings||{})};s.ledger??={};s.dismissed??={};s.unmuted??={};s.chat??=[];s.briefs??={};s.sent??=[];
-   s.calendars??={};s.undos??={};s.rules??={};s.decisions??={};s.decisions.rejected??={};s.decisions.suggestions??={};s.decisions.judged??={};s.decisions.dismissed??={};s.decisions.auto??={};s.exchanges??=[];s.qdrafts??={};s.later??={};s.peerDecisions={};s.todos??={};s.todoSeen??={};s.todoLearn??={};s.todoRepeats??={};s.todoDeclines??={};s.todoProtectAsked??={};
+   s.calendars??={};s.undos??={};s.rules??={};s.decisions??={};s.decisions.rejected??={};s.decisions.suggestions??={};s.decisions.judged??={};s.decisions.dismissed??={};s.decisions.auto??={};s.exchanges??=[];s.qdrafts??={};s.qtyped??={};s.later??={};s.peerDecisions={};s.todos??={};s.todoSeen??={};s.todoLearn??={};s.todoRepeats??={};s.todoDeclines??={};s.todoProtectAsked??={};
    this.lastSynced=canon(this.synced());return this.merge(s,this.synced());},
   prune(state){const cut=addDays(today(),-45);for(const d of Object.keys(state.ledger))if(d<cut)delete state.ledger[d];
    for(const [k,dates] of Object.entries(state.dismissed)){state.dismissed[k]=dates.filter(d=>d>=cut);if(!state.dismissed[k].length)delete state.dismissed[k];}
@@ -88,7 +88,7 @@ const PersonalOSSpirit=(()=>{
    for(const [id,r] of Object.entries(state.rules))if(r.deleted&&(r.updatedAt||'')<cut)delete state.rules[id];
    for(const [id,u] of Object.entries(state.undos||{}))if(u.at<Date.now()-30*864e5)delete state.undos[id];
    for(const id of Object.keys(state.calendars||{}))if(!state.rules[id]||state.rules[id].deleted)delete state.calendars[id];
-   state.chat=state.chat.filter(m=>!m.at||m.at>=Date.now()-30*864e5).slice(-400);state.exchanges=(state.exchanges||[]).filter(x=>x.at>=Date.now()-30*864e5).slice(-EXCHANGE_MAX);for(const [k,d] of Object.entries(state.qdrafts||{}))if(d.at<Date.now()-30*864e5)delete state.qdrafts[k];for(const [k,t] of Object.entries(state.later||{}))if(t<Date.now())delete state.later[k];state.sent=state.sent.slice(-30);return cut;},
+   state.chat=state.chat.filter(m=>!m.at||m.at>=Date.now()-30*864e5).slice(-400);state.exchanges=(state.exchanges||[]).filter(x=>x.at>=Date.now()-30*864e5).slice(-EXCHANGE_MAX);for(const [k,d] of Object.entries(state.qtyped||{}))if(!d?.at||d.at<Date.now()-30*864e5)delete state.qtyped[k];for(const [k,d] of Object.entries(state.qdrafts||{}))if(d.at<Date.now()-30*864e5)delete state.qdrafts[k];for(const [k,t] of Object.entries(state.later||{}))if(t<Date.now())delete state.later[k];state.sent=state.sent.slice(-30);return cut;},
   save(state){try{const cut=this.prune(state);const {_sharedChanged,peerDecisions,...local}=state;localStorage.setItem(this.key(),JSON.stringify(local));this.commit(state,cut);}catch(e){console.warn('Spirit could not save its memory',e);}},
   commit(state,cut){
    const dev=this.device(),cur=this.synced(),next={};
@@ -526,7 +526,7 @@ const PersonalOSSpirit=(()=>{
  /* "Keep in mind" rules: only a model can weigh them. On a device with a model server, Spirit checks
     today and tomorrow against them when the day or the rules change, and syncs its notes. */
  const judgmentRules=()=>rulesList().filter(r=>r.kind==='judgment'&&r.active!==false);
- function judgeKey(date){return canon({v:4,rules:judgmentRules().map(r=>r.text),day:log(date).map(e=>[e.activityId,e.startTime||'',e.durationMin,!!e.pending]),y:date===today()?summarize(addDays(date,-1),addDays(date,-1)).totalLogged:''});}
+ function judgeKey(date){return canon({v:5,rules:judgmentRules().map(r=>r.text),day:log(date).map(e=>[e.activityId,e.startTime||'',e.durationMin,!!e.pending]),y:date===today()?summarize(addDays(date,-1),addDays(date,-1)).totalLogged:''});}
  /* A note must say the day breaks the guidance or is at risk of it; one that says the day meets it
     (small models write those: "meets the minimum but…") is dropped. */
  function judgedAgainst(n){const v=String(n.verdict||'').toLowerCase().trim();if(v&&!/^(breaks|at risk|risk)$/.test(v))return false;
@@ -535,14 +535,29 @@ const PersonalOSSpirit=(()=>{
     dropped. The activity is matched from the model's name (leaf first, then each part of its path),
     else from an activity named in the note or its guidance; a missing, past or busy time moves to the
     nearest free slot that fits (minutes default to 30). Nothing fits: no suggestion. */
+ /* Times for the model on a 12-hour clock, as the owner writes them ("8:30 PM"), and back. */
+ const clock12=m=>{m=((Math.round(m)%1440)+1440)%1440;const h=Math.floor(m/60),mm=String(m%60).padStart(2,'0');return `${h%12||12}:${mm} ${h<12?'AM':'PM'}`;};
+ function time24(t){t=String(t||'').trim();let m=t.match(/^(\d{1,2}):(\d{2})$/);if(m)return +m[1]<24&&+m[2]<60?m[1].padStart(2,'0')+':'+m[2]:null;
+  m=t.match(/^(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s*m?\.?$/i);if(!m||+m[1]<1||+m[1]>12)return null;const h=(+m[1]%12)+(/p/i.test(m[3])?12:0);return String(h).padStart(2,'0')+':'+(m[2]||'00');}
+ /* An entry at the very start of the logical day that is the end of the night before (sleep past
+    the day's start spills into the next day): it belongs to last night, not tonight. */
+ function carriedOver(date,row,rows=null){const ds=dayStartMin();if(row.startMin!==ds)return false;const id=row.entry.activityId;
+  rows??=planOf(log(date));return planOf(log(addDays(date,-1))).some(p=>p.entry.activityId===id)||rows.some(o=>o!==row&&o.entry.activityId===id&&o.startMin>row.startMin);}
+ /* Every activity a sentence names (its label, whole words). */
+ function namedActivities(tax,text){const t=' '+String(text||'').toLowerCase().replace(/[^a-z0-9]+/g,' ')+' ',out=new Set();
+  for(const row of tax.values()){if(row.archived)continue;const l=row.label.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();if(l.length>2&&t.includes(' '+l+' '))out.add(row.id);}return out;}
+ /* A suggestion fixes the note only when it is about what the note is about: when the note names
+    activities, the suggested one must be one of them or under one of them. */
+ function fitsNote(tax,add,text){if(!add)return null;const named=namedActivities(tax,text);if(!named.size)return add;
+  for(let id=add.activityId;id;id=tax.get(id)?.parentId)if(named.has(id))return add;return null;}
  function namedActivity(tax,...texts){const t=' '+texts.join(' ').toLowerCase().replace(/[^a-z0-9]+/g,' ')+' ';let best=null;
   for(const row of tax.values()){if(row.archived)continue;const l=row.label.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();if(l.length>2&&t.includes(' '+l+' ')&&(!best||l.length>best.l))best={id:row.id,l:l.length};}return best?.id||null;}
  function suggestedAdd(tax,a,date=null,texts=[]){if(!a||typeof a!=='object')a={};const parts=String(a.activity||'').split(/\s*›\s*/).filter(Boolean).reverse();
   const id=parts.map(x=>resolveActivity(tax,x)).find(Boolean)||resolveActivity(tax,String(a.activity||''))||namedActivity(tax,...texts);if(!id)return null;
-  let m=Math.round(+a.minutes||0);if(!(m>=5&&m<=600))m=30;const ds=dayStartMin(),t=String(a.start||''),want=/^\d{1,2}:\d{2}$/.test(t)?PersonalOSSchedule.minute(t.padStart(5,'0'),ds):null;
+  let m=Math.round(+a.minutes||0);if(!(m>=5&&m<=600))m=30;const ds=dayStartMin(),t=time24(a.start),want=t?PersonalOSSchedule.minute(t,ds):null;
   if(!date)return want==null?null:{activityId:id,start:want,minutes:m};
   /* The activity is already in the day (Sleep scheduled at the wrong time): the fix is to move that entry, keeping its length. */
-  const same=planOf(log(date)).find(r=>r.entry.activityId===id&&!r.entry.locked);
+  const rows=planOf(log(date)),same=rows.find(r=>r.entry.activityId===id&&!r.entry.locked&&!carriedOver(date,r,rows));
   if(same&&want!=null){const ds2=dayStartMin(),mm=Math.max(5,Math.min(same.endMin-same.startMin,ds2+1440-want));return {activityId:id,start:want,minutes:mm,existing:same.entry.id,existingAt:same.startMin};}
   const gaps=freeGaps(date,toTime(ds),toTime(ds)).filter(([s,e])=>e-s>=m);if(!gaps.length)return null;
   const from=want??gaps[0][0],fits=gaps.find(([s,e])=>s<=from&&from+m<=e);if(fits)return {activityId:id,start:from,minutes:m};
@@ -562,15 +577,17 @@ const PersonalOSSpirit=(()=>{
   (mem.decisions.dismissed[date]??={})[noteId]=true;dataVersion++;remember();journal('action',`${old?'Moved':'Added'} ${label(taxonomy(),n.add.activityId)} ${old?'to':'at'} ${toTime(s0)} on ${date}, as suggested: "${n.text}"`);return {ok:true};}
  async function judgeDay(date){const rules=judgmentRules();if(!rules.length||Runtime.status.kind!=='server')return null;
   const key=judgeKey(date),have=mem.decisions.judged[date];if(have&&have.key===key)return have;
-  const tax=taxonomy(),day=dayView(date).map(r=>`${r.time} ${r.path} (${r.status})`).join('\n')||'(nothing yet)',y=summarize(addDays(date,-1),addDays(date,-1));
-  const nowTime=date===today()?toTime(nowMin()):date<today()?'after the day':'before the day starts';
-  const sys=`You check one day of the person's schedule against their own guidance. Reply with a single JSON object and nothing else: {"notes":[{"verdict":"breaks|at risk","text":"...","rule":"...","add":{"activity":"...","start":"HH:MM","minutes":30}}]}.
-Add a note only when the day clearly goes against a piece of guidance ("breaks"), or something already in the day clearly puts it at risk ("at risk"). A day that meets the guidance gets no note, even if it only just meets it; do not add notes about what might happen or what could be better. Each note is one short, concrete sentence in plain words; "rule" repeats the guidance it concerns. Give every note an "add": the one entry that would best fix it, as an activity from the list exactly as written, a start time in free time that has not passed (now is ${nowTime}), and its minutes. Leave "add" out only when the fix is to remove, move or shorten something already in the day. At most 3 notes. If nothing stands out, reply {"notes":[]}.`;
+  const tax=taxonomy(),rows=planOf(log(date)),y=summarize(addDays(date,-1),addDays(date,-1)),ds=dayStartMin();
+  const day=rows.map(r=>`${clock12(r.startMin)}–${clock12(r.endMin)} ${fullPath(tax,r.entry.activityId)} (${r.entry.pending?'planned':'done'})${carriedOver(date,r,rows)?' (continues from last night)':''}`).join('\n')||'(nothing yet)';
+  const nowTime=date===today()?clock12(nowMin()):date<today()?'after the day':'before the day starts';
+  const sys=`You check one day of the person's schedule against their own guidance. Reply with a single JSON object and nothing else: {"notes":[{"verdict":"breaks|at risk","text":"...","rule":"...","add":{"activity":"...","start":"h:mm AM/PM","minutes":30}}]}.
+Times are on a 12-hour clock. Read times in the guidance the same way; when the guidance leaves out AM or PM, decide from the context (for example "sleep at 8:30, or 9 pm at the latest" means 8:30 PM). The person's day runs from ${clock12(ds)} to ${clock12(ds)} the next day. An entry marked "(continues from last night)" is the end of the previous night (for example sleep that ran past ${clock12(ds)}); it is not tonight's, so never judge it as this evening's entry.
+Add a note only when the day clearly goes against a piece of guidance ("breaks"), or something already in the day clearly puts it at risk ("at risk"). A day that meets the guidance gets no note, even if it only just meets it; do not add notes about what might happen or what could be better. Each note is one short, concrete sentence in plain words; "rule" repeats the guidance it concerns. Give a note an "add" when one entry fixes it: the activity the note is about, as written in the list, at a time that meets the guidance, in free time that has not passed (now is ${nowTime}), and its minutes. When the fix is to move something already in the day, name that activity and the time to move it to. Never suggest an entry that the guidance itself forbids at that time, and never an activity the note is not about. Leave "add" out when no single entry fixes it. At most 3 notes. If nothing stands out, reply {"notes":[]}.`;
   const acts=[...tax.values()].filter(r=>!r.archived).map(r=>r.path.join(' › ')).slice(0,150);
   const user=`Guidance:\n${rules.map(r=>'- '+r.text).join('\n')}\n\nActivities: ${acts.join('; ')}\n\nDay: ${WEEKDAYS[weekday(date)]} ${date}\n${day}\n\nDay before: ${y.totalLogged} logged; `+y.byCategory.slice(0,5).map(c=>c.activity+' '+c.time).join(', ');
   let notes=[];const t0=Date.now();try{const r=await Runtime.chatServer([{role:'system',content:sys},{role:'user',content:user}],{tools:false,json:true,background:true,ms:120000,maxTokens:400,label:`Weighing ${date} against your keep-in-mind rules`});
    const m=String(r.content||'').replace(/<think>[\s\S]*?<\/think>/g,'').match(/\{[\s\S]*\}/);const j=m?JSON.parse(m[0]):{};
-   notes=(Array.isArray(j.notes)?j.notes:[]).filter(n=>n&&typeof n.text==='string'&&n.text.trim()&&judgedAgainst(n)).slice(0,3).map(n=>({id:uuidFrom('judge|'+date+'|'+n.text).slice(0,8),text:n.text.trim().slice(0,240),rule:typeof n.rule==='string'?n.rule.slice(0,240):'',add:suggestedAdd(tax,n.add,date,[n.text,n.rule||''])}));}
+   notes=(Array.isArray(j.notes)?j.notes:[]).filter(n=>n&&typeof n.text==='string'&&n.text.trim()&&judgedAgainst(n)).slice(0,3).map(n=>({id:uuidFrom('judge|'+date+'|'+n.text).slice(0,8),text:n.text.trim().slice(0,240),rule:typeof n.rule==='string'?n.rule.slice(0,240):'',add:fitsNote(tax,suggestedAdd(tax,n.add,date,[n.text,n.rule||'']),n.text)}));}
   catch(e){if(e?.name==='AbortError')return null;console.info('Spirit could not weigh the day',e.message);journal('model',`Tried to weigh ${date} against your keep-in-mind rules with ${modelName()}; it failed (${String(e.message).slice(0,80)})`);return null;}
   mem.decisions.judged[date]={key,at:new Date().toISOString(),notes};dataVersion++;remember();journal('model',`Weighed ${date} against your keep-in-mind rules with ${modelName()} in ${seconds(Date.now()-t0)}: ${notes.length?notes.length+' '+(notes.length===1?'note':'notes'):'nothing stood out'}`);return mem.decisions.judged[date];}
  function dismissNote(date,id){(mem.decisions.dismissed[date]??={})[id]=true;dataVersion++;remember();const n=(mem.decisions.judged[date]?.notes||[]).find(x=>x.id===id);journal('action',`Note dismissed for ${date}: "${n?.text||''}"`);}
@@ -1559,11 +1576,23 @@ ${list}`;
    if(companionQ.items.length)wrap.append(h('h4',{class:'sp-q-section',text:'Questions'}));
    if(!companionQ.items.length&&!companionQ.reviews.length&&!companionQ.idle.length&&!companionQ.needs.length&&!companionQ.results.length&&!companionQ.error)wrap.append(h('p',{class:'sp-muted',text:companionQ.at?'Nothing from your companions is waiting for you.':'Checking your companions…'}));
    for(const item of companionQ.items){const key=item.companionId+':'+item.q.id,d=mem.qdrafts[key],q=item.q;
-    const box=h('textarea',{rows:5,'aria-label':'Your answer to '+q.title,placeholder:'Your answer…'});box.value=this.qText?.[key]??d?.text??'';box.addEventListener('input',()=>{(this.qText??={})[key]=box.value;});
+    /* The owner's text is never replaced: it is kept on this device as it is typed, and a draft goes
+       into the box only when the box is empty; otherwise the draft waits beside it (Use it, Insert). */
+    const typed=this.qText?.[key]??mem.qtyped[key]?.text??'',fresh=d?.text&&!d.placed;
+    const box=h('textarea',{rows:5,'aria-label':'Your answer to '+q.title,placeholder:'Your answer…'});
+    const keep=()=>{(this.qText??={})[key]=box.value;if(box.value.trim())mem.qtyped[key]={text:box.value,at:Date.now()};else delete mem.qtyped[key];clearTimeout(this.qSaveT);this.qSaveT=setTimeout(remember,400);};
+    box.addEventListener('input',keep);box.addEventListener('change',()=>{clearTimeout(this.qSaveT);remember();});
+    let pending=null;
+    if(!typed.trim()&&fresh){box.value=d.text;d.placed=true;(this.qText??={})[key]=d.text;remember();}
+    else{box.value=typed;if(fresh){const place=v=>{box.value=v;keep();d.placed=true;remember();this.render();};
+     pending=h('div',{class:'sp-q-pending'},h('small',{class:'sp-muted',text:'Spirit\'s draft. Your text above is kept; take what you want from this.'}),h('p',{class:'sp-q-pending-text',text:d.text}),
+      h('div',{class:'sp-actions'},h('button',{type:'button',class:'sp-mini',onclick:()=>place(d.text)},'Use it instead'),
+       h('button',{type:'button',class:'sp-mini',onclick:()=>{const at=box.selectionStart??box.value.length,v=box.value;place(v.slice(0,at)+(at&&!/\s$/.test(v.slice(0,at))?'\n\n':'')+d.text+v.slice(at));}},'Insert'),
+       h('button',{type:'button',class:'sp-mini sp-quiet',onclick:()=>{d.placed=true;remember();this.render();}},'Dismiss')));}}
     const status=h('p',{class:'sp-muted',role:'status'});
     /* Documents and links that go with the answer. */
     const [attachRow,chips,att]=this.attachControls(key,status);
-    const send=async(opts)=>{status.textContent=att.files.length?'Uploading and sending…':'Sending…';opts={...opts,files:att.files,links:att.links};const r=await answerQuestion(item,box.value,opts).catch(e=>({ok:false,reason:e.message}));if(r.ok){delete this.qText?.[key];delete this.qAttach?.[key];this.toast(opts.decline?'Question declined.':'Answer sent to '+item.companion+'.');this.render();}else{status.textContent=r.reason;if(r.changed){await refreshQuestions({force:true});this.render();}}};
+    const send=async(opts)=>{status.textContent=att.files.length?'Uploading and sending…':'Sending…';opts={...opts,files:att.files,links:att.links};const r=await answerQuestion(item,box.value,opts).catch(e=>({ok:false,reason:e.message}));if(r.ok){delete this.qText?.[key];delete this.qAttach?.[key];delete mem.qtyped[key];remember();this.toast(opts.decline?'Question declined.':'Answer sent to '+item.companion+'.');this.render();}else{status.textContent=r.reason;if(r.changed){await refreshQuestions({force:true});this.render();}}};
     const sources=d?.sources||[],others=sources.filter(s=>s.origin!=='same');
     const reveal=others.length?`Sharing with sources would show ${item.companion}: `+[...new Set(others.map(s=>s.origin==='personal'?'your own '+({entry:'entries',goal:'goals',reflection:'reflections',note:'notes',answer:'answers'}[s.where]||s.where):'material from other companions'))].join(' and ')+'.':'';
     wrap.append(h('section',{class:'sp-card sp-question','data-blocking':String(!!q.blocking)},
@@ -1572,10 +1601,10 @@ ${list}`;
      q.basis&&!q.proposedAnswer?h('div',{class:'sp-q-context'},h('small',{class:'sp-muted',text:'What '+item.companion+' knows so far'}),h('p',{text:q.basis})):null,
      item.linked.length?h('small',{class:'sp-muted',text:'Waiting on it: '+item.linked.join(' · ')}):null,
      q.proposedAnswer?h('details',{class:'sp-q-proposed'},h('summary',{text:`${item.companion}'s own proposed answer`}),h('p',{text:q.proposedAnswer}),q.basis?h('small',{class:'sp-muted',text:q.basis}):null,
-      h('button',{type:'button',class:'sp-mini',onclick:()=>{box.value=q.proposedAnswer;(this.qText??={})[key]=box.value;}},'Use it as a start')):null,
-     d?h('p',{class:d.none||d.noModel?'sp-warn':'sp-muted',text:d.none?(sources.length?'Your records have related material (below), but not the answer. Answer it yourself.':'Nothing reliable in your records answers this. Answer it yourself.'):d.noModel?'No model is connected, so there is no draft; the sources Spirit found are below.':'Drafted by Spirit from the sources below. Check it before sharing.'}):null,
-     h('div',{class:'sp-actions'},h('button',{type:'button',onclick:async ev=>{ev.target.disabled=true;ev.target.textContent='Drafting…';try{await draftAnswer(item);delete this.qText?.[key];}catch(e){this.toast('Could not draft: '+e.message);}this.render();}},d?'Draft again':'Draft with Spirit')),
-     box,
+      h('button',{type:'button',class:'sp-mini',onclick:()=>{box.value=q.proposedAnswer;keep();}},'Use it as a start')):null,
+     d?h('p',{class:d.none||d.noModel?'sp-warn':'sp-muted',text:d.none?(sources.length?'Your records have related material (below), but not the answer. Answer it yourself.':'Nothing reliable in your records answers this. Answer it yourself.')+(typed.trim()?' Your text is kept.':''):d.noModel?'No model is connected, so there is no draft; the sources Spirit found are below.':'Drafted by Spirit from the sources below. Check it before sharing.'}):null,
+     h('div',{class:'sp-actions'},h('button',{type:'button',onclick:async ev=>{ev.target.disabled=true;ev.target.textContent='Drafting…';try{await draftAnswer(item);}catch(e){this.toast('Could not draft: '+e.message);}this.render();}},d?'Draft again':'Draft with Spirit')),
+     box,pending,
      sources.length?h('details',{class:'sp-q-sources',open:true},h('summary',{text:`Sources (${sources.length})`}),...sources.map(s=>h('div',{class:'sp-q-source','data-origin':s.origin},h('b',{text:`[${s.n}] ${s.label}`}),s.origin==='same'?null:h('span',{class:'sp-tag',text:s.origin==='personal'?'not visible to '+item.companion:'from another companion'}),h('p',{text:s.excerpt})))):null,
      attachRow,chips,reveal?h('small',{class:'sp-muted',text:reveal}):null,status,
      h('div',{class:'sp-actions'},h('button',{type:'button',class:'sp-primary',onclick:()=>send({})},'Share answer'),
