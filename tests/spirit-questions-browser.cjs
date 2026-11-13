@@ -45,6 +45,14 @@ const plans=()=>({
   await shell.locator('.sp-question').nth(1).waitFor();
   assert.deepEqual(await shell.locator('.sp-question h4').allTextContents(),['When was the I-140 petition filed, and what is its receipt number?','Which slide colour palette do you prefer?']);
   assert.match(await shell.locator('.sp-tabs').textContent(),/Companions · 3/);
+  // v0.9.76: each question and item to review is one line; one opens at a time; a started answer is tagged; Open all shows everything.
+  assert.equal(await shell.locator('.sp-tog').count(),3,'two questions and a plan to review, folded');assert.equal(await shell.locator('.sp-tog.sp-open').count(),0);
+  assert.equal(await shell.locator('.sp-question').first().getByRole('textbox',{name:/^Your answer/}).isVisible(),false,'one line each');
+  await shell.locator('.sp-question').first().locator('.sp-tog-head').click();await shell.locator('.sp-question').first().getByRole('textbox',{name:/^Your answer/}).fill('Started.');
+  await shell.locator('.sp-question').nth(1).locator('.sp-tog-head').click();await shell.locator('.sp-question').nth(1).getByRole('textbox',{name:/^Your answer/}).waitFor();
+  assert.equal(await shell.locator('.sp-tog.sp-open').count(),1,'one open at a time');await shell.locator('.sp-question').first().locator('.sp-tog-head').getByText('your draft').waitFor();
+  await shell.getByRole('button',{name:'Open all'}).click();assert.equal(await shell.locator('.sp-tog').count(),0,'Open all shows everything');
+  await shell.getByRole('button',{name:'Fold all'}).waitFor();await shell.locator('.sp-question').first().getByRole('textbox',{name:/^Your answer/}).fill('');
   const q1=shell.locator('.sp-question').first();await q1.getByText('Waiting on it: Evidence ledger').waitFor();await q1.getByText('blocking work').waitFor();
   await q1.getByText('What Legal knows so far').waitFor();await q1.getByText('The ledger needs the filing date and receipt number for the timeline section.').waitFor();
   assert.equal(await page.evaluate(()=>PersonalOSSpirit.dayInfo('2026-11-10').notices.find(n=>n.kind==='questions')?.text),'Your companions need you: 2 questions (1 blocking work) and 1 thing to review.');
@@ -110,7 +118,7 @@ const plans=()=>({
   assert.equal(await page.locator('.sp-question',{hasText:'slide colour palette'}).getByRole('textbox',{name:/^Your answer/}).inputValue(),mine,'kept across a reload');
   assert.equal(errors.length,0,errors.join('\n'));
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'no sideways scrolling');
-  console.log(`PASS ${phone?'phone':'desktop'} companions' needs: drafted plans brought to review; questions shown in full: listed (blocking first) and counted in the pill; drafts only from cited sources, none without evidence; nothing sent until Share; written into that question only with the version check; sources only when chosen; taken back from Activity`);
+  console.log(`PASS ${phone?'phone':'desktop'} companions' needs (one line each, one open at a time, Open all): drafted plans brought to review; questions shown in full: listed (blocking first) and counted in the pill; drafts only from cited sources, none without evidence; nothing sent until Share; written into that question only with the version check; sources only when chosen; taken back from Activity`);
   await ctx.close();
  }}finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});
