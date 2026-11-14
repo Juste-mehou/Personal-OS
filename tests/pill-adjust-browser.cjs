@@ -52,8 +52,26 @@ const entry=(id,activityId,startTime,durationMin,extra={})=>({id,activityId,star
   // One that cannot close by itself is signalled in today's pill, with Show it.
   await page.evaluate(()=>{Stage2EntryForms.flag('zz','Deep work');});
   assert.match(await page.evaluate(()=>PersonalOSSpirit.dayInfo('2026-11-10').notices.find(n=>n.kind==='form')?.text||''),/^$/,'gone once no such editor is open');
+  // Both notices can be dismissed (v0.9.79). An editor that cannot save: hidden until it is edited again.
+  const open=async()=>{await page.evaluate(()=>dispatchEvent(new Event('pos-spirit-change')));if(!(await strip.locator('.sp-day-body').count()))await strip.locator('.sp-day-toggle').click();};
+  await page.locator('#entryrow-w').click();await page.locator('[data-pos-entry-form=w]').waitFor();await page.locator('body').click({position:{x:5,y:5}});
+  await page.evaluate(()=>Stage2EntryForms.flag('w','Deep work'));await open();
+  const form=strip.locator('.sp-day-notice[data-kind=form]');await form.getByRole('button',{name:'Show it'}).waitFor();
+  await form.getByRole('button',{name:'Dismiss'}).click();await form.waitFor({state:'detached'});
+  await page.evaluate(()=>Stage2EntryForms.flag('w','Deep work'));assert.equal(await page.evaluate(()=>PersonalOSSpirit.dayInfo('2026-11-10').notices.some(n=>n.kind==='form')),false,'stays dismissed');
+  await page.locator('[data-pos-entry-form=w] input').first().dispatchEvent('input');
+  await page.evaluate(()=>Stage2EntryForms.flag('w','Deep work'));assert.equal(await page.evaluate(()=>PersonalOSSpirit.dayInfo('2026-11-10').notices.some(n=>n.kind==='form')),true,'edited again: signalled again');
+  await page.evaluate(()=>Stage2EntryForms.dismiss('w'));
+  // A rule turned down 3 times: hidden until it is turned down again (or changed), and on every device.
+  await page.evaluate(()=>{const m=PersonalOSSpirit.memory;m.rules.r1={id:'r1',kind:'judgment',text:'Exercise after 12pm every day',activityId:'gym',active:true,origin:'owner',createdAt:'2026-10-01T00:00:00.000Z',updatedAt:'2026-10-01T00:00:00.000Z'};
+   for(const d of ['2026-11-03','2026-11-05','2026-11-07'])(m.decisions.rejected[d]??={}).r1={reason:'not-today'};});
+  await open();const often=strip.locator('.sp-day-notice[data-kind=rejected-often]');await often.getByText('You turned down "Exercise after 12pm every day" 3 times in the last two weeks. Should the rule change?').waitFor();
+  await often.getByRole('button',{name:'Dismiss'}).click();await often.waitFor({state:'detached'});
+  assert.deepEqual(await page.evaluate(()=>Object.keys(PersonalOSSpirit.memory.decisions.dismissed['2026-11-10']||{}).filter(k=>k.startsWith('often:'))),['often:r1:2026-11-07:2026-10-01T00:00:00.000Z'],'kept with the decisions (synced)');
+  await page.evaluate(()=>{(PersonalOSSpirit.memory.decisions.rejected['2026-11-09']??={}).r1={reason:'not-today'};});
+  assert.match(await page.evaluate(()=>PersonalOSSpirit.dayInfo('2026-11-10').notices.find(n=>n.kind==='rejected-often')?.text||''),/ 4 times /,'turned down again: shown again');
   assert.equal(errors.length,0,errors.join('\n'));
-  console.log('PASS the pill acts in place: Adjust corrects start, end and note and saves it as happened (undoable); Edit opens the entry editor; keep-in-mind notes suggest an entry with a time (Add or Adjust), passed ones are only noted; an untouched editor saves and closes after 10 minutes, and one left open across a reload closes once the app is back');
+  console.log('PASS the pill acts in place (both stuck-editor and often-refused notices can be dismissed): Adjust corrects start, end and note and saves it as happened (undoable); Edit opens the entry editor; keep-in-mind notes suggest an entry with a time (Add or Adjust), passed ones are only noted; an untouched editor saves and closes after 10 minutes, and one left open across a reload closes once the app is back');
   await ctx.close();
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});
