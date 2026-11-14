@@ -321,8 +321,11 @@ const PersonalOSSpirit=(()=>{
   const proposals=date>=t&&date<=last?[...r.proposals.map(p=>({...p,label:name(p.activityId),path:fullPath(tax,p.activityId),endTime:toTime(p.start+p.minutes)})),...calendarProposals(date,tax)].sort((a,b)=>a.start-b.start):[];
   const notices=r.notices.filter(n=>n.kind==='missed'?date>=addDays(t,-6):date<=last).map(n=>{const rule=mem.rules[n.ruleId],c=n.conflictId&&rows.get(n.conflictId);
    return {...n,...(n.kind==='conflict'?(c0=>({overlapping:c0?.overlapping||[],start:c0?.start,minutes:c0?.rule?.minutes}))(ruleConflict(date,n.ruleId)):{}),ruleText:rule?.text||'',label:name(rule?.activityId),text:n.kind==='conflict'?`${name(rule?.activityId)} at ${xe(toMin(rule?.start))}: the time is taken${c?' by '+name(c.activityId):''}.`:`${name(rule?.activityId)} at ${xe(toMin(rule?.start))}: nothing logged.`};});
-  if(date===t)for(const rule of rulesList().filter(r=>!stillRecurring(r))){let n=0;for(let i=0;i<14;i++)if(rejectedOn(addDays(t,-i)).has(rule.id))n++;
-   if(n>=3)notices.push({kind:'rejected-often',ruleId:rule.id,ruleText:rule.text,label:name(rule.activityId),text:`You turned down "${rule.text}" ${n} times in the last two weeks. Should the rule change?`});}
+  /* Dismissed: hidden until you turn the rule down again or change it (dismissals are kept a week). */
+  const hidden=new Set([mem.decisions,...Object.values(mem.peerDecisions||{})].flatMap(d=>Object.values(d?.dismissed||{}).flatMap(x=>Object.keys(x||{}))));
+  if(date===t)for(const rule of rulesList().filter(r=>!stillRecurring(r))){let n=0,lastDay=null;for(let i=0;i<14;i++)if(rejectedOn(addDays(t,-i)).has(rule.id)){n++;lastDay??=addDays(t,-i);}
+   const dismissKey='often:'+rule.id+':'+lastDay+':'+(rule.updatedAt||'');
+   if(n>=3&&!hidden.has(dismissKey))notices.push({kind:'rejected-often',ruleId:rule.id,ruleText:rule.text,label:name(rule.activityId),dismissKey,text:`You turned down "${rule.text}" ${n} times in the last two weeks. Should the rule change?`});}
   const all=[mem.decisions,...Object.values(mem.peerDecisions||{})],judged=all.map(d=>d?.judged?.[date]).filter(Boolean).sort((a,b)=>(b.at||'').localeCompare(a.at||''))[0];
   const dismissed=new Set(all.flatMap(d=>Object.keys(d?.dismissed?.[date]||{})));
   for(const j of judged?.notes||[])if(!dismissed.has(j.id)&&judgedAgainst(j)){
@@ -595,6 +598,7 @@ Add a note only when the day clearly goes against a piece of guidance ("breaks")
    notes=(Array.isArray(j.notes)?j.notes:[]).filter(n=>n&&typeof n.text==='string'&&n.text.trim()&&judgedAgainst(n)).slice(0,3).map(n=>({id:uuidFrom('judge|'+date+'|'+n.text).slice(0,8),text:n.text.trim().slice(0,240),rule:typeof n.rule==='string'?n.rule.slice(0,240):'',add:fitsNote(tax,suggestedAdd(tax,n.add,date,[n.text,n.rule||'']),n.text)}));}
   catch(e){if(e?.name==='AbortError')return null;console.info('Spirit could not weigh the day',e.message);journal('model',`Tried to weigh ${date} against your keep-in-mind rules with ${modelName()}; it failed (${String(e.message).slice(0,80)})`);return null;}
   mem.decisions.judged[date]={key,at:new Date().toISOString(),notes};dataVersion++;remember();journal('model',`Weighed ${date} against your keep-in-mind rules with ${modelName()} in ${seconds(Date.now()-t0)}: ${notes.length?notes.length+' '+(notes.length===1?'note':'notes'):'nothing stood out'}`);return mem.decisions.judged[date];}
+ function dismissNotice(date,key,text){if(!key)return;(mem.decisions.dismissed[date]??={})[key]=true;dataVersion++;remember();journal('action',`Dismissed: ${text||key}`);}
  function dismissNote(date,id){(mem.decisions.dismissed[date]??={})[id]=true;dataVersion++;remember();const n=(mem.decisions.judged[date]?.notes||[]).find(x=>x.id===id);journal('action',`Note dismissed for ${date}: "${n?.text||''}"`);}
 
  /* The model turns the owner's sentence into the structured form; the owner confirms it. */
@@ -2003,7 +2007,7 @@ tailscale serve --bg 11434
  return {analyze:(d)=>analyze(d),planDay,undoPlan,nudges,briefing,ask,runTool,graduationCandidates,graduate,open:v=>UI.open(v),Runtime,get memory(){return mem;},
   rules:()=>rulesList(),takenAt,dayStartMin:()=>dayStartMin(),judgedAgainst,adjustEntry,addSuggested,suggestedAdd,redraftTask,workerGeneration,applyRunOutputs,draftTask,reviewDraft,companionSlot,companionClient,replyToRun,readRun,companionState:id=>companionQ.states.get(id)||null,startClock,clockOnPurpose,clockNotice,checkClock,startNow,idleOf,openNotes,scheduleWriting,settleWriting,writingIntent,writingInWindow,refreshQuestions,predraft,learnFrom,learnPending,stripMarks,keptShare:kept,openReview,draftAnswer,draftWaiting,answerQuestion,companionQuestions:()=>companionQ,evidence,resolveRuleConflict,linkRuleEntry,importRecurring,retireRecurring,autoAdd,exchanges:()=>mem.exchanges.slice(),refreshCalendars,acceptCalendarEvent,linkCalendarEvent,activities:()=>activityList().sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))),applyCalendarChange,rejectCalendarEvent,calendarProposals:d=>calendarProposals(d,taxonomy()),reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
   putInOrder,leaveOrder,orderIssues,todos:Todos,newRule:text=>{UI.editing={kind:'schedule',days:[],start:'',minutes:null,text};UI.open('rules');},logSession,endSession,withSpiritId,get leader(){return leader;},ModelQueue,Agenda,JOBS,pump,tick,get session(){return session;},
-  judgeDay,dismissNote,dismissComment,now:()=>({...ModelQueue.list(),calendar:calendarReading}),openStrip:date=>{stripRequest=date;},takeStripRequest:date=>{if(stripRequest!==date)return false;stripRequest=null;return true;},
+  judgeDay,dismissNote,dismissNotice,dismissComment,now:()=>({...ModelQueue.list(),calendar:calendarReading}),openStrip:date=>{stripRequest=date;},takeStripRequest:date=>{if(stripRequest!==date)return false;stripRequest=null;return true;},
   discussNotice:(text)=>{mem.chat.push({role:'assistant',text,at:Date.now()});remember();UI.open('ask');}};
 })();
 window.PersonalOSSpirit=PersonalOSSpirit;
@@ -2143,12 +2147,14 @@ function Stage2SpiritDay({dateKey}){
     x.kind==='order'?btn('Put in time order',()=>{const r=S.putInOrder(dateKey);setMessage(r.ok?'':r.reason);refresh();},{className:'sp-day-accept'}):null,
     x.kind==='order'?btn('Leave it',()=>{S.leaveOrder(dateKey);refresh();}):null,
     x.kind==='form'?btn('Show it',()=>{setOpen(false);window.Stage2EntryForms?.show(x.formId);},{className:'sp-day-accept'}):null,
+    x.kind==='form'?btn('Dismiss',()=>{window.Stage2EntryForms?.dismiss(x.formId);refresh();},{title:'Hide this until you edit that entry again'}):null,
     x.kind==='missed'?btn('OK',()=>{S.rejectProposal(dateKey,x.ruleId,'ignored');refresh();},{title:'Noted'}):null,
     x.kind==='judgment'&&x.add&&adjust?.key!=='j'+x.noteId?btn('✓ '+(x.add.existing?'Move ':'Add ')+x.add.label+(x.add.existing?' to ':' ')+x.add.startTime+'–'+x.add.endTime,()=>{const r=S.addSuggested(dateKey,x.noteId);if(!r.ok)openAdjust('j'+x.noteId,{start:x.add.startTime,end:x.add.endTime,note:'',error:r.reason,overlapping:r.overlapping?.length?r.overlapping:null});else setMessage('');refresh();},{className:'sp-day-accept'}):null,
     x.kind==='judgment'&&x.add&&adjust?.key!=='j'+x.noteId?btn('Adjust',()=>openAdjust('j'+x.noteId,{start:x.add.startTime,end:x.add.endTime,note:''}),{'aria-expanded':String(adjust?.key==='j'+x.noteId)}):null,
     x.kind==='conflict'?btn('Not today',()=>{S.rejectProposal(dateKey,x.ruleId,'not-today');refresh();},{'aria-label':'Not today: '+x.label}):null,
     x.kind==='judgment'?btn(x.add?'Not now':'OK',()=>{S.dismissNote(dateKey,x.noteId);refresh();}):x.kind==='unreconciled'||x.kind==='questions'||x.kind==='clock'||x.kind==='missed'||x.kind==='form'||x.kind==='order'||/^calendar-/.test(x.kind)?null:btn('Edit rule',()=>S.editRule(x.ruleId),x.kind==='conflict'?{className:'sp-day-quiet'}:{}),
-    x.kind==='rejected-often'?btn('Discuss',()=>S.discussNotice((x.kind==='judgment'?'About '+dateKey+': ':'')+x.text+(x.ruleText?' (your guidance: "'+x.ruleText+'")':''))):null),
+    x.kind==='rejected-often'?btn('Discuss',()=>S.discussNotice((x.kind==='judgment'?'About '+dateKey+': ':'')+x.text+(x.ruleText?' (your guidance: "'+x.ruleText+'")':''))):null,
+    x.kind==='rejected-often'?btn('Dismiss',()=>{S.dismissNotice(dateKey,x.dismissKey,x.text);refresh();},{title:'Hide this until you turn the rule down again or change it'}):null),
    x.kind==='judgment'&&x.add?adjustForm('j'+x.noteId,null,a=>S.addSuggested(dateKey,x.noteId,a),x.add.existing?'Move it here':'Add'):null,
    x.kind==='conflict'&&x.overlapping?.length?conflictChoices({key:'rule:'+x.ruleId,what:x.label,start:x.start,minutes:x.minutes,overlapping:x.overlapping,run:o=>S.resolveRuleConflict(dateKey,x.ruleId,o),
      first:btn('Already there',()=>{const r=S.linkRuleEntry(dateKey,x.ruleId,x.overlapping[0].id);setMessage(r.ok?'':r.reason);refresh();},{'aria-label':'Already there: the '+x.overlapping[0].label+' entry counts for '+x.label,title:'The entry already there counts for this rule'})}):null)),
