@@ -6,8 +6,9 @@
    touched. */
 const Stage2EntryForms={idleMs:10*60000,seen:new WeakMap(),touched:new WeakMap(),userAt:0,attention:new Map(),quiet:new Set(),
  install(){if(this.installed)return;this.installed=true;const boot=Date.now();
-  /* Editing an entry again ends a dismissal: if it is left unsaveable again, it is signalled again. */
-  const mark=e=>{const f=e.target?.closest?.('[data-pos-entry-form]');if(f){this.touched.set(f,Date.now());if(e.type!=='focusin')this.quiet.delete(f.dataset.posEntryForm);}};
+  /* Editing an entry again ends a dismissal: if it is left unsaveable again, it is signalled again.
+     Searching for an activity is not editing (v0.9.80). */
+  const mark=e=>{const f=e.target?.closest?.('[data-pos-entry-form]');if(f&&!e.target.closest('[data-pos-activity-search]')){this.touched.set(f,Date.now());if(e.type!=='focusin')this.quiet.delete(f.dataset.posEntryForm);}};
   document.addEventListener('input',mark,true);document.addEventListener('change',mark,true);document.addEventListener('focusin',mark,true);
   /* Editors that appear before the owner first clicks or types were restored by the reload. */
   const user=()=>{if(!this.userAt)this.userAt=Date.now();};document.addEventListener('pointerdown',user,true);document.addEventListener('keydown',user,true);
