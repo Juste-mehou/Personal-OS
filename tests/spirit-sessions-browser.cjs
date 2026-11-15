@@ -5,7 +5,7 @@
 // "keep in mind" rules are weighed by a (stand-in) local model, and its notes can be dismissed.
 const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');
 const node=(id,label,bucket,level,...children)=>({id,label,bucket,color:'#3a7d44',level,archived:false,children});
-const taxonomy=[node('rel','Relationships','rel',0,node('spirit','With Spirit','rel',1)),node('work','Work','work',0),node('walk','Walk','self',0)];
+const taxonomy=[node('rel','Relationships','rel',0,node('spirit','With Spirit','rel',1)),node('office','Office','work',0,node('work','Work','work',1)),node('self','Self','self',0,node('walk','Walk','self',1))];
 const entry=(id,activityId,startTime,durationMin,extra={})=>({id,activityId,startTime,durationMin,requestedDurationMin:durationMin,locked:false,pending:false,note:null,cost:null,loggedAt:'2026-11-10T13:00:00.000Z',...extra});
 const at=(hhmm)=>new Date(`2026-11-10T${hhmm}:00-05:00`).getTime();
 (async()=>{

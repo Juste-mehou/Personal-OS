@@ -5,7 +5,7 @@
 // gets a plain Add. Clock fixed on Tuesday 2026-11-10 08:00 New York.
 const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');
 const node=(id,label,bucket,level,...children)=>({id,label,bucket,color:'#3a7d44',level,archived:false,children});
-const taxonomy=[node('work','Work','work',0),node('read','Reading','self',0),node('gym','Gym','self',0),node('lunch','Lunch','self',0)];
+const taxonomy=[node('office','Office','work',0,node('work','Work','work',1)),node('self','Self','self',0,node('read','Reading','self',1),node('gym','Gym','self',1),node('lunch','Lunch','self',1))];
 const en=(id,activityId,startTime,min,extra={})=>({id,activityId,startTime,durationMin:min,requestedDurationMin:min,locked:false,pending:true,note:null,cost:null,loggedAt:'2026-11-10T13:00:00.000Z',...extra});
 const day=()=>[en('w','work','11:00',120,{locked:true,pending:false,note:'Deep work on the brief',cost:40}),en('r','read','13:00',30),en('g','gym','15:00',60)];
 (async()=>{
