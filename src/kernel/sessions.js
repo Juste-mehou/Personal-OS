@@ -66,3 +66,38 @@ export function sessionsFromSignals(signals) {
   }
   return out.filter(s => s.end - s.start >= SESSION_MIN_MINUTES * 60000);
 }
+
+/** 9:15 AM, as the day list shows times. */
+const clock12 = m => { const t = ((m % 1440) + 1440) % 1440, h = Math.floor(t / 60), n = t % 60; return (h % 12 || 12) + (n ? ':' + String(n).padStart(2, '0') : '') + ' ' + (h < 12 ? 'AM' : 'PM'); };
+
+/** Shortest part an entry can be cut into, in minutes. */
+export const SPLIT_MIN_PART = 5;
+
+/**
+ * Cut the entry `hostId` in two around `inserted`, which starts `offset` minutes into it and lasts
+ * inserted.durationMin (v0.9.82). The time comes out of the host, so nothing else in the day moves:
+ * the same thing Spirit does to log time spent with it. If `inserted` is already in the day (it was
+ * dragged onto the host), it is taken from where it was first; the offset is kept, so the cut lands
+ * where it was dropped even when that shifts the host. Both parts keep the host's note and flags;
+ * the cost stays on the first; the second is new (continuedFrom the host). A pinned or locked host
+ * keeps its three pieces pinned; otherwise they follow one another.
+ * Returns {entries, first, middle, second} or {error}.
+ */
+export function splitInsert(entries, dayStart, hostId, offset, inserted, newId) {
+  const rows = (entries || []).filter(e => e.id !== inserted.id), host = plan(rows, dayStart).find(r => r.entry.id === hostId);
+  if (!host) return { error: 'That entry is no longer in the day.' };
+  const x = host.entry, s = host.startMin, e = host.endMin, dur = Math.round(inserted.durationMin || 0), at = s + Math.round(offset);
+  if (x.groupId || inserted.groupId) return { error: 'Entries logged together cannot be split or moved inside another yet.' };
+  if (!(dur > 0)) return { error: 'Give it a length.' };
+  if (e - s < dur + 2 * SPLIT_MIN_PART) return { error: `Too short to split around ${dur} minutes: it needs at least ${SPLIT_MIN_PART} minutes on each side.` };
+  if (at < s + SPLIT_MIN_PART || at + dur > e - SPLIT_MIN_PART)
+    return { error: `Start between ${clock12(s + SPLIT_MIN_PART)} and ${clock12(e - SPLIT_MIN_PART - dur)}, so each part keeps at least ${SPLIT_MIN_PART} minutes.` };
+  const pin = !!(x.startTime || x.locked);
+  const first = part(x, s, at - s, x.startTime ? {} : { startTime: x.locked ? formatTime(s) : null });
+  const middle = part(inserted, at, dur, { startTime: pin ? formatTime(at) : null, locked: false });
+  const second = part(x, at + dur, e - at - dur, { id: newId(), cost: null, continuedFrom: x.id, startTime: pin ? formatTime(at + dur) : null });
+  for (const k of ['spiritRule', 'spiritKey']) delete second[k];
+  const out = [];
+  for (const r of rows) if (r.id === x.id) out.push(first, middle, second); else out.push(r);
+  return { entries: out, first, middle, second };
+}

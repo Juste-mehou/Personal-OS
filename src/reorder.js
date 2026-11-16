@@ -1,6 +1,6 @@
 /* Touch/pen reordering uses the same domain callback as desktop drag/drop. */
-function Stage2ReorderHandle({entry,entries,onReorder}) {
-  const latest=g.useRef();latest.current={entry,entries,onReorder};
+function Stage2ReorderHandle({entry,entries,onReorder,dateKey}) {
+  const latest=g.useRef();latest.current={entry,entries,onReorder,dateKey};
   const gesture=g.useRef(null),suppressClick=g.useRef(false);
   const [message,setMessage]=g.useState('');
   const signature=rows=>JSON.stringify(rows.map(row=>[row.id,!!row.locked]));
@@ -21,6 +21,8 @@ function Stage2ReorderHandle({entry,entries,onReorder}) {
       active.target?.classList.add('pos-reorder-target');
     }
     active.targetId=valid?id:null;
+    /* Held over another entry: split it around this one (v0.9.82). */
+    if(active.moved&&latest.current.dateKey)Stage2Split.over({row:valid?row:null,hostId:active.targetId,date:latest.current.dateKey,dragged:latest.current.entry,x:active.x});
   }
   function scroll(active) {
     if(gesture.current!==active)return;
@@ -45,7 +47,7 @@ function Stage2ReorderHandle({entry,entries,onReorder}) {
     event.preventDefault();event.stopPropagation();active.x=event.clientX;active.y=event.clientY;
     if(!active.moved&&Math.hypot(active.x-active.startX,active.y-active.startY)>8) {
       active.moved=true;suppressClick.current=true;active.source?.classList.add('pos-reorder-source');
-      setMessage('Drag to another entry, then release to move.');
+      setMessage('Drag to another entry, then release to move. Hold it on an entry to split that entry around it.');
     }
     if(active.moved)targetAt(active);
   }
@@ -55,6 +57,8 @@ function Stage2ReorderHandle({entry,entries,onReorder}) {
     const from=current.entries.findIndex(row=>row.id===current.entry.id),to=current.entries.findIndex(row=>row.id===active.targetId);
     const changed=active.signature!==signature(current.entries);
     clear();
+    if(active.moved&&!cancelled&&!changed&&Stage2Split.drop()){suppressClick.current=true;setMessage('Split the entry around this one.');return;}
+    Stage2Split.leave();
     if(active.moved) {
       suppressClick.current=true;
       if(!cancelled&&!changed&&from>=0&&to>=0&&from!==to&&!current.entry.locked)current.onReorder(from,to);
