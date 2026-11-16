@@ -40,12 +40,14 @@ function SpiritTodos(ctx){
   const last=path.at(-1);v[last]=value;return copy;}
 
  /* ── activity, goal, effort ─────────────────────────────────────────────── */
- function activities(){return [...taxonomy().values()].filter(r=>!r.archived).map(r=>({id:r.id,label:r.label,path:r.path}));}
+ /* Only activities at the last level: never a bucket or a layer with activities under it (v0.9.81). */
+ const usable=id=>{const r=id&&taxonomy().get(id);return !!r&&r.leaf&&!r.gone;};
+ function activities(){return [...taxonomy().values()].filter(r=>r.leaf&&!r.gone).map(r=>({id:r.id,label:r.label,path:r.path}));}
  function resolveActivity(title,people){const m=mem(),k=words(title);let best=null,score=0;
-  for(const [key,v] of Object.entries(m.todoLearn||{})){const s=similar(key,[...k].join(' '));if(s>score&&s>=0.5&&taxonomy().has(v.activityId)){best=v.activityId;score=s;}}
+  for(const [key,v] of Object.entries(m.todoLearn||{})){const s=similar(key,[...k].join(' '));if(s>score&&s>=0.5&&usable(v.activityId)){best=v.activityId;score=s;}}
   if(best)return {id:best,by:'learned'};
   const named=K.matchActivity(title,activities());if(named)return {id:named,by:'name'};
-  if(people?.length){const p=String(people[0]).toLowerCase();for(const [key,v] of Object.entries(m.todoLearn||{}))if(key.split(' ').includes(p)&&taxonomy().has(v.activityId))return {id:v.activityId,by:'person'};}
+  if(people?.length){const p=String(people[0]).toLowerCase();for(const [key,v] of Object.entries(m.todoLearn||{}))if(key.split(' ').includes(p)&&usable(v.activityId))return {id:v.activityId,by:'person'};}
   return null;}
  function goals(){const g=repo().read('goals-v1');const out=[];for(const n of g?.nodes||[])if(n&&n.title&&n.status!=='archived'&&n.status!=='dropped')out.push({id:n.id,title:n.title,level:String(n.level||'').toLowerCase(),status:n.status});return out;}
  function resolveGoal(t){const gs=goals();if(t.goalTag){const tag=t.goalTag.toLowerCase();const hit=gs.find(g=>g.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'').includes(tag))||gs.find(g=>words(g.title).has(tag));if(hit)return {id:hit.id,by:'tag'};}
@@ -64,7 +66,7 @@ function SpiritTodos(ctx){
   deadline:L.deadline,hard:L.hard,notBefore:L.notBefore,window:L.window,at:L.at,people:L.people,goalTag:L.goalTag,goalId:null,goalBy:null,parentId:null,who:'me',status:L.done?'done':'open',createdAt:now(),writtenOn:date,skip:{},notFor:{},checked:{},swapsDeclined:[],notes:L.notes};
   fill(t);return t;}
  /* Activity, goal, effort guess and calibration factor, when not set by the owner. */
- function fill(t){if(!t.activityId){const a=resolveActivity(t.title,t.people);if(a){t.activityId=a.id;t.activityBy=a.by;}}
+ function fill(t){if(!usable(t.activityId)){const a=resolveActivity(t.title,t.people);if(a){t.activityId=a.id;t.activityBy=a.by;}}
   if(!t.goalId||t.goalBy!=='owner'){const g=resolveGoal(t);if(g){t.goalId=g.id;t.goalBy=g.by;}}
   if(t.activityId){if(!t.effort.given&&!t.effort.owner)t.effort.minutes=K.guessEffort(t.activityId,closed());if(t.effort.given&&t.effort.factor==null&&!progress(t).done)t.effort.factor=calibration()[t.activityId]?.factor||1;}
   else if(!t.effort.given)t.effort.minutes??=K.TODO_DEFAULTS.effortMinutes;
@@ -135,7 +137,7 @@ function SpiritTodos(ctx){
   /* Keep this plan's suggestions as the "previous" ones, so the next plan keeps what is still valid. */
   const prev={};for(const b of r.blocks)(prev[b.todoId]??=[]).push({date:b.date,start:b.start,minutes:b.minutes});mem().todoPrev=prev;
   planMemo={key,value:{...r,input:new Map(input.map(x=>[x.id,x]))}};return planMemo.value;}
- function state(t){if(t.status!=='open')return t.status;if(t.missing)return 'missing';if(!t.activityId)return 'needs-activity';const p=progress(t);if(t.kind==='with'&&p.pendingWith)return 'to-confirm';
+ function state(t){if(t.status!=='open')return t.status;if(t.missing)return 'missing';if(!usable(t.activityId))return 'needs-activity';const p=progress(t);if(t.kind==='with'&&p.pendingWith)return 'to-confirm';
   const st=plan().status[t.id];if(st)return st.state;if(t.deadline&&t.deadline<today())return 'overdue';return p.left>0||all().some(x=>x.parentId===t.id)?'comfortable':'check';}
  const STATE={comfortable:'comfortable',tight:'tight','needs-swap':'needs a swap','wont-fit':"won't fit",overdue:'overdue','needs-activity':'needs an activity',missing:'line gone','to-confirm':'to confirm',check:'more needed?',done:'done',dropped:'dropped'};
 
@@ -149,7 +151,7 @@ function SpiritTodos(ctx){
     deadline:t.deadline,hard:t.hard,left:pr.left,state:STATE[st?.state]||'',rough:!t.effort?.given,effort:total(t),why:[t.deadline?'due '+dayName(t.deadline)+(t.hard?', hard':''):'no deadline',fmt(pr.left)+' left'+(t.effort?.given?'':' (rough guess)'),STATE[st?.state]].filter(Boolean).join(' · ')});}
   if(date!==t0)return out;
   for(const t of all()){if(t.status!=='open')continue;const st=state(t),pr=progress(t);
-   if(st==='needs-activity')out.notices.push({kind:'todo-activity',todoId:t.id,text:`"${t.title}": which activity is this? It is not planned until it has one.`,title:t.title,choices:activities()});
+   if(st==='needs-activity')out.notices.push({kind:'todo-activity',todoId:t.id,text:`"${t.title}": which activity is this? It is not planned until it has one.`,title:t.title,hint:t.activityId&&taxonomy().get(t.activityId)&&!taxonomy().get(t.activityId).gone?taxonomy().get(t.activityId).label:''});
    else if(st==='missing')out.notices.push({kind:'todo-missing',todoId:t.id,text:t.missing==='place'?`The note with "${t.title}" (${t.source.label}) is gone. Keep the to-do?`:`The line "${t.title}" is no longer in ${t.source.label}. Dropped or done?`});
    else if(st==='overdue')out.notices.push({kind:'todo-overdue',todoId:t.id,text:`"${t.title}" was due ${dayName(t.deadline)}${t.hard?' (hard)':''}. New date, done or drop?`});
    else if(st==='needs-swap'){const sh=p.status[t.id];out.notices.push({kind:'todo-short',todoId:t.id,text:`"${t.title}" won't fit by ${dayName(t.deadline)} (hard): ${fmt(sh.shortBy)} short. Swaps are suggested on the days below, or move the deadline, cut scope, or accept a long day.`,shortBy:sh.shortBy});}
@@ -171,7 +173,7 @@ function SpiritTodos(ctx){
   return out;}
 
  /* ── acting on suggestions ─────────────────────────────────────────────── */
- function accept(date,todoId,start,minutes,{note=null,adjusted=false,mode=null}={}){const t=get(todoId);if(!t)return {ok:false,reason:'That to-do is gone.'};if(!t.activityId)return {ok:false,reason:'Choose its activity first.'};
+ function accept(date,todoId,start,minutes,{note=null,adjusted=false,mode=null}={}){const t=get(todoId);if(!t)return {ok:false,reason:'That to-do is gone.'};if(!usable(t.activityId))return {ok:false,reason:'Choose its activity first (one at the last level).'};
   const id=ctx.uuidFrom('todo|'+todoId+'|'+date+'|'+start),with_=t.kind==='with';
   const entry={id,activityId:t.activityId,durationMin:minutes,requestedDurationMin:minutes,startTime:toTime(start),locked:false,pending:true,note:note??(with_?`[to confirm with ${(t.people||[]).join(', ')}] ${t.title}`:t.title),cost:null,loggedAt:now(),todoId,spiritAdded:true,...(with_?{todoWith:true}:{}),...(adjusted?{todoAdjusted:true}:{})};
   const r=ctx.placeEntry(date,entry,start,[],{mode:mode||'add'});if(!r.ok)return r;delete t.skip?.[date];save(t,'block added '+date+' '+toTime(start));
@@ -180,6 +182,7 @@ function SpiritTodos(ctx){
  function adjust(date,todoId,a){const t=get(todoId);if(!t)return {ok:false,reason:'That to-do is gone.'};
   if(a.effort!=null&&a.effort!==''){const m=K.readTodoText('x '+a.effort,today()).effort;if(!m)return {ok:false,reason:'Effort: write it like 2h or 45m.'};t.effort={...t.effort,minutes:m,given:true,owner:true};t.extra=0;}
   if(a.deadline!==undefined){t.deadline=a.deadline||null;if(a.hard!==undefined)t.hard=!!a.hard;}
+  if(a.activityId&&!usable(a.activityId))return {ok:false,reason:'Choose an activity at the last level.'};
   if(a.activityId&&a.activityId!==t.activityId){t.activityId=a.activityId;t.activityBy='owner';learn(t.title,a.activityId);}
   fill(t);save(t,'adjusted in a suggestion');if(!a.start)return {ok:true};
   /* An end at or before the start is the next morning; past the end of the logical day is refused. */
@@ -189,9 +192,9 @@ function SpiritTodos(ctx){
  function confirmWith(date,entryId){const rows=log(date),e=rows.find(x=>x.id===entryId);if(!e)return {ok:false};const t=get(e.todoId);
   repo().commit({['log:'+date]:rows.map(x=>x.id===entryId?{...x,todoConfirmed:true,note:String(x.note||'').replace(/^\[to confirm with [^\]]*\]\s*/,'')}:x)});if(t)save(t,'confirmed with '+(t.people||[]).join(', '));return {ok:true};}
  function didntWork(date,entryId){const rows=log(date),e=rows.find(x=>x.id===entryId);if(!e)return {ok:false};repo().commit({['log:'+date]:rows.filter(x=>x.id!==entryId)});const t=get(e.todoId);if(t){t.skip={...(t.skip||{}),[date]:true};save(t,'did not work out on '+date);}return {ok:true};}
- function setActivity(todoId,activityId){const t=get(todoId);if(!t||!taxonomy().has(activityId))return {ok:false};t.activityId=activityId;t.activityBy='owner';learn(t.title,activityId);for(const p of t.people||[])learn(p,activityId);fill(t);save(t,'activity chosen');return {ok:true};}
+ function setActivity(todoId,activityId){const t=get(todoId);if(!t||!usable(activityId))return {ok:false,reason:'Choose an activity at the last level.'};t.activityId=activityId;t.activityBy='owner';learn(t.title,activityId);for(const p of t.people||[])learn(p,activityId);fill(t);save(t,'activity chosen');return {ok:true};}
  /* A new activity under a parent (or at the top), with the to-do's name prefilled by the caller. */
- function createActivity(name,parentId=null){name=String(name||'').trim();if(!name)return {ok:false,reason:'Give it a name.'};const tree=structuredClone(repo().read('taxonomy')||[]),id=crypto.randomUUID(),row=parentId&&taxonomy().get(parentId),par=parentId&&(function find(ns){for(const n of ns||[]){if(n.id===parentId)return n;const f=find(n.children);if(f)return f;}return null;})(tree);
+ function createActivity(name,parentId=null){name=String(name||'').trim();if(!name)return {ok:false,reason:'Give it a name.'};if(!parentId)return {ok:false,reason:'Choose what it goes under: a new activity cannot be a bucket.'};const tree=structuredClone(repo().read('taxonomy')||[]),id=crypto.randomUUID(),row=parentId&&taxonomy().get(parentId),par=parentId&&(function find(ns){for(const n of ns||[]){if(n.id===parentId)return n;const f=find(n.children);if(f)return f;}return null;})(tree);
   /* The day view colours entries by their activity's own bucket, so a new activity carries its parent's bucket and colour. */
   const node={id,label:name,bucket:row?.bucket||'overhead',color:par?.color||'#888888',archived:false,children:[]};
   if(parentId){let placed=false;(function walk(nodes){for(const n of nodes||[]){if(placed)return;if(n.id===parentId){(n.children??=[]).push(node);placed=true;return;}walk(n.children);}})(tree);if(!placed)return {ok:false,reason:'That parent is gone.'};}else tree.push(node);

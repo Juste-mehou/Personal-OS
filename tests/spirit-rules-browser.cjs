@@ -5,7 +5,10 @@
 // rule can be written and saved there without a model; the server accepts these records after 026.
 const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');
 const node=(id,label,bucket,level,...children)=>({id,label,bucket,color:'#3a7d44',level,archived:false,children});
-const taxonomy=[node('health','Health','self',0,node('gym','Gym','self',1),node('walk','Walk','self',1)),node('work','Work','work',0),node('read','Reading','self',0)];
+const taxonomy=[node('health','Health','self',0,node('gym','Gym','self',1),node('walk','Walk','self',1)),node('work','Work','work',0),node('mind','Mind','self',0,node('read','Reading','self',1))];
+// The activity Spirit uses is chosen by searching (v0.9.81); the picker keeps the chosen id in data-value.
+const actOf=loc=>loc.locator('.sp-act-pick .pos-activity-picker').getAttribute('data-value');
+const chooseAct=async(loc,text,name)=>{await loc.getByLabel('Activity',{exact:true}).fill(text);await loc.getByRole('option',{name:new RegExp('^'+name)}).click();};
 (async()=>{
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--disable-gpu','--disable-dev-shm-usage']});
  try{for(const phone of [false,true]){
@@ -94,14 +97,14 @@ const taxonomy=[node('health','Health','self',0,node('gym','Gym','self',1),node(
   await shell.getByRole('button',{name:'Add a rule'}).click();
   await shell.getByLabel('The rule in your words').fill('Saturdays, long walk at 09:00 for 90 minutes');
   await shell.getByRole('button',{name:'Save rule'}).click();await shell.getByText('Choose an activity.').waitFor();
-  await shell.getByLabel('Activity').selectOption('walk');await shell.locator('.sp-wd',{hasText:'Sat'}).click();
+  await chooseAct(shell,'walk','Walk');await shell.locator('.sp-wd',{hasText:'Sat'}).click();
   await shell.getByLabel('Start time').fill('09:00');await shell.getByLabel('Minutes').fill('90');
   await shell.getByRole('button',{name:'Save rule'}).click();await shell.getByText('Saturdays, long walk at 09:00 for 90 minutes').waitFor();
   const saved=await page.evaluate(()=>PersonalOSSpirit.rules().find(r=>r.text.startsWith('Saturdays')));
   assert.equal(saved.activityId,'walk');assert.deepEqual(saved.days,[6]);assert.equal(saved.start,'09:00');assert.equal(saved.minutes,90);
   await shell.getByRole('button',{name:'Add a rule'}).click();await shell.getByLabel('The rule in your words').fill('Sundays, reading at 20:00');
   await shell.getByRole('button',{name:'Fill in from my sentence'}).click();await shell.getByText('Read from your sentence; no model is connected for the rest. Still to choose: the duration.').waitFor({timeout:20000});
-  assert.equal(await shell.getByLabel('Start time').inputValue(),'20:00');assert.equal(await shell.getByLabel('Activity').inputValue(),'read');
+  assert.equal(await shell.getByLabel('Start time').inputValue(),'20:00');assert.equal(await actOf(shell),'read');
   await shell.getByRole('button',{name:'Cancel'}).click();
   // "Forget what Spirit has learned" keeps the owner's rules and drops Spirit's learned answers.
   page.once('dialog',d=>d.accept());await shell.getByRole('button',{name:'Settings'}).click();await shell.getByRole('button',{name:'Forget what Spirit has learned'}).click();
@@ -131,7 +134,7 @@ assert.equal(errors.length,0,errors.join('\n'));
    await p2.evaluate(()=>PersonalOSSpirit.open('rules'));const sh=p2.locator('.sp-shell');
    await sh.getByRole('button',{name:'Add a rule'}).click();await sh.getByLabel('The rule in your words').fill('Saturdays, a long stroll at 9 for an hour and a half, unless it rains');
    await sh.getByRole('button',{name:'Fill in from my sentence'}).click();await sh.getByText('Not saved yet: check the fields, then press Save rule.').waitFor({timeout:20000});
-   assert.equal(await sh.getByLabel('Activity').inputValue(),'walk','the model named the activity; Spirit matched it to the taxonomy');
+   assert.equal(await actOf(sh),'walk','the model named the activity; Spirit matched it to the taxonomy');
    assert.deepEqual(await sh.locator('.sp-wd input:checked').evaluateAll(i=>i.map(x=>x.value)),['6'],'invalid and duplicate days dropped');
    assert.equal(await sh.getByLabel('Start time').inputValue(),'09:00');assert.equal(await sh.getByLabel('Minutes').inputValue(),'90');
    await sh.getByText('Not captured by the fields: "unless it rains"',{exact:false}).waitFor();
@@ -143,10 +146,10 @@ assert.equal(errors.length,0,errors.join('\n'));
    assert(await p2.evaluate(()=>PersonalOSSpirit.journalItems().some(i=>/the rule is kept once you press Save rule/.test(i.text))));
    await sh.getByRole('button',{name:'Save rule'}).click();await sh.getByText('Saturdays, a long stroll at 9 for an hour and a half, unless it rains').waitFor();
    // A rule tagged "add without asking" is written into the next 7 days directly, once.
-   await p2.evaluate(taxonomy=>{stage2Test.app().set('taxonomy',[...taxonomy,{id:'sleep',label:'Sleeping',bucket:'self',color:'#3a7d44',level:0,archived:false,children:[]}]);},taxonomy);
+   await p2.evaluate(taxonomy=>{stage2Test.app().set('taxonomy',taxonomy);},[...taxonomy,node('rest','Rest','self',0,node('sleep','Sleeping','self',1))]);
    await sh.getByRole('button',{name:'Add a rule'}).click();await sh.getByLabel('The rule in your words').fill('Sleep every night 11pm-7am');
    await sh.getByRole('button',{name:'Fill in from my sentence'}).click();await sh.getByText('Read from your sentence. Not saved yet',{exact:false}).waitFor();
-   assert.equal(sent.length,1,'read without the model');assert.equal(await sh.getByLabel('Activity').inputValue(),'sleep','"sleep" finds "Sleeping"');
+   assert.equal(sent.length,1,'read without the model');assert.equal(await actOf(sh),'sleep','"sleep" finds "Sleeping"');
    await sh.getByLabel('Add without asking').check();await sh.getByRole('button',{name:'Save rule'}).click();await p2.getByText('Rule saved; 7 entries added.').waitFor();
    const sleepId=await p2.evaluate(()=>PersonalOSSpirit.rules().find(r=>r.auto).id);
    const days=await p2.evaluate(id=>{const out=[];for(const [k,v] of Object.entries(stage2Test.repository.snapshot()))if(k.startsWith('log:'))for(const e of v||[])if(e.spiritRule===id)out.push(k.slice(4)+' '+e.startTime+' '+e.durationMin);return out.sort();},sleepId);

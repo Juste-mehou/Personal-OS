@@ -5,7 +5,7 @@
 // the app refuses a second tab.
 const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');
 const node=(id,label,bucket,level,...children)=>({id,label,bucket,color:'#3a7d44',level,archived:false,children});
-const taxonomy=[node('health','Health','self',0,node('gym','Gym','self',1),node('walk','Walk','self',1)),node('meet','Meetings','work',0)];
+const taxonomy=[node('health','Health','self',0,node('gym','Gym','self',1),node('walk','Walk','self',1)),node('office','Office','work',0,node('meet','Meetings','work',1))];
 const app='file://'+path.resolve(__dirname,'../dist/test.html');
 (async()=>{
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--disable-gpu','--disable-dev-shm-usage']});
@@ -21,7 +21,7 @@ const app='file://'+path.resolve(__dirname,'../dist/test.html');
   // 1. A complete sentence: read instantly, no model call.
   await shell.getByRole('button',{name:'Add a rule'}).click();await shell.getByLabel('The rule in your words').fill('Weekdays, gym at 7am for an hour');
   await shell.getByRole('button',{name:'Fill in from my sentence'}).click();await shell.getByText('Read from your sentence. Not saved yet: check the fields, then press Save rule.').waitFor();
-  assert.equal(await shell.getByLabel('Activity').inputValue(),'gym');assert.equal(await shell.getByLabel('Start time').inputValue(),'07:00');assert.equal(await shell.getByLabel('Minutes').inputValue(),'60');
+  assert.equal(await shell.locator('.sp-act-pick .pos-activity-picker').getAttribute('data-value'),'gym');assert.equal(await shell.getByLabel('Start time').inputValue(),'07:00');assert.equal(await shell.getByLabel('Minutes').inputValue(),'60');
   assert.deepEqual(await shell.locator('.sp-wd input:checked').evaluateAll(i=>i.map(x=>x.value)),['1','2','3','4','5']);assert.equal(chats.length,0,'no model call');
   console.log('PASS a complete rule sentence is read instantly, without the model');
 

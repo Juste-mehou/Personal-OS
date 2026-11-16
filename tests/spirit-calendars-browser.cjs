@@ -4,8 +4,9 @@
 // adds a locked planned entry tagged [Calendar · name]; a moved event offers Update, a cancelled one
 // Remove; feed errors are shown plainly; the address never reaches the journal.
 const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');
-const node=(id,label,bucket,level)=>({id,label,bucket,color:'#378ADD',level,archived:false,children:[]});
-const taxonomy=[node('meet','Meetings','work',0),node('work','Work','work',0),node('gym','Gym','self',0)];
+const node=(id,label,bucket,level,...children)=>({id,label,bucket,color:'#378ADD',level,archived:false,children});
+const taxonomy=[node('office','Office','work',0,node('meet','Meetings','work',1),node('work','Work','work',1)),node('self','Self','self',0,node('gym','Gym','self',1))];
+const choose=async(loc,label,text,name)=>{await loc.getByLabel(label,{exact:true}).fill(text);await loc.getByRole('option',{name:new RegExp('^'+name)}).click();};
 const cal=(...ev)=>['BEGIN:VCALENDAR','VERSION:2.0',...ev.flatMap(x=>['BEGIN:VEVENT',...x,'END:VEVENT']),'END:VCALENDAR'].join('\r\n');
 const feed1=cal(['UID:dentist','DTSTART;TZID=America/New_York:20261110T140000','DTEND;TZID=America/New_York:20261110T150000','SUMMARY:Dentist'],
  ['UID:standup','DTSTART;TZID=America/New_York:20261006T093000','DTEND;TZID=America/New_York:20261006T094500','RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR','SUMMARY:Stand-up'],
@@ -36,7 +37,7 @@ const SECRET='https://calendar.google.com/calendar/ical/me%40example.com/private
   assert.equal(await shell.getByLabel('Private iCal address').inputValue(),'https://outlook.office365.com/owa/calendar/abc@example.com/def123/calendar.ics','Outlook web link turned into its ICS address');
   await shell.getByRole('button',{name:'Cancel'}).click();
   await shell.locator('.sp-item',{hasText:'Work calendar'}).getByRole('button',{name:'Read its events'}).click();
-  await shell.getByLabel('Private iCal address').fill(SECRET);assert.equal(await shell.getByLabel('Activity').inputValue(),'','the default activity is optional');
+  await shell.getByLabel('Private iCal address').fill(SECRET);assert.equal(await shell.locator('.sp-rule-form .pos-activity-picker').getAttribute('data-value'),'','the default activity is optional');assert.equal(await shell.getByLabel('Default activity').getAttribute('placeholder'),'Let Spirit choose for each event');
   await shell.getByRole('button',{name:'Save and read'}).click();
   await shell.getByText(/read at .*timed events ahead/).waitFor({timeout:20000});
   assert.equal(asked.at(-1).url,SECRET);assert.equal(asked.at(-1).auth,'Bearer token-1');
@@ -49,8 +50,8 @@ const SECRET='https://calendar.google.com/calendar/ical/me%40example.com/private
   const strip=page.getByRole('region',{name:'Spirit for this day'});await strip.getByRole('button',{name:/Spirit/}).click();
   await strip.getByText('From calendar "Work calendar" · locked · matched by name').waitFor();
   assert(await strip.getByRole('button',{name:'Add Stand-up at 9:30 AM'}).isDisabled(),'no activity yet: Add waits for a choice');
-  await strip.getByLabel('Activity for Stand-up').selectOption('meet');await strip.getByRole('button',{name:'Add Stand-up at 9:30 AM'}).click();
-  await strip.getByLabel('Activity for Dentist').selectOption('meet');await strip.getByRole('button',{name:'Add Dentist at 2 PM'}).click();
+  await choose(strip,'Activity for Stand-up','meet','Meetings');await strip.getByRole('button',{name:'Add Stand-up at 9:30 AM'}).click();
+  await choose(strip,'Activity for Dentist','meet','Meetings');await strip.getByRole('button',{name:'Add Dentist at 2 PM'}).click();
   await strip.getByRole('button',{name:'Not now: Gym class at 6 PM'}).click();
   // Learned: tomorrow's stand-up comes with Meetings already chosen, synced in the calendar's rule.
   const tomorrow=await page.evaluate(()=>PersonalOSSpirit.dayInfo('2026-11-11').proposals.filter(p=>p.title==='Stand-up').map(p=>p.activityId+' '+p.guessedBy));
