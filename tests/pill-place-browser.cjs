@@ -1,5 +1,6 @@
 // When a proposed entry's time is taken (v0.9.60): Replace it removes what is there whatever its
-// status; Move it after pushes what is there and what follows later, locked entries too; Add then
+// status; Move it after pushes what is there and what follows later, locked entries too (once the
+// owner says yes to changing a locked one, v0.9.84); Add then
 // splits the entry it lands in (notes on both parts, cost on the first). Other time… first says
 // what is already at the chosen time; the same choices then apply at that time, and a free time
 // gets a plain Add. Clock fixed on Tuesday 2026-11-10 08:00 New York.
@@ -18,7 +19,8 @@ const day=()=>[en('w','work','11:00',120,{locked:true,pending:false,note:'Deep w
    for(const x of days)app.set('log:'+x,d.map(e=>({...e,id:e.id+'-'+x})));app.set('log-index',days);await repo.flush();
    return PersonalOSSpirit.saveRule({text:'Weekdays, lunch at 11:30 for an hour',activityId:'lunch',days:[1,2,3,4,5],start:'11:30',minutes:60,createdAt:'2026-11-01T12:00:00.000Z'}).id;},{taxonomy,days,d:day()});
   const plan=d=>page.evaluate(d=>stage2Test.Kernel.plan(stage2Test.repository.read('log:'+d),'06:30').map(r=>[r.entry.activityId,stage2Test.Kernel.formatTime(r.startMin),stage2Test.Kernel.formatTime(r.endMin),!!r.entry.locked,r.entry.note,r.entry.cost]),d);
-  const go=(d,o)=>page.evaluate(({d,o,rule})=>PersonalOSSpirit.resolveRuleConflict(d,rule,o),{d,o,rule});
+  // Changing the locked Work entry is refused until the owner says yes (v0.9.84); the pill asks, here the yes is given directly.
+  let asked=0;const go=(d,o)=>page.evaluate(({d,o,rule})=>{const r=PersonalOSSpirit.resolveRuleConflict(d,rule,o);if(!r.locked)return r;PersonalOSSpirit.allowLocked(r.locked.ids);return {...PersonalOSSpirit.resolveRuleConflict(d,rule,o),asked:true};},{d,o,rule}).then(r=>{if(r.asked)asked++;return r;});
   // Replace it: the locked, confirmed Work entry goes.
   assert.equal((await go('2026-11-12',{mode:'replace'})).ok,true);
   assert.deepEqual((await plan('2026-11-12')).map(r=>r.slice(0,3)),[['lunch','11:30','12:30'],['read','13:00','13:30'],['gym','15:00','16:00']]);
@@ -42,6 +44,7 @@ const day=()=>[en('w','work','11:00',120,{locked:true,pending:false,note:'Deep w
   await item.getByRole('button',{name:/^Add Lunch at 1\s?PM and move Reading after it$/}).click();
   assert.deepEqual((await plan('2026-11-10')).map(r=>r.slice(0,3)),[['work','11:00','13:00'],['lunch','13:00','14:00'],['read','14:00','14:30'],['gym','15:00','16:00']]);
   assert.equal(errors.length,0,errors.join('\n'));
+  assert.ok(asked>=2,'changing the locked entry asked first');
   console.log('PASS a taken time: Replace it removes what is there (locked too), Move it after pushes it and what follows (locked too), Add then splits the entry (notes on both parts, cost on the first); another time names what is there and the choices apply at that time; a free time just adds');
   await ctx.close();
  }finally{await browser.close();}

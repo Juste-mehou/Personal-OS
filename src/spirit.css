@@ -168,3 +168,4 @@ details.sp-rule>summary{list-style:none}details.sp-rule>summary::-webkit-details
 .sp-day-head{display:flex;align-items:center;gap:6px}.sp-day-head .sp-day-grip{flex:1}.sp-day-size{flex-shrink:0;font-size:11.5px}
 .sp-day-body{resize:both;min-width:280px;min-height:140px}
 .sp-day-body.sp-day-wide{width:min(900px,calc(100vw - 24px));max-height:min(85vh,1000px)}
+.sp-day-lock{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:6px 0;padding:8px 10px;border:1px solid var(--red-tc);border-radius:var(--rad,8px);background:var(--red-bg);font-size:12px;color:var(--text)}.sp-day-lock>span{flex:1;min-width:180px}.sp-checks{display:flex;flex-direction:column;gap:4px}
