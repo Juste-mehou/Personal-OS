@@ -139,3 +139,15 @@ export function evaluateDay({ date, rules, entries, dayStart, rejected = new Set
 export function dateRange(from, count) {
   return Array.from({ length: count }, (_, i) => addDays(from, i));
 }
+
+/**
+ * The locked entries a change to a day would move, shorten, lengthen, split, unlock or remove
+ * (v0.9.84), compared by id on the planned day. Spirit never makes such a change without asking.
+ */
+export function lockedChanges(before, after, dayStart) {
+  const now = new Map(plan(after || [], dayStart).map(r => [r.entry.id, r]));
+  return plan(before || [], dayStart).filter(r => r.entry.locked).filter(r => {
+    const x = now.get(r.entry.id);
+    return !x || !x.entry.locked || x.startMin !== r.startMin || x.endMin !== r.endMin;
+  }).map(r => ({ id: r.entry.id, activityId: r.entry.activityId, startMin: r.startMin, endMin: r.endMin }));
+}
