@@ -41,6 +41,8 @@ const PersonalOSSpirit=(()=>{
  /* The server requires that a record's payload carries no other id than the record's own, so a
     rule is stored without its id; the record name ('rule:<id>') carries it. */
  const ruleRecord=({id,...rest})=>rest;
+ /* The same for to-dos, learned notes and recorded answers (v0.9.85): they were sent with their id, so the server refused them. */
+ const bare=v=>v&&typeof v==='object'&&'id' in v?(({id,...rest})=>rest)(v):v;
  /* The to-dos' shared bookkeeping: lines already seen, activities learned, settings, repeating lines, declined swaps. */
  function todoMeta(s){return {baselined:s.todoBaselined||null,seen:s.todoSeen||{},learn:s.todoLearn||{},settings:s.todoSettings||null,repeats:s.todoRepeats||{},declines:s.todoDeclines||{},protectAsked:s.todoProtectAsked||{}};}
  function mergeTodoMeta(s,v){if(v.baselined&&(!s.todoBaselined||v.baselined<s.todoBaselined))s.todoBaselined=v.baselined;
@@ -99,11 +101,11 @@ const PersonalOSSpirit=(()=>{
     if(k.startsWith('rule:')){const mine=state.rules[k.slice(5)];
      /* Keep what another device wrote unless this device holds a newer edit; drop old tombstones. */
      if(!mine){if(v?.deleted&&(v.updatedAt||'')<cut)continue;next[k]=v;}else next[k]=(mine.updatedAt||'')>=(v?.updatedAt||'')?ruleRecord(mine):v;continue;}
-    if(k.endsWith(':'+dev)||date&&date<cut)continue;if(k.startsWith('arec:')&&!state.arecs?.[k.slice(5)]&&(v?.at||'')<(state.arecCut||''))continue;next[k]=v;}
+    if(k.endsWith(':'+dev)||date&&date<cut)continue;if(k.startsWith('arec:')&&!state.arecs?.[k.slice(5)]&&(v?.at||'')<(state.arecCut||''))continue;next[k]=/^(todo|pref|arec):/.test(k)?bare(v):v;}
    for(const [id,r] of Object.entries(state.rules))next['rule:'+id]??=ruleRecord(r);
-   for(const [id,t] of Object.entries(state.todos||{})){const v=cur['todo:'+id];next['todo:'+id]=!v||(t.updatedAt||'')>=(v.updatedAt||'')?t:v;}
-   for(const [id,x] of Object.entries(state.prefs||{})){const v=cur['pref:'+id];next['pref:'+id]=!v||(x.updatedAt||'')>=(v.updatedAt||'')?x:v;}
-   for(const [id,x] of Object.entries(state.arecs||{})){const v=cur['arec:'+id];next['arec:'+id]=!v||(x.updatedAt||'')>=(v.updatedAt||'')?x:v;}
+   for(const [id,t] of Object.entries(state.todos||{})){const v=cur['todo:'+id];next['todo:'+id]=bare(!v||(t.updatedAt||'')>=(v.updatedAt||'')?t:v);}
+   for(const [id,x] of Object.entries(state.prefs||{})){const v=cur['pref:'+id];next['pref:'+id]=bare(!v||(x.updatedAt||'')>=(v.updatedAt||'')?x:v);}
+   for(const [id,x] of Object.entries(state.arecs||{})){const v=cur['arec:'+id];next['arec:'+id]=bare(!v||(x.updatedAt||'')>=(v.updatedAt||'')?x:v);}
    if(state.todoBaselined||cur['todos-meta']){const m={...state};if(cur['todos-meta'])mergeTodoMeta(m,cur['todos-meta']);next['todos-meta']=todoMeta(m);}
    if(['rejected','suggestions','judged','dismissed','auto'].some(k=>Object.keys(state.decisions[k]||{}).length))next['decisions:'+dev]=state.decisions;
    if(Object.keys(state.dismissed).length)next['dismissed:'+dev]=state.dismissed;
