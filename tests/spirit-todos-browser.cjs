@@ -206,6 +206,15 @@ const T='2026-11-12';
   assert.deepEqual(cal,{factor:1.5,a:[1.5,180],b:[false,90]},JSON.stringify(cal));
   console.log('PASS calibration: estimates are multiplied by how long similar to-dos really took; a missing estimate is guessed from them');
 
+  // Every Spirit record this device would upload must pass the server's checks (v0.9.85: to-do,
+  // learned-note and answer records were refused, which blocked the whole upload).
+  {await S(()=>PersonalOSSpirit.memory&&dispatchEvent(new Event('pos-spirit-change')));
+   const wire=await page.evaluate(()=>[...stage2Test.repository.accountRows().values()].filter(r=>r.entityType==='spiritState'));
+   const kinds=[...new Set(wire.map(r=>r.id.split(':')[2]))].sort();
+   const {emptyDatabase,migrate}=await import('./support/supabase-db.mjs');const db=await emptyDatabase();await migrate(db);const refused=[];
+   for(const row of wire)await db.query('select pos_private.validate_row($1::jsonb,null,false)',[JSON.stringify(row)]).catch(e=>refused.push(row.id+': '+e.message));await db.close();
+   assert.deepEqual(refused,[],'the server refuses: '+refused.join('; '));assert.ok(['todo','todos-meta'].every(k=>kinds.includes(k)),'uploads '+kinds.join(', '));
+   console.log('PASS the server accepts every Spirit record this device uploads ('+kinds.join(', ')+')');}
   assert.deepEqual(errors,[]);
  }catch(e){console.log('page errors:',JSON.stringify(errors).slice(0,1500));throw e;}finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

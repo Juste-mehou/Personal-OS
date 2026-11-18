@@ -85,6 +85,15 @@ const DRAFT='No, I would rather wait for the next Visa Bulletin before paying fo
   await page.evaluate(()=>PersonalOSSpirit.refreshQuestions({force:true}));const n=chats.length;await page.evaluate(()=>PersonalOSSpirit.draftWaiting());
   const next=chats.slice(n).find(c=>/You draft the owner's own answer/.test(c.messages[0].content));assert.ok(next,'drafted');assert.match(next.messages[1].content,/\[P1\] Keeps a budget ceiling for each filing fee\./);
   console.log('PASS the next question is drafted with what Spirit learned');
+  // Every Spirit record this device would upload must pass the server's checks (v0.9.85: to-do,
+  // learned-note and answer records were refused, which blocked the whole upload).
+  {
+   const wire=await page.evaluate(()=>[...stage2Test.repository.accountRows().values()].filter(r=>r.entityType==='spiritState'));
+   const kinds=[...new Set(wire.map(r=>r.id.split(':')[2]))].sort();
+   const {emptyDatabase,migrate}=await import('./support/supabase-db.mjs');const db=await emptyDatabase();await migrate(db);const refused=[];
+   for(const row of wire)await db.query('select pos_private.validate_row($1::jsonb,null,false)',[JSON.stringify(row)]).catch(e=>refused.push(row.id+': '+e.message));await db.close();
+   assert.deepEqual(refused,[],'the server refuses: '+refused.join('; '));assert.ok(['arec','pref'].every(k=>kinds.includes(k)),'uploads '+kinds.join(', '));
+   console.log('PASS the server accepts every Spirit record this device uploads ('+kinds.join(', ')+')');}
   assert.equal(errors.length,0,errors.join('\n'));
   await ctx.close();
  }finally{await browser.close();}
