@@ -41,7 +41,7 @@ const tax=[
   info=await S(()=>PersonalOSSpirit.dayInfo('2026-11-10'));assert.deepEqual(info.proposals.map(p=>p.startTime+' '+p.label),['14:00 Personal OS'],'and now it proposes');
   const ask2=strip.locator('.sp-day-notice[data-kind=rule-activity]');assert.equal(await ask2.getByRole('combobox').inputValue(),'Work');
   await ask2.getByRole('combobox').fill('deep');await page.keyboard.press('Enter');await ask2.waitFor({state:'detached'});
-  assert.equal(await S(()=>PersonalOSSpirit.autoAdd()),7,'the bucket rule, now Deep work, adds without asking');
+  assert.equal(await S(()=>PersonalOSSpirit.autoAdd()),183,'the bucket rule, now Deep work, adds without asking (6 months ahead)');
   assert.deepEqual((await day()).map(e=>e.activityId+' '+e.startTime),['deep 09:00']);
   console.log('PASS a rule naming a bucket or a layer proposes and adds nothing; the pill asks which activity, opened on what is under it, and the rule keeps the choice');
 

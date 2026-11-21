@@ -322,13 +322,13 @@ const PersonalOSSpirit=(()=>{
     Rules are the only thing Spirit plans from. Proposals are computed, never stored: every
     device derives the same ones from the synced rules and the synced day. Only the owner's
     answers (accepted = a real entry in the day; rejected = a dated decision) are kept. */
- const HORIZON=7;
+ const HORIZON=7,AHEAD=183; /* AHEAD (v0.9.87): rules, calendars and what a day shows reach about six months ahead; writing slots stay within 7 days. */
  const rulesList=()=>Object.values(mem.rules).filter(r=>r&&!r.deleted).sort((a,b)=>(a.kind==='judgment')-(b.kind==='judgment')||(a.start||'').localeCompare(b.start||'')||(a.createdAt||'').localeCompare(b.createdAt||''));
  function saveRule(rule,{quiet=false}={}){const now=new Date().toISOString(),id=rule.id||crypto.randomUUID(),old=mem.rules[id];
-  mem.rules[id]={active:true,kind:'schedule',origin:'owner',...old,...rule,id,createdAt:old?.createdAt||now,updatedAt:now};dataVersion++;remember();
+  mem.rules[id]={active:true,kind:'schedule',origin:'owner',...old,...rule,id,createdAt:old?.createdAt||now,updatedAt:now};dataVersion++;remember();followRule(old,mem.rules[id]);
   if(!quiet){const r=mem.rules[id];journal('action',!old||old.deleted?`Rule added: "${r.text}"`:old.active!==false&&r.active===false?`Rule paused: "${r.text}"`:old.active===false&&r.active!==false?`Rule resumed: "${r.text}"`:`Rule changed: "${r.text}"`);}
   return mem.rules[id];}
- function deleteRule(id){const old=mem.rules[id];if(!old)return;mem.rules[id]={id,deleted:true,updatedAt:new Date().toISOString()};dataVersion++;remember();journal('action',`Rule deleted: "${old.text||''}"`);}
+ function deleteRule(id){const old=mem.rules[id];if(!old)return;mem.rules[id]={id,deleted:true,updatedAt:new Date().toISOString()};dataVersion++;remember();followRule(old,null);journal('action',`Rule deleted: "${old.text||''}"`);}
  function rejectedOn(date){const ids=new Set();for(const d of [mem.decisions,...Object.values(mem.peerDecisions||{})])for(const id of Object.keys(d?.rejected?.[date]||{}))ids.add(id);return ids;}
  /* A rule speaks only for days from the day it was written, so a new rule does not report old days as missed. */
  const needsActivity=(r,tax=taxonomy())=>(r.kind||'schedule')==='schedule'&&r.active!==false&&!choosable(tax,r.activityId);
@@ -337,7 +337,7 @@ const PersonalOSSpirit=(()=>{
  function setRuleActivity(ruleId,activityId){const rule=mem.rules[ruleId],tax=taxonomy();if(!rule||!choosable(tax,activityId))return {ok:false,reason:'Choose an activity at the last level.'};
   const was=rule.activityId;saveRule({...rule,activityId},{quiet:true});journal('action',`Rule "${rule.text}" now uses ${fullPath(tax,activityId)}${was&&tax.has(was)?' (it named '+fullPath(tax,was)+')':''}`);return {ok:true};}
  function evaluate(date){const t=today();return PersonalOSKernel.evaluateDay({date,rules:rulesFor(date),entries:log(date),dayStart:dayStart(),rejected:rejectedOn(date),now:date===t?nowMin():null,past:date<t});}
- function dayInfo(date){if(!mem||!ready())return null;const tax=taxonomy(),t=today(),last=addDays(t,HORIZON-1),r=evaluate(date),name=id=>label(tax,id),rows=new Map(log(date).map(e=>[e.id,e]));
+ function dayInfo(date){if(!mem||!ready())return null;const tax=taxonomy(),t=today(),last=addDays(t,AHEAD-1),r=evaluate(date),name=id=>label(tax,id),rows=new Map(log(date).map(e=>[e.id,e]));
   const proposals=date>=t&&date<=last?[...r.proposals.map(p=>({...p,label:name(p.activityId),path:fullPath(tax,p.activityId),endTime:toTime(p.start+p.minutes)})),...calendarProposals(date,tax)].sort((a,b)=>a.start-b.start):[];
   const notices=r.notices.filter(n=>n.kind==='missed'?date>=addDays(t,-6):date<=last).map(n=>{const rule=mem.rules[n.ruleId],c=n.conflictId&&rows.get(n.conflictId);
    return {...n,...(n.kind==='conflict'?(c0=>({overlapping:c0?.overlapping||[],start:c0?.start,minutes:c0?.rule?.minutes}))(ruleConflict(date,n.ruleId)):{}),ruleText:rule?.text||'',label:name(rule?.activityId),text:n.kind==='conflict'?`${name(rule?.activityId)} at ${xe(toMin(rule?.start))}: the time is taken${c?' by '+name(c.activityId):''}.`:`${name(rule?.activityId)} at ${xe(toMin(rule?.start))}: nothing logged.`};});
@@ -379,17 +379,40 @@ const PersonalOSSpirit=(()=>{
  function dismissComment(date){const b=mem.briefs[date];if(b){b.dismissed=true;remember();journal('action',`Comment dismissed for ${date}`);}}
  function seeComments(date){const b=mem.briefs[date];if(b&&!b.seen){b.seen=true;remember();UI.signal();}}
  function acceptProposal(date,ruleId,{auto=false}={}){const p=evaluate(date).proposals.find(x=>x.ruleId===ruleId);if(!p)return {ok:false,reason:'This proposal is no longer open.'};if(!choosable(taxonomy(),p.activityId))return {ok:false,reason:'Choose an activity at the last level for this rule first.'};
-  const entry={id:uuidFrom('rule|'+ruleId+'|'+date),activityId:p.activityId,durationMin:p.minutes,requestedDurationMin:p.minutes,startTime:p.startTime,locked:!!p.rule.lock,pending:true,note:null,cost:null,loggedAt:new Date().toISOString(),spiritRule:ruleId,spiritAdded:true,...(auto?{spiritAuto:true}:{})};
+  const entry={id:uuidFrom('rule|'+ruleId+'|'+date),activityId:p.activityId,durationMin:p.minutes,requestedDurationMin:p.minutes,startTime:p.startTime,locked:!!p.rule.lock,pending:true,note:null,cost:null,loggedAt:new Date().toISOString(),spiritRule:ruleId,spiritAdded:true,...(auto?{spiritAuto:true}:{})};if(auto)entry.spiritMade=madeOf(entry);
   const fit=PersonalOSKernel.fitEntry(log(date),dayStart(),entry,p.start);if(!fit.ok||PersonalOSKernel.lockedChanges(log(date),fit.entries,dayStart()).length)return {ok:false,reason:orderReason(date)||'It no longer fits without moving something.'};
   repo().commit({['log:'+date]:fit.entries});journal('action',`${auto?'Added without asking':'Added'} ${label(taxonomy(),p.activityId)} ${whenOf(date,p.start)} for ${fmtDur(p.minutes)}, from your rule "${p.rule.text}"`);return {ok:true,entry};}
- /* Rules tagged "add without asking" are written into the next 7 days directly, once per day: an
-    entry deleted afterwards is not put back (the rule then shows as an ordinary proposal), and
-    one that would not fit without moving something stays a proposal. */
- function autoAdded(date,ruleId){return [mem.decisions,...Object.values(mem.peerDecisions||{})].some(d=>d?.auto?.[date]?.[ruleId]);}
+ /* Rules tagged "add without asking" are written into the next six months directly (v0.9.87; 7 days
+    before), once per day and version of the rule: an entry deleted afterwards is not put back until
+    the rule changes (the rule then shows as an ordinary proposal), and one that would not fit without
+    moving something stays a proposal. */
+ /* When Spirit added it (ms; older marks are ISO strings). Kept small: six months of marks sync in one record. */
+ const markMs=v=>typeof v==='number'?v:Date.parse(v)||0;
+ function autoMark(date,key){return Math.max(0,...[mem.decisions,...Object.values(mem.peerDecisions||{})].map(d=>markMs(d?.auto?.[date]?.[key])))||null;}
+ function autoAdded(date,ruleId){const at=autoMark(date,ruleId),rule=mem.rules[ruleId];return !!at&&(!rule?.updatedAt||at>=Date.parse(rule.updatedAt));}
+ /* What Spirit wrote, so it can tell later whether the owner changed the entry. */
+ const madeOf=e=>({startTime:e.startTime??null,durationMin:e.durationMin??null,activityId:e.activityId??null,locked:!!e.locked});
+ const asWritten=(e,rule=null)=>e.spiritMade?['startTime','durationMin','activityId'].every(k=>(e[k]??null)===(e.spiritMade[k]??null))&&!!e.locked===!!e.spiritMade.locked
+  :!!rule&&e.startTime===rule.start&&e.durationMin===rule.minutes&&e.activityId===rule.activityId;
+ /* Future entries Spirit wrote by itself and the owner has not touched follow their source (the owner
+    chose so, locked ones too): when the rule changes they are taken out, and written again from the
+    rule as it is now if it still adds without asking. Confirmed, edited or started entries stay. */
+ function followRule(old,now){if(!old||old.deleted||(old.kind||'schedule')!=='schedule'||!mem)return 0;
+  const key=r=>r&&!r.deleted&&r.active!==false&&r.auto&&(r.kind||'schedule')==='schedule'?JSON.stringify([r.start,r.minutes,r.activityId,!!r.lock,r.days,r.from||null,r.until||null,r.recurrence||null]):null;
+  if(key(now)&&key(now)===key(old))return 0;
+  const t=today(),nm=nowMin();let n=0;
+  for(let i=0;i<AHEAD;i++){const date=addDays(t,i),rows=log(date);if(!rows.some(e=>e.spiritRule===old.id))continue;const pl=planOf(rows);
+   const gone=new Set(rows.filter(e=>e.spiritRule===old.id&&e.spiritAuto&&e.pending!==false&&asWritten(e,old)&&!(date===t&&(pl.find(r=>r.entry.id===e.id)?.startMin??0)<=nm)).map(e=>e.id));
+   if(!gone.size)continue;repo().commit({['log:'+date]:rows.filter(e=>!gone.has(e.id))});n+=gone.size;}
+  if(n)journal('action',`Rule "${old.text||''}" ${now?'changed':'deleted'}: took out ${n} future ${n===1?'entry':'entries'} it had added and you had not changed${key(now)?'; they are written again from the rule as it is now':''}`);
+  return n;}
  function autoAdd(){if(!mem||!ready())return 0;const t=today();let n=0;
-  if(!rulesList().some(r=>r.auto&&r.active!==false))return 0;
-  for(let i=0;i<HORIZON;i++){const date=addDays(t,i);for(const p of evaluate(date).proposals){if(!mem.rules[p.ruleId]?.auto||autoAdded(date,p.ruleId))continue;
-   const r=acceptProposal(date,p.ruleId,{auto:true});if(r.ok){(mem.decisions.auto[date]??={})[p.ruleId]=new Date().toISOString();n++;}}}
+  const autos=rulesList().filter(r=>r.auto&&r.active!==false&&(r.kind||'schedule')==='schedule');
+  let pruned=false;for(const d of Object.keys(mem.decisions.auto||{}))if(d<addDays(t,-14)){delete mem.decisions.auto[d];pruned=true;}
+  if(pruned)remember();if(!autos.length)return 0;
+  for(let i=0;i<AHEAD;i++){const date=addDays(t,i);if(!autos.some(r=>PersonalOSKernel.ruleApplies(r,date)&&!autoAdded(date,r.id)))continue;
+   for(const p of evaluate(date).proposals){if(!mem.rules[p.ruleId]?.auto||autoAdded(date,p.ruleId))continue;
+   const r=acceptProposal(date,p.ruleId,{auto:true});if(r.ok){(mem.decisions.auto[date]??={})[p.ruleId]=Date.now();n++;}}}
   if(n){dataVersion++;remember();UI.signal();}return n;}
  /* When a rule's time is taken: the entry there is the rule's (link), replace it, move it after, or another time. */
  function ruleEntry(date,rule,start){return {id:uuidFrom('rule|'+rule.id+'|'+date),activityId:rule.activityId,durationMin:rule.minutes,requestedDurationMin:rule.minutes,startTime:toTime(start),locked:!!rule.lock,pending:true,note:null,cost:null,loggedAt:new Date().toISOString(),spiritRule:rule.id};}
@@ -429,9 +452,9 @@ const PersonalOSSpirit=(()=>{
  async function readCalendars({force=false}={}){const rules=calendarRules();if(!rules.length)return;const now=Date.now();let changed=false;
   for(const rule of rules){const have=mem.calendars[rule.id];if(!force&&have&&now-have.at<CAL_EVERY&&have.ics===rule.ics)continue;
    const t0=Date.now();calendarReading={label:`Reading calendar "${rule.name||'calendar'}"`,since:t0};ModelQueue.changed();
-   try{const ics=await fetchCalendar(rule),from=new Date(addDays(today(),-1)+'T00:00:00').getTime(),to=new Date(addDays(today(),HORIZON+1)+'T00:00:00').getTime();
+   try{const ics=await fetchCalendar(rule),from=new Date(addDays(today(),-1)+'T00:00:00').getTime(),to=new Date(addDays(today(),AHEAD+1)+'T00:00:00').getTime();
     const events=PersonalOSKernel.occurrences(ics,from,to).map(o=>({key:o.key,title:o.title.slice(0,200),location:(o.location||'').slice(0,200),start:o.start,end:o.end,allDay:o.allDay,date:o.date||null}));
-    mem.calendars[rule.id]={at:Date.now(),ok:true,ics:rule.ics,events,error:null};journal('action',`Read calendar "${rule.name||rule.text}": ${events.filter(e=>!e.allDay).length} timed ${events.filter(e=>!e.allDay).length===1?'event':'events'} in the next ${HORIZON} days (${seconds(Date.now()-t0)})`);}
+    mem.calendars[rule.id]={at:Date.now(),ok:true,ics:rule.ics,events,error:null};journal('action',`Read calendar "${rule.name||rule.text}": ${events.filter(e=>!e.allDay).length} timed ${events.filter(e=>!e.allDay).length===1?'event':'events'} in the next 6 months (${seconds(Date.now()-t0)})`);}
    catch(e){mem.calendars[rule.id]={...(have||{events:[]}),at:Date.now(),ok:false,ics:rule.ics,error:String(e.message||e).slice(0,200)};journal('action',`Could not read calendar "${rule.name||rule.text}": ${String(e.message||e).slice(0,120)}`);}
    finally{calendarReading=null;ModelQueue.changed();}
    changed=true;}
@@ -540,6 +563,36 @@ const PersonalOSSpirit=(()=>{
    note:`[Calendar · ${p.rule.name||'calendar'}] ${p.title}`,cost:null,loggedAt:new Date().toISOString(),calendarKey:key,calendarId:p.rule.id,calendarAt:{start:p.start,minutes:p.minutes}};
   const r=placeEntry(date,entry,p.start,p.overlapping,{mode,at});if(!r.ok)return r;
   journal('action',`Added "${p.title}" ${whenOf(date,r.start)} from calendar "${p.rule.name||''}" as ${p.label}${p.locked?' (locked)':''}${r.how}`);return {ok:true,entry:r.entry};}
+ /* Calendar events whose activity Spirit knows (what you chose before for that title, an activity named
+    in it, or the calendar's default) are added by themselves, six months ahead (v0.9.87), unless the
+    calendar is set to ask. Only into free time: one that would move something stays a proposal. Each
+    event and time is added once; deleting the entry does not bring it back unless the event moves. */
+ const calMark=p=>'cal:'+p.key+'@'+p.start+'/'+p.minutes;
+ function autoAddCalendar(){if(!mem||!ready())return 0;if(!calendarRules().some(r=>r.auto!==false))return 0;const t=today(),tax=taxonomy(),nm=nowMin(),ds=dayStart();let n=0;
+  for(let i=0;i<AHEAD;i++){const date=addDays(t,i);if(!calendarEventsOn(date).some(x=>x.rule.auto!==false))continue;
+   for(const p of calendarProposals(date,tax)){if(p.rule.auto===false||!choosable(tax,p.activityId)||!['learned','name','default'].includes(p.guessedBy))continue;
+    if(autoMark(date,calMark(p))||(date===t&&p.start<=nm))continue;
+    /* An entry for the same event is already that day (one you added or changed, now elsewhere in the calendar): its notice asks, so this one stays a proposal. */
+    const uid=p.key.split('|')[0];if(log(date).some(e=>e.calendarId===p.rule.id&&String(e.calendarKey||'').split('|')[0]===uid))continue;
+    const entry={id:uuidFrom('cal|'+p.key),activityId:p.activityId,startTime:p.startTime,durationMin:p.minutes,requestedDurationMin:p.minutes,locked:p.locked,pending:true,
+     note:`[Calendar · ${p.rule.name||'calendar'}] ${p.title}`,cost:null,loggedAt:new Date().toISOString(),calendarKey:p.key,calendarId:p.rule.id,calendarAt:{start:p.start,minutes:p.minutes},spiritAdded:true,spiritAuto:true};
+    entry.spiritMade=madeOf(entry);
+    const fit=PersonalOSKernel.fitEntry(log(date),ds,entry,p.start);if(!fit.ok||PersonalOSKernel.lockedChanges(log(date),fit.entries,ds).length)continue;
+    repo().commit({['log:'+date]:fit.entries});(mem.decisions.auto[date]??={})[calMark(p)]=Date.now();n++;}}
+  if(n){journal('action',`Added ${n} calendar ${n===1?'event':'events'} without asking, over the next 6 months`);dataVersion++;remember();UI.signal();}return n;}
+ /* Calendar entries Spirit added by itself and you have not touched follow the calendar, locked ones
+    too: moved or cancelled after a good read, they are taken out, and a moved one is added again at
+    its new time. Ones you added or changed get a notice on their day instead, as before, and the
+    event's new time stays a proposal beside it. */
+ function followCalendars(){if(!mem)return 0;const t=today(),nm=nowMin();let n=0;
+  for(let i=0;i<AHEAD;i++){const date=addDays(t,i),rows=log(date);if(!rows.some(e=>e.calendarKey&&e.spiritAuto))continue;const evs=calendarEventsOn(date),pl=planOf(rows),drop=new Set();
+   for(const e of rows){if(!e.calendarKey||!e.spiritAuto||e.pending===false||!asWritten(e))continue;
+    if(date===t&&(pl.find(r=>r.entry.id===e.id)?.startMin??0)<=nm)continue;
+    const rule=mem.rules[e.calendarId];if(!rule||rule.deleted){drop.add(e.id);continue;}
+    if(!mem.calendars[e.calendarId]?.ok)continue;
+    const now=evs.find(x=>x.ev.key===e.calendarKey);if(now&&now.start===e.calendarAt?.start&&now.minutes===e.calendarAt?.minutes)continue;drop.add(e.id);}
+   if(drop.size){repo().commit({['log:'+date]:rows.filter(e=>!drop.has(e.id))});n+=drop.size;}}
+  if(n){journal('action',`${n} calendar ${n===1?'event':'events'} Spirit had added moved or ${n===1?'was':'were'} cancelled: taken out, and added again where they are now`);dataVersion++;UI.signal();}return n;}
  /* "Same event": the entry already in the day is this calendar event; link them so later changes are followed. */
  function linkCalendarEvent(date,key,entryId){const tax=taxonomy(),p=calendarProposals(date,tax).find(x=>x.key===key),rows=log(date),i=rows.findIndex(e=>e.id===entryId);
   if(!p||i<0)return {ok:false,reason:'This event or entry is no longer there.'};const next=rows.slice();
@@ -1335,7 +1388,7 @@ ${list}`;
  const MANUAL={
   'daily schedule':'The Daily schedule is a single ordered list of entries per day. A day begins at the day start time (Settings, default 06:30); anything before it belongs to the previous day. Each entry starts when the previous one ends, unless it has a requested start time. Locked (🔒) entries are fixed anchors: unlocked entries are squeezed to fit before the next locked one, and the OS shows "Adjusted to fit" notices when that happens. You cannot save a change that pushes a locked entry off its time or makes two locked entries overlap. Spirit never moves, cuts, lengthens or removes a locked entry without asking you first, even for rules set to add without asking; time spent with Spirit during a locked entry is held until you say whether to log it there. A rule can add its entries locked ("Add them locked" in its form).',
   'planned entries':'Entries in the future are planned ("Planned, not yet reconciled"). Planned entries do not count in Analytics or Review until they are reconciled, which happens when the time passes and you confirm them. Spirit preloads are ordinary planned entries, so they behave exactly like ones you add yourself.',
-  'recurring':'Repeating activities are Spirit day rules (Spirit › Rules). The old ↻ Recurring list was copied into rules and is no longer shown. A rule can be tagged "add without asking" so its entries are written into the next 7 days directly; otherwise each one is a proposal to accept.',
+  'recurring':'Repeating activities are Spirit day rules (Spirit › Rules). The old ↻ Recurring list was copied into rules and is no longer shown. A rule can be tagged "add without asking" so its entries are written into the next 6 months directly; otherwise each one is a proposal to accept, shown on its day up to 6 months ahead. Calendar events whose activity Spirit knows are added the same way, 6 months ahead. Entries Spirit added by itself and you have not changed follow their rule or calendar event when it changes (locked ones too); entries you changed are left alone.',
   'taxonomy':'Taxonomy is the tree of activities. Every entry points at one activity node; nodes have colors and belong to a bucket (Work, Relationships, Self). Archiving keeps history but hides the node from new entries. Analytics rolls time up the tree.',
   'views':'The schedule toolbar switches between Today, Upcoming, Calendar, Analytics, Taxonomy and Metrics. Ctrl+Z and Ctrl+Y undo and redo schedule and taxonomy edits. The Settings button at the top holds the day start, Cloud sync, Data & migration and the sound test. Other calendars are read by Spirit (Spirit › Rules › Calendars).',
   'metrics':'Metrics are numbers you track per day alongside time: counts (for example, how many times something happened) or values (for example, a daily measurement). Definitions live in the metrics taxonomy; observations are stored per date.',
@@ -1577,7 +1630,7 @@ ${list}`;
       h('button',{type:'button',onclick:()=>{this.editing={...r};this.render();}},'Edit'),
       h('button',{type:'button',onclick:()=>{if(confirm('Delete this rule on all your devices?\n\n'+r.text)){deleteRule(r.id);this.render();}}},'Delete')));
     el.dataset.active=String(r.active!==false);el.dataset.kind=r.kind||'schedule';list.push(el);}
-   const sec=fold('rules','Your day rules',mine.length,h('p',{class:'sp-muted',text:'Spirit proposes entries from these rules for the next 7 days, in the Daily schedule. Rules tagged "added without asking" are written in directly.'}),
+   const sec=fold('rules','Your day rules',mine.length,h('p',{class:'sp-muted',text:'Spirit proposes entries from these rules for the next 6 months, in the Daily schedule. Rules tagged "added without asking" are written in directly, 6 months ahead; when such a rule changes, the entries it added that you have not changed follow it.'}),
     ...(mine.length?list:[h('p',{class:'sp-muted',text:'No rules yet.'})]),
     h('div',{class:'sp-actions'},h('button',{type:'button',class:'sp-primary',onclick:()=>{this.editing={kind:'schedule',days:[],start:'',minutes:null,text:''};this.render();}},'Add a rule')));
    wrap.append(sec,this.calendarsCard(tax,fold,item));
@@ -1589,7 +1642,7 @@ ${list}`;
      h('button',{type:'button',onclick:()=>this.discuss(g)},'Discuss'),
      h('button',{type:'button',onclick:()=>{decideSuggestion(g,'rejected');this.render();}},'Not a rule'))));
    wrap.append(ss);return wrap;},
-  calendarsCard(tax,fold,item){const cals=rulesList().filter(x=>x.kind==='calendar'),card=fold('calendars','Calendars',cals.length,h('p',{class:'sp-muted',text:'Events from your other calendars, for the next 7 days, appear as proposals in the Daily schedule. Spirit reads each calendar through your own Supabase project.'}));
+  calendarsCard(tax,fold,item){const cals=rulesList().filter(x=>x.kind==='calendar'),card=fold('calendars','Calendars',cals.length,h('p',{class:'sp-muted',text:'Events from your other calendars, for the next 6 months. Those whose activity Spirit knows are added by themselves (unless a calendar is set to ask) and follow the calendar when they move or are cancelled; the others appear as proposals in the Daily schedule. Spirit reads each calendar through your own Supabase project.'}));
    for(const r of cals){const c=mem.calendars[r.id],when=c?.at?new Date(c.at).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):null;
     if(c&&!c.ok)this.opened.add('cal:'+r.id);/* a calendar that could not be read opens, to show why */
     const el=item('cal:'+r.id,r.name||'Calendar',[r.active===false?'paused':null,c&&!c.ok?'not read':null],
@@ -1609,15 +1662,15 @@ ${list}`;
    const field=(l,input,hint)=>h('label',{class:'sp-field'},h('span',{text:l}),input,hint?h('small',{class:'sp-muted',text:hint}):null);
    const name=h('input',{value:d.name||'','aria-label':'Calendar name'}),ics=h('input',{value:d.ics||'',spellcheck:'false',autocomplete:'off','aria-label':'Private iCal address',placeholder:'https://calendar.google.com/calendar/ical/…/basic.ics'});
    let actId=choosable(tax,d.activityId)?d.activityId:'';const act=ActivitySearch.picker({taxonomy:repo().read('taxonomy')||[],value:actId||null,query:actId?'':layerHint(tax,d.activityId),label:'Default activity',none:'Let Spirit choose for each event',onPick:o=>{actId=o?.id||'';}});
-   const lock=h('input',{type:'checkbox',checked:d.lock!==false,'aria-label':'Add its events locked'});
-   form.addEventListener('submit',async e=>{e.preventDefault();const r={...d,kind:'calendar',name:name.value.trim()||'Calendar',ics:ics.value.trim(),activityId:actId||null,lock:lock.checked};
+   const calAuto=h('input',{type:'checkbox',checked:d.auto!==false,'aria-label':'Add its events without asking'}),lock=h('input',{type:'checkbox',checked:d.lock!==false,'aria-label':'Add its events locked'});
+   form.addEventListener('submit',async e=>{e.preventDefault();const r={...d,kind:'calendar',name:name.value.trim()||'Calendar',ics:ics.value.trim(),activityId:actId||null,lock:lock.checked,auto:calAuto.checked};
     r.text=`Events from "${r.name}"${r.activityId?' (usually '+fullPath(tax,r.activityId)+')':', activity chosen per event'}${r.lock?', locked':''}`;
     const problems=PersonalOSKernel.ruleProblems(r);if(problems.length){status.textContent=problems.join(' ');return;}
     const saved=saveRule(r);this.editing=null;this.opened?.add('calendars');this.opened?.add('cal:'+saved.id);status.textContent='Reading…';await refreshCalendars({force:true});const c=mem.calendars[saved.id];
     this.toast(c?.ok?'Calendar read.':'Saved, but the calendar could not be read: '+(c?.error||'unknown problem'));this.render();});
    form.append(h('h4',{text:d.id?'Edit calendar':'Read a calendar'}),field('Name',name),
     field('Private iCal address',ics,'Google Calendar: Settings › your calendar › Integrate calendar › "Secret address in iCal format". Outlook: Settings › Calendar › Shared calendars › Publish › ICS link. Apple: share the calendar publicly and copy the webcal link. Keep it private: anyone with it can read the calendar.'),
-    h('div',{class:'sp-field'},h('span',{text:'Default activity'}),act,h('small',{class:'sp-muted',text:'Optional. For each event Spirit uses the activity you chose before for the same title, or one named in the title, then this default; otherwise it asks you in the day\'s pill.'})),h('label',{class:'sp-check'},lock,h('span',{text:'Add its events locked (they keep their time)'})),status,
+    h('div',{class:'sp-field'},h('span',{text:'Default activity'}),act,h('small',{class:'sp-muted',text:'Optional. For each event Spirit uses the activity you chose before for the same title, or one named in the title, then this default; otherwise it asks you in the day\'s pill.'})),h('label',{class:'sp-check'},calAuto,h('span',{text:'Add its events without asking when Spirit knows the activity (6 months ahead; they follow the calendar)'})),h('label',{class:'sp-check'},lock,h('span',{text:'Add its events locked (they keep their time)'})),status,
     h('div',{class:'sp-actions'},h('button',{type:'submit',class:'sp-primary'},'Save and read'),h('button',{type:'button',onclick:()=>{this.editing=null;this.render();}},'Cancel')));
    return form;},
   ruleSummary(r,tax=taxonomy()){if(r.kind==='judgment')return 'Kept in mind: Spirit weighs it with a model; it does not add entries by itself';
@@ -1637,7 +1690,7 @@ ${list}`;
    let pattern='';if(d.recurrence){try{pattern=zn({...d.recurrence,startTimeStr:''});}catch{pattern='Repeats';}}
    const structured=h('div',{class:'sp-structured'},h('div',{class:'sp-field'},h('span',{text:'Activity'}),act),d.recurrence?h('div',{class:'sp-field'},h('span',{text:'Repeats'}),h('p',{class:'sp-muted',text:pattern+' (from ↻ Recurring)'})):h('div',{class:'sp-field'},h('span',{text:'Days'}),h('div',{class:'sp-days'},dayBoxes)),
     h('div',{class:'sp-row'},field('Start',start),field('Minutes',minutes)),h('details',{},h('summary',{text:'Only between dates'}),h('div',{class:'sp-row'},field('From',from),field('Until',until))));
-   const lock=h('input',{type:'checkbox',checked:!!d.lock,'aria-label':'Add them locked'}),auto=h('input',{type:'checkbox',checked:!!d.auto,'aria-label':'Add without asking'}),autoRow=h('div',{class:'sp-checks'},h('label',{class:'sp-check'},auto,h('span',{text:'Add without asking: Spirit writes these entries into the next 7 days itself (for fixed things like sleep)'})),
+   const lock=h('input',{type:'checkbox',checked:!!d.lock,'aria-label':'Add them locked'}),auto=h('input',{type:'checkbox',checked:!!d.auto,'aria-label':'Add without asking'}),autoRow=h('div',{class:'sp-checks'},h('label',{class:'sp-check'},auto,h('span',{text:'Add without asking: Spirit writes these entries into the next 6 months itself (for fixed things like sleep)'})),
     h('label',{class:'sp-check'},lock,h('span',{text:'Add them locked: fixed at their time; nothing (Spirit included) moves them without asking you'})));
    const showKind=()=>{structured.hidden=autoRow.hidden=kind.value==='judgment';};kind.addEventListener('change',showKind);showKind();
    const read=()=>({...d,auto:kind.value!=='judgment'&&auto.checked,lock:kind.value!=='judgment'&&lock.checked,text:text.value.trim(),kind:kind.value,activityId:actId||null,under:actId?null:d.under||null,days:dayBoxes.map(b=>b.querySelector('input')).filter(i=>i.checked).map(i=>Number(i.value)),start:start.value||'',minutes:Number(minutes.value)||null,from:from.value||null,until:until.value||null});
@@ -2004,7 +2057,7 @@ tailscale serve --bg 11434
  const JOBS=[
   {id:'companions',label:'Check the companions',what:'Questions, plans to review, idle companions, finished work, follow-ups and drafted tasks.',every:10,run:()=>refreshQuestions({force:true})},
   {id:'answers',label:'Draft answers to companion questions',what:'With your local model, 3 per turn; nothing is sent until you Share.',every:10,model:true,visible:true,run:()=>draftWaiting(3)},
-  {id:'calendars',label:'Read calendars',what:'New, moved and cancelled events become proposals.',every:10,visible:true,run:()=>refreshCalendars()},
+  {id:'calendars',label:'Read calendars',what:'Six months ahead: events whose activity is known are added, moved and cancelled ones followed; the others become proposals.',every:10,visible:true,run:()=>refreshCalendars().then(()=>{followCalendars();autoAddCalendar();})},
   {id:'rules',label:'Apply rules',what:'Recurring events, and rules that add entries without asking.',every:10,run:()=>{importRecurring();retireRecurring();autoAdd();}},
   {id:'writing',label:'Writing slots',what:'Slots for notes marked [to be continued], and moving what you wrote.',every:10,run:()=>{settleWriting();scheduleWriting();}},
   {id:'judge',label:'Weigh "keep in mind" rules',what:'Today and tomorrow, with your local model.',every:10,model:true,visible:true,run:async()=>{if(!judgmentRules().length)return;if(Runtime.status.kind==='none')await Runtime.resolve().catch(()=>{});const d=today();for(const x of [d,addDays(d,1)])await judgeDay(x);}},
@@ -2062,7 +2115,7 @@ tailscale serve --bg 11434
   catch(e){console.warn('Spirit could not start',e);}}
  start();
  return {analyze:(d)=>analyze(d),planDay,undoPlan,nudges,briefing,ask,runTool,graduationCandidates,graduate,open:v=>UI.open(v),Runtime,get memory(){return mem;},
-  rules:()=>rulesList(),takenAt,dayStartMin:()=>dayStartMin(),judgedAgainst,adjustEntry,addSuggested,suggestedAdd,redraftTask,workerGeneration,applyRunOutputs,draftTask,reviewDraft,companionSlot,companionClient,replyToRun,readRun,companionState:id=>companionQ.states.get(id)||null,startClock,clockOnPurpose,clockNotice,checkClock,startNow,idleOf,openNotes,scheduleWriting,settleWriting,writingIntent,writingInWindow,refreshQuestions,predraft,learnFrom,learnPending,stripMarks,keptShare:kept,openReview,draftAnswer,draftWaiting,answerQuestion,companionQuestions:()=>companionQ,evidence,resolveRuleConflict,linkRuleEntry,importRecurring,retireRecurring,autoAdd,exchanges:()=>mem.exchanges.slice(),refreshCalendars,acceptCalendarEvent,linkCalendarEvent,activities:()=>activityList().sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))),taxonomyTree:()=>repo().read('taxonomy')||[],layers:()=>[...taxonomy().values()].filter(r=>!r.gone).sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))).map(r=>({id:r.id,label:r.label,path:r.path})),choosable:id=>choosable(taxonomy(),id),setRuleActivity,allowLocked,settleHeldSession,applyCalendarChange,rejectCalendarEvent,calendarProposals:d=>calendarProposals(d,taxonomy()),reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
+  rules:()=>rulesList(),takenAt,dayStartMin:()=>dayStartMin(),judgedAgainst,adjustEntry,addSuggested,suggestedAdd,redraftTask,workerGeneration,applyRunOutputs,draftTask,reviewDraft,companionSlot,companionClient,replyToRun,readRun,companionState:id=>companionQ.states.get(id)||null,startClock,clockOnPurpose,clockNotice,checkClock,startNow,idleOf,openNotes,scheduleWriting,settleWriting,writingIntent,writingInWindow,refreshQuestions,predraft,learnFrom,learnPending,stripMarks,keptShare:kept,openReview,draftAnswer,draftWaiting,answerQuestion,companionQuestions:()=>companionQ,evidence,resolveRuleConflict,linkRuleEntry,importRecurring,retireRecurring,autoAdd,exchanges:()=>mem.exchanges.slice(),refreshCalendars,acceptCalendarEvent,linkCalendarEvent,activities:()=>activityList().sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))),taxonomyTree:()=>repo().read('taxonomy')||[],layers:()=>[...taxonomy().values()].filter(r=>!r.gone).sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))).map(r=>({id:r.id,label:r.label,path:r.path})),choosable:id=>choosable(taxonomy(),id),autoAddCalendar,followCalendars,setRuleActivity,allowLocked,settleHeldSession,applyCalendarChange,rejectCalendarEvent,calendarProposals:d=>calendarProposals(d,taxonomy()),reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
   putInOrder,leaveOrder,orderIssues,todos:Todos,newRule:text=>{UI.editing={kind:'schedule',days:[],start:'',minutes:null,text};UI.open('rules');},logSession,endSession,withSpiritId,get leader(){return leader;},ModelQueue,Agenda,JOBS,pump,tick,get session(){return session;},
   judgeDay,dismissNote,dismissNotice,dismissComment,now:()=>({...ModelQueue.list(),calendar:calendarReading}),openStrip:date=>{stripRequest=date;},takeStripRequest:date=>{if(stripRequest!==date)return false;stripRequest=null;return true;},
   discussNotice:(text)=>{mem.chat.push({role:'assistant',text,at:Date.now()});remember();UI.open('ask');}};
