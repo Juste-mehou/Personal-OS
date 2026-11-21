@@ -77,9 +77,9 @@ const chooseAct=async(loc,text,name)=>{await loc.getByLabel('Activity',{exact:tr
   assert.deepEqual(other.replaced,['12:00 read']);assert.deepEqual(other.at,['11:00 work','14:00 read']);assert.deepEqual(other.after,[]);
   console.log(`PASS ${phone?'phone':'desktop'} a rule whose time is taken offers Already there, Replace it, Move it after, Other time and Not today; the pill stays when nothing is left`);
 
-  // Days ahead: proposals up to 7 days out, none beyond, judgment rules never propose.
-  const ahead=await page.evaluate(()=>[1,6,7].map(n=>{const d=stage2Test.Kernel.addDays('2026-11-10',n);return [d,PersonalOSSpirit.dayInfo(d).proposals.map(p=>p.label)];}));
-  assert.deepEqual(ahead[0][1],['Gym','Reading','Walk','Reading']);assert(ahead[1][1].length>0);assert.deepEqual(ahead[2][1],[]);
+  // Days ahead: proposals up to 6 months out (v0.9.87; 7 days before), none beyond, judgment rules never propose.
+  const ahead=await page.evaluate(()=>[1,6,182,183].map(n=>{const d=stage2Test.Kernel.addDays('2026-11-10',n);return [d,PersonalOSSpirit.dayInfo(d).proposals.map(p=>p.label)];}));
+  assert.deepEqual(ahead[0][1],['Gym','Reading','Walk','Reading']);assert(ahead[1][1].length>0);assert(ahead[2][1].length>0,'182 days out');assert.deepEqual(ahead[3][1],[]);
 
   // Another device: a newer edit of a rule wins; its rejections are honoured here; an older edit loses.
   const peer=await page.evaluate(ids=>{const repo=stage2Test.repository,cur=repo.read('spirit-v1'),k='rule:'+ids.gym,w='rule:'+ids.evening;
@@ -145,15 +145,15 @@ assert.equal(errors.length,0,errors.join('\n'));
    assert.equal(await p2.evaluate(()=>PersonalOSSpirit.rules().length),0,'nothing saved yet');
    assert(await p2.evaluate(()=>PersonalOSSpirit.journalItems().some(i=>/the rule is kept once you press Save rule/.test(i.text))));
    await sh.getByRole('button',{name:'Save rule'}).click();await sh.getByText('Saturdays, a long stroll at 9 for an hour and a half, unless it rains').waitFor();
-   // A rule tagged "add without asking" is written into the next 7 days directly, once.
+   // A rule tagged "add without asking" is written into the next 6 months directly (v0.9.87; 7 days before), once.
    await p2.evaluate(taxonomy=>{stage2Test.app().set('taxonomy',taxonomy);},[...taxonomy,node('rest','Rest','self',0,node('sleep','Sleeping','self',1))]);
    await sh.getByRole('button',{name:'Add a rule'}).click();await sh.getByLabel('The rule in your words').fill('Sleep every night 11pm-7am');
    await sh.getByRole('button',{name:'Fill in from my sentence'}).click();await sh.getByText('Read from your sentence. Not saved yet',{exact:false}).waitFor();
    assert.equal(sent.length,1,'read without the model');assert.equal(await actOf(sh),'sleep','"sleep" finds "Sleeping"');
-   await sh.getByLabel('Add without asking').check();await sh.getByRole('button',{name:'Save rule'}).click();await p2.getByText('Rule saved; 7 entries added.').waitFor();
+   await sh.getByLabel('Add without asking').check();await sh.getByRole('button',{name:'Save rule'}).click();await p2.getByText('Rule saved; 183 entries added.').waitFor();
    const sleepId=await p2.evaluate(()=>PersonalOSSpirit.rules().find(r=>r.auto).id);
    const days=await p2.evaluate(id=>{const out=[];for(const [k,v] of Object.entries(stage2Test.repository.snapshot()))if(k.startsWith('log:'))for(const e of v||[])if(e.spiritRule===id)out.push(k.slice(4)+' '+e.startTime+' '+e.durationMin);return out.sort();},sleepId);
-   assert.deepEqual(days,['2026-11-10','2026-11-11','2026-11-12','2026-11-13','2026-11-14','2026-11-15','2026-11-16'].map(d=>d+' 23:00 480'));
+   assert.deepEqual(days,Array.from({length:183},(_,i)=>new Date(Date.UTC(2026,10,10+i)).toISOString().slice(0,10)).map(d=>d+' 23:00 480'));
    await sh.locator('.sp-tag',{hasText:'added without asking'}).waitFor();
    assert.equal(await p2.evaluate(()=>PersonalOSSpirit.autoAdd()),0,'added once');
    await p2.evaluate(async id=>{const app=stage2Test.app();app.set('log:2026-11-12',(stage2Test.repository.read('log:2026-11-12')||[]).filter(e=>e.spiritRule!==id));await stage2Test.repository.flush();},sleepId);
