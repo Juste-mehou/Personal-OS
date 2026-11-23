@@ -37,8 +37,8 @@ const DAY=[E('a','admin',30),E('w','deep',120,{startTime:'08:30',note:'chapter 3
   await panel.getByRole('slider').focus();await page.keyboard.press('ArrowRight');assert.equal(await panel.getByLabel('Starts at').inputValue(),'08:50','arrow keys move it 5 minutes');
   await panel.getByLabel('Starts at').fill('09:05');await panel.getByLabel('Minutes').fill('20');
   assert.match(await times(),/9:05 AM – 9:25 AM/);
-  await panel.getByLabel('Minutes').fill('120');await panel.getByText('Deep work is too short for 120 minutes inside it: shorten it.').waitFor();assert.equal(await insert.isDisabled(),true);
-  await panel.getByLabel('Minutes').fill('20');await panel.getByLabel('Starts at').fill('08:31');await panel.getByText('Start between 8:35 AM and 10:05 AM.').waitFor();
+  await panel.getByLabel('Minutes').fill('120');await panel.getByText('Deep work is too short for 120 minutes: it must keep at least 5 of its own.').waitFor();assert.equal(await insert.isDisabled(),true);
+  await panel.getByLabel('Minutes').fill('20');await panel.getByLabel('Starts at').fill('08:31');await panel.getByText('Start at 8:30 AM, between 8:35 AM and 10:05 AM, or at 10:10 AM.').waitFor();
   await panel.getByLabel('Starts at').fill('09:05');await insert.click();await panel.waitFor({state:'detached'});
   assert.deepEqual(await shape(page),[['admin','',30],['deep','08:30',35],['call','09:05',20],['deep','09:25',65],['read','',30],['gym','',30]],'cut around it; the rest of the day keeps its times');
   const saved=await page.evaluate(()=>stage2Test.repository.read('log:2026-11-16'));
@@ -46,7 +46,25 @@ const DAY=[E('a','admin',30),E('w','deep',120,{startTime:'08:30',note:'chapter 3
   const note=page.locator('#pos-split-note');assert.equal(await note.locator('span').textContent(),'Split Deep work around Call family, 9:05 AM – 9:25 AM.');
   await note.getByRole('button',{name:'Undo'}).click();await note.waitFor({state:'detached'});
   assert.deepEqual(await shape(page),DAY.map(e=>[e.activityId,e.startTime||'',e.durationMin]),'Undo puts the day back');
-  console.log('PASS the ✂ panel: search, place on the bar (click, arrows, fields), limits explained; Insert cuts the entry and nothing else moves; Undo');
+  // At the very start or end (v0.9.90): Home / End, or the field; the entry just gives up that end.
+  await page.locator('#entryrow-w').getByRole('button',{name:'Split and insert inside'}).click();await panel.waitFor();
+  await panel.getByLabel('Activity to insert').fill('call');await panel.getByRole('option',{name:/^Call family/}).click();
+  await panel.getByRole('slider').focus();await page.keyboard.press('Home');assert.equal(await panel.getByLabel('Starts at').inputValue(),'08:30','Home: flush with its start');
+  assert.equal((await times()).replace(/\s+/g,' ').trim(),'Call family · 8:30 AM – 9 AM 9 AM – 10:30 AM','nothing before it');
+  await page.keyboard.press('ArrowRight');assert.equal(await panel.getByLabel('Starts at').inputValue(),'08:35');
+  await page.keyboard.press('ArrowLeft');assert.equal(await panel.getByLabel('Starts at').inputValue(),'08:30');
+  await page.keyboard.press('End');assert.equal(await panel.getByLabel('Starts at').inputValue(),'10:00','End: flush with its end');
+  await insert.click();await panel.waitFor({state:'detached'});
+  assert.deepEqual(await shape(page),[['admin','',30],['deep','08:30',90],['call','10:00',30],['read','',30],['gym','',30]],'the entry stops at 10; the rest of the day keeps its times');
+  assert.equal(await note.locator('span').textContent(),'Added Call family at the end of Deep work, 10 AM – 10:30 AM.');
+  await note.getByRole('button',{name:'Undo'}).click();await note.waitFor({state:'detached'});
+  await page.locator('#entryrow-w').getByRole('button',{name:'Split and insert inside'}).click();await panel.waitFor();
+  await panel.getByLabel('Activity to insert').fill('call');await panel.getByRole('option',{name:/^Call family/}).click();
+  await panel.getByLabel('Starts at').fill('08:30');await insert.click();await panel.waitFor({state:'detached'});
+  assert.deepEqual(await shape(page),[['admin','',30],['call','08:30',30],['deep','09:00',90],['read','',30],['gym','',30]],'at the start: it comes first and the entry starts after it');
+  assert.equal(await note.locator('span').textContent(),'Added Call family at the start of Deep work, 8:30 AM – 9 AM.');
+  await note.getByRole('button',{name:'Undo'}).click();await note.waitFor({state:'detached'});
+  console.log('PASS the ✂ panel: search, place on the bar (click, arrows, Home/End, fields), at the very start or end too; Insert cuts or trims the entry and nothing else moves; Undo');
 
   // 2. From the editor.
   await page.locator('#entryrow-w').getByRole('button',{name:'Edit entry'}).click();
@@ -63,6 +81,9 @@ const DAY=[E('a','admin',30),E('w','deep',120,{startTime:'08:30',note:'chapter 3
    await page.mouse.up();await page.waitForTimeout(150);return ghost;};
   assert.equal(await drag('r','w',{hold:true}),'Reading · 9:15 AM – 9:45 AM','held: a dashed block shows where it goes');
   assert.deepEqual(await shape(page),[['admin','',30],['deep','08:30',45],['read','09:15',30],['deep','09:45',45],['gym','',30]],'dropped: Deep work is cut around Reading');
+  await page.locator('#pos-split-note').getByRole('button',{name:'Undo'}).click();
+  assert.equal(await drag('r','w',{hold:true,frac:0.97}),'Reading · 10 AM – 10:30 AM','held near its end: flush with the end');
+  assert.deepEqual(await shape(page),[['admin','',30],['deep','08:30',90],['read','10:00',30],['gym','',30]],'dropped there: the entry just stops earlier');
   await page.locator('#pos-split-note').getByRole('button',{name:'Undo'}).click();
   await drag('g','w',{hold:false});
   assert.deepEqual((await shape(page)).map(x=>x[0]),['admin','gym','deep','read'],'a quick drop only moves it, as before');

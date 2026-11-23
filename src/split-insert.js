@@ -1,4 +1,4 @@
-/* Split an entry and insert another inside it (v0.9.82).
+/* Split an entry and insert another inside it (v0.9.82), or at its very start or end (v0.9.90).
    The time comes out of the entry, so the rest of the day does not move: what Spirit does to log
    the time you spend with it (PersonalOSKernel.splitInsert does the cutting).
    Three ways in: the ✂ on an entry's row, "Split and insert inside…" in its editor, and dragging an
@@ -20,12 +20,14 @@ const Stage2Split=window.Stage2Split={
  color(id){return this.node(id)?.color||'var(--text3)';},
  row(date,id,entries){return PersonalOSKernel.plan(entries||this.log(date),this.dayStart()).find(r=>r.entry.id===id)||null;},
  /* Where a block of `dur` minutes centred on `minute` sits inside [s,e], snapped and kept clear of the ends. */
- place(s,e,dur,minute){const lo=s+PersonalOSKernel.SPLIT_MIN_PART,hi=e-PersonalOSKernel.SPLIT_MIN_PART-dur;if(hi<lo)return null;
-  const at=Math.round((minute-dur/2)/this.SNAP)*this.SNAP;return Math.min(Math.max(at,lo),hi)-s;},
+ /* Where a block of `dur` minutes centred on `minute` goes in [s,e]: flush with either end, or
+    anywhere between that leaves 5 minutes on each side (v0.9.90), snapped to 5 minutes. */
+ place(s,e,dur,minute){return PersonalOSKernel.nearestSplitOffset(e-s,dur,Math.round((minute-dur/2-s)/this.SNAP)*this.SNAP);},
  apply(date,hostId,offset,inserted){const before=this.log(date),r=PersonalOSKernel.splitInsert(before,this.dayStart(),hostId,offset,inserted,()=>crypto.randomUUID());
   if(r.error)return {ok:false,reason:r.error};
   stage2Repository.commit({['log:'+date]:r.entries});
-  this.note(`Split ${this.label(r.first.activityId)} around ${this.label(r.middle.activityId)}, ${this.span(this.row(date,r.middle.id,r.entries)?.startMin??0,this.row(date,r.second.id,r.entries)?.startMin??0)}.`,
+  const m=this.row(date,r.middle.id,r.entries),when=this.span(m?.startMin??0,m?.endMin??0),host=this.label(r.first.activityId),what=this.label(r.middle.activityId);
+  this.note(r.second?`Split ${host} around ${what}, ${when}.`:r.entries.indexOf(r.middle)<r.entries.indexOf(r.first)?`Added ${what} at the start of ${host}, ${when}.`:`Added ${what} at the end of ${host}, ${when}.`,
    ()=>{if(JSON.stringify(this.log(date))!==JSON.stringify(r.entries))return 'The day has changed since, so this split can no longer be undone here.';stage2Repository.commit({['log:'+date]:before});return '';});
   return {ok:true,...r};},
  /* A short note at the bottom of the screen, with Undo. */
@@ -44,7 +46,7 @@ const Stage2Split=window.Stage2Split={
   const s=host.startMin,e=host.endMin,dur=Math.round(d.dragged.durationMin||0),rect=d.row.getBoundingClientRect(),frac=Math.min(1,Math.max(0,(d.x-rect.left)/Math.max(1,rect.width)));
   d.offset=dur>0?this.place(s,e,dur,s+frac*(e-s)):null;d.row.classList.add('pos-split-host');
   let ghost=d.row.querySelector(':scope > .pos-split-ghost');if(!ghost){ghost=document.createElement('div');ghost.className='pos-split-ghost';ghost.setAttribute('aria-hidden','true');d.row.append(ghost);}
-  if(d.offset==null){ghost.dataset.fits='false';ghost.style.left='0';ghost.style.width='100%';ghost.textContent=`Too short to hold ${this.label(d.dragged.activityId)} (${dur} min) with ${PersonalOSKernel.SPLIT_MIN_PART} min on each side`;return;}
+  if(d.offset==null){ghost.dataset.fits='false';ghost.style.left='0';ghost.style.width='100%';ghost.textContent=`Too short to hold ${this.label(d.dragged.activityId)} (${dur} min) and keep ${PersonalOSKernel.SPLIT_MIN_PART} min of its own`;return;}
   const at=s+d.offset;ghost.dataset.fits='true';ghost.style.left=(d.offset/(e-s)*100)+'%';ghost.style.width=(dur/(e-s)*100)+'%';
   ghost.textContent=this.label(d.dragged.activityId)+' · '+this.span(at,at+dur);},
  /* dragleave also fires when crossing into a child element (with no related element in Chrome): only leave when the pointer is really outside. */
@@ -57,11 +59,12 @@ const Stage2Split=window.Stage2Split={
 /* The panel under an entry: what to insert, and where. */
 function Stage2SplitPanel({entry,entries,dateKey,onClose}){const el=g.createElement,K=PersonalOSKernel;
  const host=Stage2Split.row(dateKey,entry.id,entries),s=host?.startMin??0,e=host?.endMin??0,len=e-s,min=K.SPLIT_MIN_PART;
- const [act,setAct]=g.useState(null),[dur,setDur]=g.useState(()=>Math.max(min,Math.min(30,Math.floor((len-2*min)/5)*5))),[off,setOff]=g.useState(()=>Math.round((len-Math.max(min,Math.min(30,len-2*min)))/2/5)*5),[error,setError]=g.useState('');
+ const first=Math.max(5,Math.min(30,Math.floor((len-min)/5)*5));
+ const [act,setAct]=g.useState(null),[dur,setDur]=g.useState(first),[off,setOff]=g.useState(()=>K.nearestSplitOffset(len,first,Math.round((len-first)/2/5)*5)??0),[error,setError]=g.useState('');
  const bar=g.useRef(null),drag=g.useRef(false),ds=K.parseTime(Stage2Split.dayStart());
  g.useEffect(()=>{const esc=ev=>{if(ev.key==='Escape'&&!ev.defaultPrevented)onClose();};addEventListener('keydown',esc);return()=>removeEventListener('keydown',esc);},[]);
  if(!host)return null;
- const fits=dur>=1&&off>=min&&off+dur<=len-min,name=Stage2Split.label(entry.activityId),hostColor=Stage2Split.color(entry.activityId),t=K.formatTime,c=m=>Stage2Split.clock(m),sp=(a,b)=>Stage2Split.span(a,b);
+ const fits=K.splitOffsetOk(len,dur,off),lo=s+min,hi=e-min-dur,name=Stage2Split.label(entry.activityId),hostColor=Stage2Split.color(entry.activityId),t=K.formatTime,c=m=>Stage2Split.clock(m),sp=(a,b)=>Stage2Split.span(a,b);
  const moveTo=clientX=>{const r=bar.current.getBoundingClientRect(),o=Stage2Split.place(s,e,dur,s+(clientX-r.left)/r.width*len);if(o!=null){setOff(o);setError('');}};
  const pct=m=>(m/len*100)+'%';
  const insert=()=>{if(!act){setError('Choose what to insert.');return;}
@@ -72,16 +75,16 @@ function Stage2SplitPanel({entry,entries,dateKey,onClose}){const el=g.createElem
   el(Stage2ActivityPicker,{taxonomy:stage2Repository.read('taxonomy')||[],value:act?.id||null,label:'Activity to insert',placeholder:'What goes in between? Search…',onPick:o=>{setAct(o);setError('');}}),
   el('div',{ref:bar,className:'pos-split-bar',onPointerDown:ev=>{if(ev.button)return;drag.current=true;ev.currentTarget.setPointerCapture(ev.pointerId);moveTo(ev.clientX);},onPointerMove:ev=>drag.current&&moveTo(ev.clientX),onPointerUp:()=>{drag.current=false;},onPointerCancel:()=>{drag.current=false;}},
    el('span',{className:'pos-split-part',style:{width:pct(off),background:hostColor}}),
-   el('span',{className:'pos-split-new',role:'slider',tabIndex:0,'aria-label':'Where it goes inside '+name,'aria-valuemin':s+min,'aria-valuemax':e-min-dur,'aria-valuenow':s+off,'aria-valuetext':sp(s+off,s+off+dur),
+   el('span',{className:'pos-split-new',role:'slider',tabIndex:0,'aria-label':'Where it goes inside '+name,'aria-valuemin':s,'aria-valuemax':e-dur,'aria-valuenow':s+off,'aria-valuetext':sp(s+off,s+off+dur),
     style:{left:pct(off),width:pct(dur),...(act?{background:Stage2Split.color(act.id)}:{})},
-    onKeyDown:ev=>{const step=ev.key==='ArrowLeft'||ev.key==='ArrowDown'?-5:ev.key==='ArrowRight'||ev.key==='ArrowUp'?5:0;if(!step)return;ev.preventDefault();const o=Math.min(Math.max(off+step,min),len-min-dur);if(o>=min)setOff(o);}}),
+    onKeyDown:ev=>{const k=ev.key,want=k==='Home'?0:k==='End'?len-dur:k==='ArrowLeft'||k==='ArrowDown'?off-5:k==='ArrowRight'||k==='ArrowUp'?off+5:null;if(want==null)return;ev.preventDefault();const o=K.nearestSplitOffset(len,dur,want);if(o!=null&&o!==off){setOff(o);setError('');}}}),
    el('span',{className:'pos-split-part',style:{left:pct(off+dur),width:pct(len-off-dur),background:hostColor}})),
-  el('div',{className:'pos-split-times'},el('span',null,sp(s,s+off)),el('span',{className:'pos-split-times-new'},(act?act.label+' · ':'')+sp(s+off,s+off+dur)),el('span',null,sp(s+off+dur,e))),
+  el('div',{className:'pos-split-times'},off>0?el('span',null,sp(s,s+off)):null,el('span',{className:'pos-split-times-new'},(act?act.label+' · ':'')+sp(s+off,s+off+dur)),off+dur<len?el('span',null,sp(s+off+dur,e)):null),
   el('div',{className:'pos-split-fields'},
    el('label',null,'From ',el('input',{type:'time',value:t(s+off),'aria-label':'Starts at',onChange:ev=>{if(!ev.target.value)return;setOff(K.minuteOfLogicalDay(ev.target.value,ds)-s);setError('');}})),
    el('label',null,'for ',el('input',{type:'number',min:1,step:5,value:dur,'aria-label':'Minutes',onChange:ev=>{const v=Math.round(+ev.target.value);if(v>0){setDur(v);setError('');}}}),' min'),
    el('span',{className:'pos-split-spacer'}),
    el('button',{type:'button',className:'pos-split-cancel',onClick:onClose},'Cancel'),
-   el('button',{type:'button',className:'pos-split-go',disabled:!act||!fits,title:!act?'Choose what to insert first':!fits?`Each part of ${name} keeps at least ${min} minutes`:undefined,onClick:insert},'Insert')),
-  !fits&&!error?el('p',{className:'pos-split-error',role:'status'},len<dur+2*min?`${name} is too short for ${dur} minutes inside it: shorten it.`:`Start between ${c(s+min)} and ${c(e-min-dur)}.`):null,
+   el('button',{type:'button',className:'pos-split-go',disabled:!act||!fits,title:!act?'Choose what to insert first':!fits?`No piece of ${name} can be shorter than ${min} minutes`:undefined,onClick:insert},'Insert')),
+  !fits&&!error?el('p',{className:'pos-split-error',role:'status'},len-dur<min?`${name} is too short for ${dur} minutes: it must keep at least ${min} of its own.`:`Start at ${c(s)}${hi>=lo?`, between ${c(lo)} and ${c(hi)},`:''} or at ${c(e-dur)}.`):null,
   error?el('p',{className:'pos-split-error',role:'alert'},error):null);}
