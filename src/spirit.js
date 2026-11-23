@@ -1296,6 +1296,18 @@ ${list}`;
     touched. Ends 5 minutes after the last sign of use (or on leaving); under 2 minutes is not
     logged; the entry is written into the day it started in, and the day makes room for it. */
  const IDLE=5*60000;let session=null,lastInput=0,stripRequest=null;
+ /* Quick notes (v0.9.88): from the ✎ beside Spirit's pill, a note goes straight into the With Spirit
+    log, stacked over time like a relationship's notes: a dated block "[day HH:MM]", newest last, in
+    node-notes. Read there (History, Taxonomy) or under the ✎. No entry, activity or time to choose.
+    If there is no Relationships › With Spirit yet, it is made under Relationships. */
+ function quickNotes(){const id=withSpiritId(),text=id?repo().read('node-notes')?.[id]?.text||'':'';return {id,items:RelationshipEntryNotes.sections(text).reverse()};}
+ function withSpiritEnsured(){const id=withSpiritId();if(id)return {ok:true,id};const tree=structuredClone(repo().read('taxonomy')||[]),rel=tree.find(n=>!n.archived&&(n.bucket==='rel'||/^relationship/i.test(String(n.label||''))));
+  if(!rel)return {ok:false,reason:'There is no Relationships bucket to put "With Spirit" under.'};const node={id:crypto.randomUUID(),label:'With Spirit',bucket:rel.bucket||'rel',color:rel.color||'#888888',level:1,archived:false,children:[]};
+  (rel.children??=[]).push(node);repo().commit({taxonomy:tree});journal('action','Activity created for quick notes: Relationships › With Spirit');return {ok:true,id:node.id};}
+ function addQuickNote(text){text=String(text??'').trim();if(!text)return {ok:false,reason:'Write something first.'};const w=withSpiritEnsured();if(!w.ok)return w;
+  const now=new Date(),time=String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0'),notes=structuredClone(repo().read('node-notes')||{}),cur=notes[w.id]||{};
+  notes[w.id]={...cur,text:[String(cur.text||'').trimEnd(),'['+today()+' '+time+']\n'+text].filter(Boolean).join('\n\n'),updatedAt:now.toISOString()};
+  repo().commit({'node-notes':notes});journal('action','Quick note added to With Spirit');UI.signal?.();return {ok:true,id:w.id};}
  function withSpiritId(){const tax=taxonomy();let any=null;for(const r of tax.values()){if(r.archived||String(r.label).trim().toLowerCase()!=='with spirit')continue;if(String(r.path[0]||'').toLowerCase().startsWith('relationship'))return r.id;any??=r.id;}return any;}
  function touchSession(kind='input'){if(!mem||!ready())return;const now=Date.now();if(kind==='input')lastInput=now;
   if(session&&now-session.last>IDLE){endSession();}
@@ -2115,7 +2127,7 @@ tailscale serve --bg 11434
   catch(e){console.warn('Spirit could not start',e);}}
  start();
  return {analyze:(d)=>analyze(d),planDay,undoPlan,nudges,briefing,ask,runTool,graduationCandidates,graduate,open:v=>UI.open(v),Runtime,get memory(){return mem;},
-  rules:()=>rulesList(),takenAt,dayStartMin:()=>dayStartMin(),judgedAgainst,adjustEntry,addSuggested,suggestedAdd,redraftTask,workerGeneration,applyRunOutputs,draftTask,reviewDraft,companionSlot,companionClient,replyToRun,readRun,companionState:id=>companionQ.states.get(id)||null,startClock,clockOnPurpose,clockNotice,checkClock,startNow,idleOf,openNotes,scheduleWriting,settleWriting,writingIntent,writingInWindow,refreshQuestions,predraft,learnFrom,learnPending,stripMarks,keptShare:kept,openReview,draftAnswer,draftWaiting,answerQuestion,companionQuestions:()=>companionQ,evidence,resolveRuleConflict,linkRuleEntry,importRecurring,retireRecurring,autoAdd,exchanges:()=>mem.exchanges.slice(),refreshCalendars,acceptCalendarEvent,linkCalendarEvent,activities:()=>activityList().sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))),taxonomyTree:()=>repo().read('taxonomy')||[],layers:()=>[...taxonomy().values()].filter(r=>!r.gone).sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))).map(r=>({id:r.id,label:r.label,path:r.path})),choosable:id=>choosable(taxonomy(),id),autoAddCalendar,followCalendars,setRuleActivity,allowLocked,settleHeldSession,applyCalendarChange,rejectCalendarEvent,calendarProposals:d=>calendarProposals(d,taxonomy()),reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
+  rules:()=>rulesList(),takenAt,dayStartMin:()=>dayStartMin(),judgedAgainst,adjustEntry,addSuggested,suggestedAdd,redraftTask,workerGeneration,applyRunOutputs,draftTask,reviewDraft,companionSlot,companionClient,replyToRun,readRun,companionState:id=>companionQ.states.get(id)||null,startClock,clockOnPurpose,clockNotice,checkClock,startNow,idleOf,openNotes,scheduleWriting,settleWriting,writingIntent,writingInWindow,refreshQuestions,predraft,learnFrom,learnPending,stripMarks,keptShare:kept,openReview,draftAnswer,draftWaiting,answerQuestion,companionQuestions:()=>companionQ,evidence,resolveRuleConflict,linkRuleEntry,importRecurring,retireRecurring,autoAdd,exchanges:()=>mem.exchanges.slice(),refreshCalendars,acceptCalendarEvent,linkCalendarEvent,activities:()=>activityList().sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))),taxonomyTree:()=>repo().read('taxonomy')||[],layers:()=>[...taxonomy().values()].filter(r=>!r.gone).sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))).map(r=>({id:r.id,label:r.label,path:r.path})),choosable:id=>choosable(taxonomy(),id),autoAddCalendar,followCalendars,quickNotes,addQuickNote,setRuleActivity,allowLocked,settleHeldSession,applyCalendarChange,rejectCalendarEvent,calendarProposals:d=>calendarProposals(d,taxonomy()),reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
   putInOrder,leaveOrder,orderIssues,todos:Todos,newRule:text=>{UI.editing={kind:'schedule',days:[],start:'',minutes:null,text};UI.open('rules');},logSession,endSession,withSpiritId,get leader(){return leader;},ModelQueue,Agenda,JOBS,pump,tick,get session(){return session;},
   judgeDay,dismissNote,dismissNotice,dismissComment,now:()=>({...ModelQueue.list(),calendar:calendarReading}),openStrip:date=>{stripRequest=date;},takeStripRequest:date=>{if(stripRequest!==date)return false;stripRequest=null;return true;},
   discussNotice:(text)=>{mem.chat.push({role:'assistant',text,at:Date.now()});remember();UI.open('ask');}};
@@ -2159,6 +2171,12 @@ function Stage2SpiritDay({dateKey}){
  const guarded=(fn,done)=>{const r=fn();if(r&&r.locked){setLockAsk({...r.locked,retry:fn,done});setMessage('');}else{setLockAsk(null);done?done(r):setMessage(r&&r.ok===false?r.reason||'':'');}refresh();return r;};
  g.useEffect(()=>{const bump=()=>setVersion(v=>v+1),off=stage2Repository?.subscribe?.(bump),t=setInterval(bump,60000);addEventListener('pos-spirit-change',bump);return ()=>{off?.();clearInterval(t);removeEventListener('pos-spirit-change',bump);};},[]);
  const self=g.useRef(null);
+ /* ✎ Quick note (v0.9.88): one tap, write, Save; the draft survives closing the box. */
+ const [noting,setNoting]=g.useState(false),[note,setNoteText]=g.useState(()=>{try{return localStorage.getItem('pos-spirit-quick-note')||'';}catch{return '';}}),[noted,setNoted]=g.useState(false),[seeNotes,setSeeNotes]=g.useState(false),[noteError,setNoteError]=g.useState('');
+ const setNote=v=>{setNoteText(v);setNoteError('');try{v?localStorage.setItem('pos-spirit-quick-note',v):localStorage.removeItem('pos-spirit-quick-note');}catch{}};
+ const saveNote=()=>{const r=window.PersonalOSSpirit.addQuickNote(note);if(!r.ok){setNoteError(r.reason);return;}setNote('');setNoting(false);setSeeNotes(false);setNoted(true);setTimeout(()=>setNoted(false),1800);};
+ g.useEffect(()=>{if(!noting)return;const away=e=>{if(self.current&&!self.current.contains(e.target))setNoting(false);},esc=e=>{if(e.key==='Escape')setNoting(false);};
+  document.addEventListener('pointerdown',away,true);document.addEventListener('keydown',esc);return ()=>{document.removeEventListener('pointerdown',away,true);document.removeEventListener('keydown',esc);};},[noting]);
  /* The open panel floats over the day: a click elsewhere or Escape closes it. */
  g.useEffect(()=>{if(!open)return;const away=e=>{if(self.current&&!self.current.contains(e.target))setOpen(false);},esc=e=>{if(e.key==='Escape')setOpen(false);};
   document.addEventListener('pointerdown',away,true);document.addEventListener('keydown',esc);return ()=>{document.removeEventListener('pointerdown',away,true);document.removeEventListener('keydown',esc);};},[open]);
@@ -2351,11 +2369,23 @@ function Stage2SpiritDay({dateKey}){
     btn('Yes, change it',()=>{const a=lockAsk;setLockAsk(null);S.allowLocked(a.ids);const r=a.retry();if(r&&r.locked){setMessage(r.reason);}else a.done?a.done(r):setMessage(r&&r.ok===false?r.reason||'':'');refresh();},{className:'sp-day-accept'}),
     btn('Keep it as it is',()=>{setLockAsk(null);refresh();},{className:'sp-day-quiet'}))):null,
   message?e('p',{className:'sp-day-message',role:'status'},message):null);
+ const fmtClock=t=>{const [h,m]=String(t).split(':').map(Number);return (h%12||12)+(m?':'+String(m).padStart(2,'0'):'')+' '+(h<12?'AM':'PM');};
+ const quickBox=()=>{const mine=S.quickNotes().items,count=mine.length,all=seeNotes?mine:[],fmt=n=>{const d=new Date(n.date+'T12:00:00');return d.toLocaleDateString([],{weekday:'short',month:'short',day:'numeric'})+(n.time?' · '+fmtClock(n.time):'');};
+  return e('div',{className:'sp-day-quick',role:'group','aria-label':'Quick note'},
+   e('textarea',{autoFocus:true,rows:3,value:note,placeholder:'A quick note… it goes to With Spirit, dated',
+    'aria-label':'Your note',onChange:ev=>setNote(ev.target.value),onKeyDown:ev=>{if(ev.key==='Enter'&&(ev.metaKey||ev.ctrlKey)){ev.preventDefault();saveNote();}}}),
+   noteError?e('p',{className:'sp-day-quick-error',role:'alert'},noteError):null,
+   e('div',{className:'sp-day-quick-foot'},
+    e('button',{type:'button',className:'sp-day-quick-all','aria-expanded':String(seeNotes),onClick:()=>setSeeNotes(!seeNotes)},seeNotes?'Hide notes':'Your notes'+(count?' ('+count+')':'')),
+    e('button',{type:'button',className:'sp-day-quick-save',disabled:!note.trim(),onClick:saveNote},'Save')),
+   seeNotes?(all.length?e('ol',{className:'sp-day-quick-list'},all.map((n,i)=>e('li',{key:i},e('small',null,fmt(n)),e('div',null,n.text)))):e('p',{className:'sp-muted'},'No notes yet.')):null);};
  return e('section',{ref:self,className:'sp-day','data-open':String(open),'aria-label':'Spirit for this day'},
   e('button',{type:'button',className:'sp-day-toggle','aria-expanded':String(open),title:'Click to open · drag to move',onClick:()=>{if(wasDrag.current())return;const next=!open;setOpen(next);if(next)S.seeComments(dateKey);}},
    e('span',{className:'sp-day-mark','aria-hidden':'true'},'✦'),e('span',{className:'sp-day-name'},'Spirit'),empty?e('span',{className:'sp-day-summary sp-day-clear'},'all clear'):null,
    info.count?e('span',{className:'sp-day-count'},String(info.count)):null,e('span',{className:'sp-day-summary'},summary),e('span',{className:'sp-day-chevron','aria-hidden':'true'},open?'▴':'▾')),
-  body);
+  e('button',{type:'button',className:'sp-day-note','aria-label':'Quick note','aria-expanded':String(noting),title:'Quick note to Spirit',onClick:()=>{setOpen(false);setNoting(!noting);}},noted?'✓':'✎'),
+  noting?quickBox():null,
+  open?body:null);
 }
 
 /* Spirit's mark on a day in the Calendar and Upcoming views: shows that the day has something
