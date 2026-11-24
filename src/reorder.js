@@ -91,3 +91,15 @@ function Stage2ReorderHandle({entry,entries,onReorder,dateKey}) {
     g.createElement('button',{type:'button',className:'pos-reorder-handle',disabled:entry.locked,title:entry.locked?'Unlock this entry to reorder':'Drag to reorder, or tap for move options','aria-label':entry.locked?'Entry locked':'Reorder entry',onPointerDown:down,onPointerMove:move,onPointerUp:event=>finish(event),onPointerCancel:event=>finish(event,true),onLostPointerCapture:event=>finish(event,true),onClick:menu,onContextMenu:event=>event.preventDefault()},'⠿'),
     g.createElement('span',{className:'pos-screen-reader',role:'status'},message));
 }
+
+/* Moving an entry (v0.9.93) must not push a pinned (📌) or locked entry later: before and after are the day's
+   plans (rows with entry, startMin), moved the id of the entry that moved. Returns the first pinned or locked
+   entry that would start later, with where it was ({entry, was, now}), or null. */
+const Stage2Reorder={pushed(before,after,moved){const was=new Map(before.map(r=>[r.entry.id,r.startMin]));
+ const me=after.find(r=>r.entry.id===moved);
+ for(const r of after){const e=r.entry;if(e.id===moved||!(e.startTime||e.locked)||!was.has(e.id))continue;if(r.startMin>was.get(e.id))return {entry:e,was:was.get(e.id),now:r.startMin};
+  /* A locked entry stays put, so the moved one would run into it instead. */
+  if(e.locked&&me&&me.startMin<r.endMin&&me.endMin>r.startMin)return {entry:e,was:r.startMin,now:r.startMin};}
+ return null;},
+ label(taxonomy,id){const find=list=>{for(const n of list||[]){if(n.id===id)return n;const x=find(n.children);if(x)return x;}return null;};return find(taxonomy)?.label||'this entry';}};
+window.Stage2Reorder=Stage2Reorder;
