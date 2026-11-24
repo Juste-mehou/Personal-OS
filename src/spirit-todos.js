@@ -6,6 +6,7 @@
 function SpiritTodos(ctx){
  const K=PersonalOSKernel,{repo,today,nowMin,dayStartMin,log,planOf,taxonomy,label,toTime,xe,addDays}=ctx,mem=()=>ctx.mem();
  const DEFAULTS={dailyMinutes:[480,480,480,480,480,480,480],blockMinutes:90,bufferDays:1,spread:'steady',protected:[],flexible:[],rootBlocks:{}};
+ const DAY_MINUTES=30,AHEAD=183,WIN={am:[6*60,12*60],pm:[12*60,18*60],eve:[17*60,23*60]};
  const LEVEL={compass:6,annual:5,yearly:5,year:5,quarterly:4,quarter:4,monthly:3,month:3,weekly:2,week:2,daily:1,day:1};
  /* Keys that are copies (versions, imports, exports) or not writing: never scanned, so a line is not counted twice. */
  const SKIP=/^(spirit-v1|settings|log-index|timer-live|reference-calendars|recur-rules|reviewed|review-version-|review-import-|personal-os-browser-export|seen:|idle:|due:|run:|recur:)/;
@@ -59,21 +60,27 @@ function SpiritTodos(ctx){
   const learned=learnedBlock(t.activityId);return s.rootBlocks?.[rootId]||learned||s.blockMinutes;}
  function learnedBlock(activityId){if(!activityId)return null;const xs=[...(index().adjusted.get(activityId)||[])];
   if(xs.length<3)return null;xs.sort((a,b)=>a-b);return Math.max(25,Math.round(xs[Math.floor(xs.length/2)]/5)*5);}
- const total=t=>Math.round((t.effort?.minutes||60)*(t.effort?.given?(t.effort.factor||1):1))+(t.extra||0);
+ /* A to-do on a given day is a block of the length written (no calibration): it is a time on the calendar, not an estimate. */
+ const total=t=>t.day?(t.effort?.minutes||DAY_MINUTES)+(t.extra||0):Math.round((t.effort?.minutes||60)*(t.effort?.given?(t.effort.factor||1):1))+(t.extra||0);
 
  /* ── capture ────────────────────────────────────────────────────────────── */
  function fromLine(L,src,date){const t={id:crypto.randomUUID(),title:L.title||L.text,text:L.text,source:src,kind:null,shape:L.shape,activityId:null,activityBy:null,effort:{minutes:L.effort,given:L.effort!=null},extra:0,
-  deadline:L.deadline,hard:L.hard,notBefore:L.notBefore,window:L.window,at:L.at,people:L.people,goalTag:L.goalTag,goalId:null,goalBy:null,parentId:null,who:'me',status:L.done?'done':'open',createdAt:now(),writtenOn:date,skip:{},notFor:{},checked:{},swapsDeclined:[],notes:L.notes};
+  day:L.day||null,week:!!L.week,deadline:L.deadline,hard:L.hard,notBefore:L.notBefore,window:L.window,at:L.at,people:L.people,goalTag:L.goalTag,goalId:null,goalBy:null,parentId:null,who:'me',status:L.done?'done':'open',createdAt:now(),writtenOn:date,skip:{},notFor:{},checked:{},swapsDeclined:[],notes:L.notes};
   fill(t);return t;}
  /* Activity, goal, effort guess and calibration factor, when not set by the owner. */
  function fill(t){if(!usable(t.activityId)){const a=resolveActivity(t.title,t.people);if(a){t.activityId=a.id;t.activityBy=a.by;}}
   if(!t.goalId||t.goalBy!=='owner'){const g=resolveGoal(t);if(g){t.goalId=g.id;t.goalBy=g.by;}}
-  if(t.activityId){if(!t.effort.given&&!t.effort.owner)t.effort.minutes=K.guessEffort(t.activityId,closed());if(t.effort.given&&t.effort.factor==null&&!progress(t).done)t.effort.factor=calibration()[t.activityId]?.factor||1;}
-  else if(!t.effort.given)t.effort.minutes??=K.TODO_DEFAULTS.effortMinutes;
+  /* A to-do on a given day without a length takes 30 minutes (v0.9.91). */
+  if(t.day&&!t.effort.given&&!t.effort.owner)t.effort.minutes=DAY_MINUTES;
+  else if(t.activityId){if(!t.effort.given&&!t.effort.owner)t.effort.minutes=K.guessEffort(t.activityId,closed());}
+  if(t.activityId){if(t.effort.given&&t.effort.factor==null&&!progress(t).done)t.effort.factor=calibration()[t.activityId]?.factor||1;}
+  else if(!t.effort.given&&!t.day)t.effort.minutes??=K.TODO_DEFAULTS.effortMinutes;
   t.kind=K.todoKind({...t,effort:total(t)},blockFor(t));return t;}
- function update(t,L){const before=JSON.stringify([t.title,t.effort?.minutes,t.deadline,t.hard]);
-  Object.assign(t,{title:L.title||L.text,text:L.text,shape:L.shape,deadline:L.deadline??t.deadline,hard:L.hard,notBefore:L.notBefore,window:L.window,at:L.at,people:L.people,goalTag:L.goalTag});
-  if(L.effort!=null)t.effort={...t.effort,minutes:L.effort,given:true};fill(t);return before!==JSON.stringify([t.title,t.effort?.minutes,t.deadline,t.hard]);}
+ function update(t,L){const before=JSON.stringify([t.title,t.effort?.minutes,t.deadline,t.day,t.hard]);
+  /* The line's dates win when it has any; without one, a deadline set by hand stays. */
+  const dated=!!(L.day||L.deadline||L.notBefore);if(L.day!==t.day)delete t.placed;
+  Object.assign(t,{title:L.title||L.text,text:L.text,shape:L.shape,day:L.day||null,week:!!L.week,deadline:dated?L.deadline:t.day?null:t.deadline,hard:L.hard,notBefore:L.notBefore,window:L.window,at:L.at,people:L.people,goalTag:L.goalTag});
+  if(L.effort!=null)t.effort={...t.effort,minutes:L.effort,given:true};fill(t);return before!==JSON.stringify([t.title,t.effort?.minutes,t.deadline,t.day,t.hard]);}
  /* Reads every writing place: new and edited `[]` lines become or change to-dos; a line ticked or
     unticked by hand changes its to-do; lines that existed before to-dos were turned on are ignored. */
  function scan(){const m=mem();if(!m)return 0;m.todoSeen??={};const date=today();let changes=0;
@@ -98,7 +105,7 @@ function SpiritTodos(ctx){
     const twin=all().find(x=>x.status==='open'&&x.source?.fp===L.fingerprint);
     if(twin){twin.twins=[...(twin.twins||[]).filter(s=>pathKey(s.key,s.path)!==pathKey(w.key,w.path)),src];save(twin,'found again in '+w.label);present.add(twin.id);ids[lines.indexOf(L)]=twin.id;continue;}
     t=fromLine(L,src,date);if(L.parent!=null&&ids[L.parent])t.parentId=ids[L.parent];save(t,'written in '+w.label);present.add(t.id);ids[lines.indexOf(L)]=t.id;changes++;
-    ctx.journal('action',`To-do from ${w.label}: "${t.title}"${t.deadline?' by '+t.deadline+(t.hard?' (hard)':''):''}`);}}
+    ctx.journal('action',`To-do from ${w.label}: "${t.title}"${t.day?' on '+t.day:''}${t.deadline?' by '+t.deadline+(t.hard?' (hard)':''):''}`);}}
   /* Lines that are gone: the place still exists but the line does not, or the place is gone. */
   for(const t of all())if(t.status==='open'&&t.source?.key&&t.source.key!=='chat'&&!present.has(t.id)&&!(t.twins||[]).length){if(!t.missing){t.missing=at(repo().read(t.source.key),t.source.path)==null?'place':'line';save(t);changes++;}}
   /* A parent is done when all its parts are, unless it has work of its own beyond them (its own effort). */
@@ -129,7 +136,7 @@ function SpiritTodos(ctx){
   const pats=ctx.patterns(t0);const open=all().filter(t=>t.status==='open'&&!t.missing),parents=new Set(open.map(t=>t.parentId).filter(Boolean));
   /* A parent with parts: only what its own effort leaves beyond its parts is planned on it (nothing when it has no effort of its own). */
   const partsTotal=id=>all().filter(x=>x.parentId===id&&x.status!=='dropped').reduce((n,x)=>n+total(x),0);
-  const input=open.filter(t=>t.activityId).map(t=>{const p=progress(t),own=parents.has(t.id)?(t.effort?.given?Math.max(0,p.toPlace-partsTotal(t.id)):0):null;
+  const input=open.filter(t=>t.activityId&&!t.day).map(t=>{const p=progress(t),own=parents.has(t.id)?(t.effort?.given?Math.max(0,p.toPlace-partsTotal(t.id)):0):null;
    return {id:t.id,title:t.title,kind:own!=null?'effort':t.kind,remaining:own!=null?own:t.kind==='with'?(p.pendingWith||p.done>0?0:total(t)):t.kind==='session'?(p.done+p.committed>0?0:total(t)):p.toPlace,deadline:t.deadline,hard:t.hard,notBefore:t.notBefore,window:t.window,at:t.at,
     blockMinutes:blockFor(t),importance:importance(t),createdAt:t.createdAt,people:t.people,skipDays:Object.keys(t.skip||{}),preferred:t.window||t.at!=null?null:pats.filter(x=>x.activityId===t.activityId).map(x=>[((x.start%1440)+1440)%1440,((x.end%1440)+1440)%1440])};});
   const previous=mem().todoPrev||{};
@@ -138,8 +145,33 @@ function SpiritTodos(ctx){
   const prev={};for(const b of r.blocks)(prev[b.todoId]??=[]).push({date:b.date,start:b.start,minutes:b.minutes});mem().todoPrev=prev;
   planMemo={key,value:{...r,input:new Map(input.map(x=>[x.id,x]))}};return planMemo.value;}
  function state(t){if(t.status!=='open')return t.status;if(t.missing)return 'missing';if(!usable(t.activityId))return 'needs-activity';const p=progress(t);if(t.kind==='with'&&p.pendingWith)return 'to-confirm';
+  if(t.day){const on=p.done+p.committed>0;if(t.day<today())return on?'check':'overdue';return on?'scheduled':'proposed';}
   const st=plan().status[t.id];if(st)return st.state;if(t.deadline&&t.deadline<today())return 'overdue';return p.left>0||all().some(x=>x.parentId===t.id)?'comfortable':'check';}
- const STATE={comfortable:'comfortable',tight:'tight','needs-swap':'needs a swap','wont-fit':"won't fit",overdue:'overdue','needs-activity':'needs an activity',missing:'line gone','to-confirm':'to confirm',check:'more needed?',done:'done',dropped:'dropped'};
+ const STATE={scheduled:'on the calendar',proposed:'proposed',comfortable:'comfortable',tight:'tight','needs-swap':'needs a swap','wont-fit':"won't fit",overdue:'overdue','needs-activity':'needs an activity',missing:'line gone','to-confirm':'to confirm',check:'more needed?',done:'done',dropped:'dropped'};
+
+ /* ── to-dos on a given day (v0.9.91) ───────────────────────────────────── */
+ /* Where it goes that day: free time, or inside an entry that can give the time; a locked entry, one
+    anchored to a calendar or a rule, or another to-do in the way makes it a proposal instead. */
+ function daySlot(t){const date=t.day,ds=dayStartMin(),rows=planOf(log(date)).filter(r=>r.entry.todoId!==t.id).map(r=>({id:r.entry.id,start:r.startMin,end:r.endMin,locked:!!r.entry.locked,anchored:!!(r.entry.calendarKey||r.entry.spiritRule),todo:!!r.entry.todoId}));
+  const lm=m=>m<ds?m+1440:m,w=WIN[t.window],win=w?[lm(w[0]),Math.max(lm(w[1]),lm(w[0]))]:null;
+  return {rows,...K.todoDaySlot({rows,minutes:total(t),at:t.at!=null?lm(t.at):null,win,after:date===today()?nowMin()+5:-Infinity,dayStart:ds,dayEnd:ds+1440})};}
+ const onCalendar=t=>{const p=progress(t);return p.done+p.committed>0;};
+ /* Every open to-do with its day, today to six months ahead, that is not on the calendar yet and was not
+    taken off it by the owner: added directly when nothing fixed is in the way. */
+ function placeDays(){if(!mem()?.todoBaselined)return 0;const t0=today(),last=addDays(t0,AHEAD);let n=0;
+  for(const t of all()){if(t.status!=='open'||t.missing||!t.day||t.day<t0||t.day>last||!usable(t.activityId))continue;
+   if(onCalendar(t)||t.placed?.day===t.day||t.skip?.[t.day])continue;
+   const x=daySlot(t);if(x.blocked)continue;const r=putOnDay(t,x);
+   if(r.ok){t.placed={day:t.day,at:now()};save(t,'added on '+t.day+' without asking');ctx.journal('action',`Added without asking: "${t.title}" ${dayName(t.day)} at ${toTime(x.start)}`);n++;}}
+  return n;}
+ function putOnDay(t,x){const date=t.day,m=total(t);
+  if(x.mode==='inside'){const id=ctx.uuidFrom('todo|'+t.id+'|'+date+'|'+x.start),with_=t.kind==='with';
+   const entry={id,activityId:t.activityId,durationMin:m,requestedDurationMin:m,startTime:toTime(x.start),locked:false,pending:true,note:with_?`[to confirm with ${(t.people||[]).join(', ')}] ${t.title}`:t.title,cost:null,loggedAt:now(),todoId:t.id,spiritAdded:true,...(with_?{todoWith:true}:{})};
+   const before=log(date),r=K.splitInsert(before,toTime(dayStartMin()),x.hostId,x.offset,entry,()=>crypto.randomUUID());if(r.error)return {ok:false,reason:r.error};
+   if(K.lockedChanges(before,r.entries,toTime(dayStartMin())).length)return {ok:false,reason:'locked'};repo().commit({['log:'+date]:r.entries});return {ok:true,id,date,start:x.start};}
+  return accept(date,t.id,x.start,m,{mode:x.mode==='split'?'split':'add',quiet:true});}
+ function blockedWhy(t,x){const tax=taxonomy(),names=(x.blocked||[]).map(id=>x.rows.find(r=>r.id===id)).filter(Boolean).map(r=>{const e=log(t.day).find(y=>y.id===r.id);return (e?label(tax,e.activityId):'An entry')+' '+toTime(r.start)+'–'+toTime(r.end)+(r.locked?' (locked)':r.anchored?' (anchored)':r.todo?' (another to-do)':'');});
+  return x.past?'its time has passed':names.length?'in the way: '+names.join(', '):'no room that day';}
 
  /* ── suggestions and notices for a day ─────────────────────────────────── */
  function day(date){const out={suggestions:[],notices:[]};if(!mem()?.todoBaselined)return out;const t0=today(),s=settings(),tax=taxonomy();
@@ -149,11 +181,16 @@ function SpiritTodos(ctx){
    const candidates=b.candidate?p.blocks.filter(x=>x.todoId===t.id&&x.candidate).map(x=>({date:x.date,start:x.start,minutes:x.minutes,when:dayName(x.date)})):null;
    out.suggestions.push({key:'todo:'+t.id+':'+b.start,todoId:t.id,title:t.title,label:label(tax,t.activityId),start:b.start,minutes:b.minutes,index:b.index,of:b.of,candidate:b.candidate||null,candidates,people:t.people||[],
     deadline:t.deadline,hard:t.hard,left:pr.left,state:STATE[st?.state]||'',rough:!t.effort?.given,effort:total(t),why:[t.deadline?'due '+dayName(t.deadline)+(t.hard?', hard':''):'no deadline',fmt(pr.left)+' left'+(t.effort?.given?'':' (rough guess)'),STATE[st?.state]].filter(Boolean).join(' · ')});}
+  /* A to-do with its day that could not go on the calendar by itself: proposed on that day. */
+  if(date>=t0)for(const t of all()){if(t.status!=='open'||t.missing||t.day!==date||!usable(t.activityId)||onCalendar(t)||t.skip?.[date])continue;
+   const x=daySlot(t),m=total(t),ds=dayStartMin(),nine=9*60<ds?9*60+1440:9*60,start=x.start!=null?x.start:Math.max(ds,Math.min(ds+1440-m,date===t0?Math.max(nine,Math.ceil((nowMin()+5)/5)*5):nine));
+   out.suggestions.push({key:'todo:'+t.id+':'+start,todoId:t.id,title:t.title,label:label(tax,t.activityId),start,minutes:m,index:1,of:1,candidate:null,candidates:null,people:t.people||[],deadline:t.deadline,hard:t.hard,left:m,state:STATE.proposed,rough:false,effort:m,
+    why:[x.blocked?blockedWhy(t,x):t.placed?.day===date?'you took it off the calendar':'for '+dayName(date),fmt(m)+(t.effort?.given?'':' (30m when no length is given)')].join(' · ')});}
   if(date!==t0)return out;
   for(const t of all()){if(t.status!=='open')continue;const st=state(t),pr=progress(t);
    if(st==='needs-activity')out.notices.push({kind:'todo-activity',todoId:t.id,text:`"${t.title}": which activity is this? It is not planned until it has one.`,title:t.title,hint:t.activityId&&taxonomy().get(t.activityId)&&!taxonomy().get(t.activityId).gone?taxonomy().get(t.activityId).label:''});
    else if(st==='missing')out.notices.push({kind:'todo-missing',todoId:t.id,text:t.missing==='place'?`The note with "${t.title}" (${t.source.label}) is gone. Keep the to-do?`:`The line "${t.title}" is no longer in ${t.source.label}. Dropped or done?`});
-   else if(st==='overdue')out.notices.push({kind:'todo-overdue',todoId:t.id,text:`"${t.title}" was due ${dayName(t.deadline)}${t.hard?' (hard)':''}. New date, done or drop?`});
+   else if(st==='overdue')out.notices.push({kind:'todo-overdue',todoId:t.id,text:t.day?`"${t.title}" was for ${dayName(t.day)}. New day, done or drop?`:`"${t.title}" was due ${dayName(t.deadline)}${t.hard?' (hard)':''}. New date, done or drop?`});
    else if(st==='needs-swap'){const sh=p.status[t.id];out.notices.push({kind:'todo-short',todoId:t.id,text:`"${t.title}" won't fit by ${dayName(t.deadline)} (hard): ${fmt(sh.shortBy)} short. Swaps are suggested on the days below, or move the deadline, cut scope, or accept a long day.`,shortBy:sh.shortBy});}
    else if(st==='wont-fit'){const sh=p.status[t.id];out.notices.push({kind:'todo-slip',todoId:t.id,text:`"${t.title}" will slip past ${dayName(t.deadline)}: ${fmt(sh.shortBy)} does not fit. Make the deadline hard, or a new date?`});}
    else if(st==='check')out.notices.push({kind:'todo-check',todoId:t.id,text:`"${t.title}": the planned ${fmt(total(t))} is done. Finished, or more needed?`});
@@ -173,11 +210,10 @@ function SpiritTodos(ctx){
   return out;}
 
  /* ── acting on suggestions ─────────────────────────────────────────────── */
- function accept(date,todoId,start,minutes,{note=null,adjusted=false,mode=null}={}){const t=get(todoId);if(!t)return {ok:false,reason:'That to-do is gone.'};if(!usable(t.activityId))return {ok:false,reason:'Choose its activity first (one at the last level).'};
+ function accept(date,todoId,start,minutes,{note=null,adjusted=false,mode=null,quiet=false}={}){const t=get(todoId);if(!t)return {ok:false,reason:'That to-do is gone.'};if(!usable(t.activityId))return {ok:false,reason:'Choose its activity first (one at the last level).'};
   const id=ctx.uuidFrom('todo|'+todoId+'|'+date+'|'+start),with_=t.kind==='with';
   const entry={id,activityId:t.activityId,durationMin:minutes,requestedDurationMin:minutes,startTime:toTime(start),locked:false,pending:true,note:note??(with_?`[to confirm with ${(t.people||[]).join(', ')}] ${t.title}`:t.title),cost:null,loggedAt:now(),todoId,spiritAdded:true,...(with_?{todoWith:true}:{}),...(adjusted?{todoAdjusted:true}:{})};
-  const r=ctx.placeEntry(date,entry,start,[],{mode:mode||'add'});if(!r.ok)return r;delete t.skip?.[date];save(t,'block added '+date+' '+toTime(start));
-  ctx.journal('action',`Added ${fmt(minutes)} for "${t.title}" ${dayName(date)} at ${toTime(start)}`);return {ok:true,id,date,start};}
+  const r=ctx.placeEntry(date,entry,start,[],{mode:mode||'add'});if(!r.ok)return r;delete t.skip?.[date];if(!quiet){save(t,'block added '+date+' '+toTime(start));ctx.journal('action',`Added ${fmt(minutes)} for "${t.title}" ${dayName(date)} at ${toTime(start)}`);}return {ok:true,id,date,start};}
  function notNow(date,todoId){const t=get(todoId);if(!t)return;t.skip={...(t.skip||{}),[date]:true};save(t,'not now on '+date);}
  function adjust(date,todoId,a){const t=get(todoId);if(!t)return {ok:false,reason:'That to-do is gone.'};
   if(a.effort!=null&&a.effort!==''){const m=K.readTodoText('x '+a.effort,today()).effort;if(!m)return {ok:false,reason:'Effort: write it like 2h or 45m.'};t.effort={...t.effort,minutes:m,given:true,owner:true};t.extra=0;}
@@ -218,7 +254,10 @@ function SpiritTodos(ctx){
  function onTrack(todoId,entryId){const t=get(todoId);if(!t)return;t.checked={...(t.checked||{}),[entryId]:true};save(t);}
  function answerFor(date,entryId,todoId,yes){const t=get(todoId);if(!t)return;if(yes){const rows=log(date);repo().commit({['log:'+date]:rows.map(x=>x.id===entryId?{...x,todoId}:x)});t.checked={...(t.checked||{}),[entryId]:true};save(t,'logged time counted');}else{t.notFor={...(t.notFor||{}),[entryId]:true};save(t);}}
  function twins(todoId,one){const t=get(todoId);if(!t)return;if(!one){for(const src of t.twins||[]){const c={...structuredClone(t),id:crypto.randomUUID(),source:src,twins:[],createdAt:now(),history:[]};save(c,'split from a twin');}t.twins=[];}t.twinsAnswered=true;save(t);}
- function setDeadline(todoId,deadline,hard){const t=get(todoId);if(!t)return;t.deadline=deadline||null;if(hard!=null)t.hard=!!hard;save(t,'deadline '+(deadline||'none')+(t.hard?' (hard)':''));}
+ function setDeadline(todoId,deadline,hard){const t=get(todoId);if(!t)return;
+  /* A to-do with its day moves to the new day (and goes on the calendar there by itself). */
+  if(t.day&&deadline&&!t.deadline){t.day=deadline;delete t.placed;save(t,'moved to '+deadline);placeDays();return;}
+  t.deadline=deadline||null;if(hard!=null)t.hard=!!hard;save(t,'deadline '+(deadline||'none')+(t.hard?' (hard)':''));}
  function answerRepeat(fp,makeRule){const r=mem().todoRepeats?.[fp];if(!r)return null;r.answered=true;ctx.changed();return makeRule?r.text:null;}
 
  /* ── swaps (phase 2) and protection ─────────────────────────────────────── */
@@ -250,20 +289,22 @@ function SpiritTodos(ctx){
   if((m=q.match(/^(?:todo|to-do|to do|\[\s?\])\s*:?\s+(.+)$/i))){const r=create(m[1]);if(r.repeat)return {text:`"${m[1]}" repeats, so it is a rule rather than a to-do. Add it under Spirit › Rules.`};const t=r.todo;
    return {text:`To-do: ${describe(t)}.${t.activityId?'':' Which activity is it? Choose it on today\'s Spirit strip or in To-dos.'}`};}
   if((m=q.match(/^(?:i'?m |i am )?(?:done|finished|completed?)\s+(?:with\s+)?(.+?)\.?$/i))||(m=q.match(/^(.+?)\s+is\s+done\.?$/i))){const r=find(m[1]);if(!r.todo)return {text:which(r)};const d=done(r.todo.id);return {text:`Done: "${r.todo.title}".`+(r.todo.source?.key==='chat'?'':d.ticked?` Ticked in ${d.place}.`:` I could not find its line in ${d.place} to tick it.`)};}
-  if((m=q.match(/^(?:push|move|postpone|delay|reschedule)\s+(.+?)\s+(?:to|until|till)\s+(.+?)\.?$/i))){const r=find(m[1]);if(!r.todo)return {text:which(r)};const d=K.readTodoText('x '+m[2],today());if(!d.deadline)return {text:`I could not read "${m[2]}" as a date.`};setDeadline(r.todo.id,d.deadline,d.hard||r.todo.hard);return {text:`"${r.todo.title}" is now due ${dayName(d.deadline)}${d.hard||r.todo.hard?' (hard)':''}.`};}
+  if((m=q.match(/^(?:push|move|postpone|delay|reschedule)\s+(.+?)\s+(?:to|until|till)\s+(.+?)\.?$/i))){const r=find(m[1]);if(!r.todo)return {text:which(r)};const d=K.readTodoText('x '+m[2],today()),when=d.day||d.deadline;if(!when)return {text:`I could not read "${m[2]}" as a date.`};
+   if(r.todo.day&&!r.todo.deadline){setDeadline(r.todo.id,when,null);return {text:`"${r.todo.title}" is now on ${dayName(when)}.`};}
+   setDeadline(r.todo.id,when,d.hard||r.todo.hard);return {text:`"${r.todo.title}" is now due ${dayName(when)}${d.hard||r.todo.hard?' (hard)':''}.`};}
   if((m=q.match(/^(.+?)\s+needs\s+(.+?)\s+more\.?$/i))){const r=find(m[1]);if(!r.todo)return {text:which(r)};const e=K.readTodoText('x '+m[2],today()).effort;if(!e)return {text:`I could not read "${m[2]}" as time, like 2h or 45m.`};more(r.todo.id,e);return {text:`"${r.todo.title}": ${fmt(e)} more, ${fmt(progress(get(r.todo.id)).left)} left in all.`};}
   if(/^(what'?s|what is|what do i have)\s+(due|on my plate|to do)|^(my |show (me )?(my )?)?to-?dos\??$|^what'?s due/i.test(q)){const open=all().filter(t=>t.status==='open').sort((a,b)=>(a.deadline||'9999').localeCompare(b.deadline||'9999'));
    const week=addDays(today(),7),list=/week/i.test(q)?open.filter(t=>t.deadline&&t.deadline<=week):open;if(!list.length)return {text:/week/i.test(q)?'Nothing is due this week.':'You have no open to-dos.'};
    return {text:list.slice(0,15).map(t=>`• ${describe(t)} — ${STATE[state(t)]}`).join('\n')};}
   return null;}
- function describe(t){const pr=progress(t);return [t.title,t.deadline?'due '+dayName(t.deadline)+(t.hard?' (hard)':''):null,t.activityId?label(taxonomy(),t.activityId):'no activity yet',fmt(pr.left)+' left'+(t.effort?.given?'':' (rough)'),t.people?.length?'with '+t.people.map(p=>'@'+p).join(', '):null].filter(Boolean).join(' · ');}
+ function describe(t){const pr=progress(t);return [t.title,t.day?'on '+dayName(t.day)+(t.at!=null?' at '+toTime(t.at):''):null,t.notBefore&&!t.day?'from '+dayName(t.notBefore):null,t.deadline?'due '+dayName(t.deadline)+(t.hard?' (hard)':''):null,t.activityId?label(taxonomy(),t.activityId):'no activity yet',t.day?fmt(total(t))+(t.effort?.given?'':' (no length given)'):fmt(pr.left)+' left'+(t.effort?.given?'':' (rough)'),t.people?.length?'with '+t.people.map(p=>'@'+p).join(', '):null].filter(Boolean).join(' · ');}
 
  /* ── the read-back chip under what is being written ─────────────────────── */
  let chip=null,chipFor=null,chipTimer=null;
  function readBack(text){const lines=K.readTodoLines(text,today()),tax=taxonomy(),cal=calibration();
   return lines.map(L=>{const t=all().find(x=>x.source?.fp===L.fingerprint);const a=t?.activityId?{id:t.activityId}:resolveActivity(L.title,L.people);
    const g=resolveGoal(L),f=a&&L.effort?cal[a.id]?.factor:null;
-   return {fp:L.fingerprint,title:L.title,repeat:L.repeat,done:L.done,tracked:!!t,todoId:t?.id,parts:[L.effort?fmt(L.effort)+(f&&f!==1?` (×${f} → ${fmt(Math.round(L.effort*f))})`:''):'effort: a guess',L.deadline?dayName(L.deadline)+(L.hard?', hard':''):null,L.notBefore?'from '+dayName(L.notBefore):null,L.window||null,L.at!=null?'at '+toTime(L.at):null,L.people.length?'with '+L.people.map(p=>'@'+p).join(', '):null,g?'goal: '+(goals().find(x=>x.id===g.id)?.title||''):null].filter(Boolean),activity:a?label(tax,a.id):null};});}
+   return {fp:L.fingerprint,title:L.title,repeat:L.repeat,done:L.done,tracked:!!t,todoId:t?.id,parts:[L.effort?fmt(L.effort)+(f&&f!==1&&!L.day?` (×${f} → ${fmt(Math.round(L.effort*f))})`:''):L.day?'30m':'effort: a guess',L.day?'on '+dayName(L.day)+(L.at!=null?'':', goes on the calendar'):null,L.week?'next week: Spirit proposes times':L.notBefore?'from '+dayName(L.notBefore):null,L.deadline&&!L.week?'by '+dayName(L.deadline)+(L.hard?', hard':''):null,L.window||null,L.at!=null?'at '+toTime(L.at):null,L.people.length?'with '+L.people.map(p=>'@'+p).join(', '):null,g?'goal: '+(goals().find(x=>x.id===g.id)?.title||''):null].filter(Boolean),activity:a?label(tax,a.id):null};});}
  function installChip(){if(installChip.done)return;installChip.done=true;
   const show=el=>{const items=ANY.test(el.value)?readBack(el.value):[];if(!items.length){hide();return;}
    chip??=Object.assign(document.createElement('div'),{className:'sp-todo-chip',role:'status'});chip.setAttribute('aria-live','polite');if(!chip.isConnected)document.body.append(chip);chipFor=el;
@@ -283,7 +324,7 @@ function SpiritTodos(ctx){
  function view(h,{rerender,toast,openRule}){const wrap=h('div',{class:'sp-todos'}),tax=taxonomy(),s=settings(),p=plan(),filter=view.filter||'';
   if(!mem().todoBaselined){wrap.append(h('p',{class:'sp-muted',text:'To-dos start shortly: Spirit is noting the [] lines you already have, which it leaves alone.'}));return wrap;}
   if(view.flash&&view.flash.until>Date.now())wrap.append(h('p',{class:'sp-todo-flash',role:'status',text:view.flash.text}));
-  wrap.append(h('p',{class:'sp-muted',text:'Write [] at the start of a line anywhere you write (notes, reflections, goals) or "todo: …" in chat. Add a time (2h), a deadline (fri, nov30, in 2w), ! for a hard deadline, @someone, #goal. Spirit plans them across the coming days and suggests entries on each day.'}));
+  wrap.append(h('p',{class:'sp-muted',text:'Write [] at the start of a line anywhere you write (notes, reflections, goals) or "todo: …" in chat. A date on its own is the day it happens (tomorrow, fri, next week thu, nov30): it goes straight on the calendar that day, 30 minutes unless you give a length (2h), and is only proposed when something locked or anchored is in the way. A deadline needs a word: by fri, due nov30, within 2 days (! makes it hard). Both: thu by fri, or thu–fri. "next week" alone is proposed. Also @someone, #goal, at 3pm.'}));
   /* Load, next 14 days. */
   const max=Math.max(...Object.values(p.load),60),bars=h('div',{class:'sp-todo-load','aria-label':'To-do time per day, next 14 days'});
   for(const [d,m] of Object.entries(p.load)){const cap=s.dailyMinutes[new Date(d+'T12:00:00Z').getUTCDay()]??480;bars.append(h('div',{class:'sp-todo-bar',title:dayName(d)+': '+fmt(m)+' of to-dos (limit '+fmt(cap)+')'},h('span',{style:`height:${Math.round(m/max*100)}%`,'data-full':String(m>=cap)}),h('small',{text:new Date(d+'T12:00:00Z').toLocaleDateString(undefined,{weekday:'short',timeZone:'UTC'}).slice(0,3)+(d===today()?'•':'')})));}
@@ -295,7 +336,7 @@ function SpiritTodos(ctx){
   if(!list.length)wrap.append(h('p',{class:'sp-muted',text:filter==='closed'?'Nothing closed yet.':'No open to-dos.'}));
   for(const [g,ts] of groups){if(g)wrap.append(h('h4',{text:g}));for(const t of ts){const st=state(t),pr=progress(t),parts=all().filter(x=>x.parentId===t.id);
    const row=h('div',{class:'sp-todo','data-state':st},
-    h('div',null,h('b',{text:(t.parentId?'↳ ':'')+t.title}),h('small',{text:[t.deadline?'due '+dayName(t.deadline)+(t.hard?' (hard)':''):'no deadline',t.activityId?label(tax,t.activityId):'no activity',fmt(pr.left)+' left'+(t.effort?.given?'':' (rough)'),parts.length?parts.filter(x=>x.status==='done').length+' of '+parts.length+' parts done':null,STATE[st],'from '+(t.source?.label||'chat')].filter(Boolean).join(' · ')})),
+    h('div',null,h('b',{text:(t.parentId?'↳ ':'')+t.title}),h('small',{text:[t.day?'on '+dayName(t.day):t.deadline?'due '+dayName(t.deadline)+(t.hard?' (hard)':''):'no deadline',t.activityId?label(tax,t.activityId):'no activity',fmt(pr.left)+' left'+(t.effort?.given?'':' (rough)'),parts.length?parts.filter(x=>x.status==='done').length+' of '+parts.length+' parts done':null,STATE[st],'from '+(t.source?.label||'chat')].filter(Boolean).join(' · ')})),
     h('div',{class:'sp-actions'},
      t.status==='open'?h('button',{type:'button',class:'sp-mini',onclick:()=>{const r=done(t.id);toast(r.ticked===false?'Done. Its line was not found to tick.':'Done.');rerender();}},'Done'):h('button',{type:'button',class:'sp-mini',onclick:()=>{reopen(t.id);rerender();}},'Reopen'),
      t.status==='open'?h('button',{type:'button',class:'sp-mini',onclick:()=>{view.editing=view.editing===t.id?null:t.id;rerender();}},'Edit'):null,
@@ -303,7 +344,7 @@ function SpiritTodos(ctx){
      t.status==='open'?h('button',{type:'button',class:'sp-mini',onclick:()=>{drop(t.id);rerender();}},'Drop'):null));
    wrap.append(row);if(view.editing===t.id)wrap.append(editor(h,t,rerender));}}
   wrap.append(settingsForm(h,rerender));return wrap;}
- function editor(h,t,rerender){const f={effort:h('input',{value:t.effort?.given?fmt(t.effort.minutes):'','aria-label':'Effort',placeholder:'e.g. 2h'}),deadline:h('input',{type:'date',value:t.deadline||'','aria-label':'Deadline'}),hard:h('input',{type:'checkbox','aria-label':'Hard deadline'}),
+ function editor(h,t,rerender){const f={day:h('input',{type:'date',value:t.day||'','aria-label':'Day it happens'}),effort:h('input',{value:t.effort?.given?fmt(t.effort.minutes):'','aria-label':'Effort',placeholder:'e.g. 2h'}),deadline:h('input',{type:'date',value:t.deadline||'','aria-label':'Deadline'}),hard:h('input',{type:'checkbox','aria-label':'Hard deadline'}),
    activity:h('select',{'aria-label':'Activity'},h('option',{value:''},'Choose the activity…'),...activities().map(a=>h('option',{value:a.id},a.path.join(' › ')))),newName:h('input',{'aria-label':'New activity name',value:t.title}),parent:h('select',{'aria-label':'Under'},h('option',{value:''},'At the top'),...activities().map(a=>h('option',{value:a.id},a.path.join(' › '))))};
   f.hard.checked=!!t.hard;f.activity.value=t.activityId||'';f.parent.value=guessParent(t)||'';
   /* Plan a block now: a day in the next two weeks, a start and an end. */
@@ -312,11 +353,11 @@ function SpiritTodos(ctx){
    const r=adjust(b.day.value,t.id,{start:b.start.value,end:b.end.value});if(!r.ok){b.msg.textContent=r.reason;return;}
    /* The view redraws on every change, so the confirmation is kept in its state and shown above the list. */
    view.flash={text:`"${t.title}": added on ${dayName(b.day.value)} at ${b.start.value}.`,until:Date.now()+8000};view.editing=null;rerender();}},'Add the block')),b.msg);
-  return h('div',{class:'sp-todo-edit'},h('label',{class:'sp-field'},h('span',{text:'Effort'}),f.effort),h('label',{class:'sp-field'},h('span',{text:'Deadline'}),f.deadline),h('label',null,f.hard,' Hard deadline'),h('label',{class:'sp-field'},h('span',{text:'Activity'}),f.activity),
+  return h('div',{class:'sp-todo-edit'},h('label',{class:'sp-field'},h('span',{text:'Day (on the calendar)'}),f.day),h('label',{class:'sp-field'},h('span',{text:'Effort'}),f.effort),h('label',{class:'sp-field'},h('span',{text:'Deadline'}),f.deadline),h('label',null,f.hard,' Hard deadline'),h('label',{class:'sp-field'},h('span',{text:'Activity'}),f.activity),
    h('details',null,h('summary',null,'Or create a new activity'),h('label',{class:'sp-field'},h('span',{text:'Name'}),f.newName),h('label',{class:'sp-field'},h('span',{text:'Under'}),f.parent),
     h('button',{type:'button',onclick:()=>{const r=createActivity(f.newName.value,f.parent.value||null);if(r.ok){setActivity(t.id,r.id);view.editing=null;rerender();}}},'Create and use it')),
    plan,
-   h('div',{class:'sp-actions'},h('button',{type:'button',class:'sp-primary',onclick:()=>{adjust(today(),t.id,{effort:f.effort.value.trim()||null,deadline:f.deadline.value||null,hard:f.hard.checked,activityId:f.activity.value||null});view.editing=null;rerender();}},'Save'),h('button',{type:'button',onclick:()=>{view.editing=null;rerender();}},'Cancel')));}
+   h('div',{class:'sp-actions'},h('button',{type:'button',class:'sp-primary',onclick:()=>{const day=f.day.value||null;if(day!==(t.day||null)){t.day=day;delete t.placed;save(t,day?'day set to '+day:'day removed');}adjust(today(),t.id,{effort:f.effort.value.trim()||null,deadline:f.deadline.value||null,hard:f.hard.checked,activityId:f.activity.value||null});placeDays();view.editing=null;rerender();}},'Save'),h('button',{type:'button',onclick:()=>{view.editing=null;rerender();}},'Cancel')));}
  function settingsForm(h,rerender){const s=settings(),WD=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'],d=h('details',{class:'sp-todo-settings'},h('summary',null,'To-do settings'));
   const hours=WD.map((n,i)=>{const x=h('input',{type:'number',min:'0',max:'16',step:'0.5',value:String((s.dailyMinutes[i]??480)/60),'aria-label':'To-do hours on '+n});x.onchange=()=>{const v=[...s.dailyMinutes];v[i]=Math.round(+x.value*60);setSettings({dailyMinutes:v});};return h('label',null,n+' ',x);});
   const num=(title,key,min,max,unit)=>{const x=h('input',{type:'number',min:String(min),max:String(max),value:String(s[key]),'aria-label':title});x.onchange=()=>setSettings({[key]:+x.value});return h('label',{class:'sp-field'},h('span',{text:title+(unit?' ('+unit+')':'')}),x);};
@@ -332,5 +373,5 @@ function SpiritTodos(ctx){
   if(/^goals|^node-notes|^compass|^reflections/.test(src.key)&&typeof stage2OpenGoals==='function'){stage2OpenGoals();return;}
   if(src.key==='review'&&window.PersonalOSReview?.open)window.PersonalOSReview.open();}
 
- return {today,scan,create,plan,state,day,accept,notNow,adjust,confirmWith,didntWork,setActivity,createActivity,guessParent,done,reopen,drop,keep,more,onTrack,answerFor,twins,setDeadline,answerRepeat,acceptSwap,declineSwap,answerProtect,setSettings,settings,command,installChip,view,list:all,get,progress,describe,openNote,readBack,calibration,STATE};
+ return {today,scan,create,plan,state,day,placeDays,daySlot,accept,notNow,adjust,confirmWith,didntWork,setActivity,createActivity,guessParent,done,reopen,drop,keep,more,onTrack,answerFor,twins,setDeadline,answerRepeat,acceptSwap,declineSwap,answerProtect,setSettings,settings,command,installChip,view,list:all,get,progress,describe,openNote,readBack,calibration,STATE};
 }

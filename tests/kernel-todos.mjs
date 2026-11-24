@@ -1,17 +1,17 @@
 // Owner to-dos (src/kernel/todos.js): reading `[]` lines without a model, and planning them.
 import {timeOrder,orderProblems} from '../src/kernel/schedule.js';
-import {readTodoText,readTodoLines,todoLine,setTodoDone,findTodoLine,todoFingerprint,todoKind,planTodos,swapCandidates,todoCalibration,guessEffort} from '../src/kernel/todos.js';
+import {todoDaySlot,readTodoText,readTodoLines,todoLine,setTodoDone,findTodoLine,todoFingerprint,todoKind,planTodos,swapCandidates,todoCalibration,guessEffort} from '../src/kernel/todos.js';
 const results=[];const check=(name,ok,detail='')=>{results.push(!!ok);if(!ok||process.env.VERBOSE)console.log((ok?'PASS ':'FAIL ')+name+(ok?'':'\n  '+detail));};
 const T='2026-11-12';// a Thursday
 
 // 1. The syntax table, one case per form.
 const cases=[
  ['call lawyer',{title:'call lawyer',effort:null,deadline:null,hard:false}],
- ['NIW cover letter 6h nov30',{title:'NIW cover letter',effort:360,deadline:'2026-11-30',hard:false}],
+ ['NIW cover letter 6h nov30',{title:'NIW cover letter',effort:360,day:'2026-11-30',hard:false}],
  ['NIW cover letter 6h nov30!',{title:'NIW cover letter',effort:360,deadline:'2026-11-30',hard:true}],
- ['taxes 3h fri',{title:'taxes',effort:180,deadline:'2026-11-13'}],
- ['taxes 3h in 2w',{title:'taxes',effort:180,deadline:'2026-11-26'}],
- ['taxes in 3d',{title:'taxes',deadline:'2026-11-15'}],
+ ['taxes 3h fri',{title:'taxes',effort:180,day:'2026-11-13'}],
+ ['taxes 3h in 2w',{title:'taxes',effort:180,day:'2026-11-26'}],
+ ['taxes in 3d',{title:'taxes',day:'2026-11-15'}],
  ['report eom',{title:'report',deadline:'2026-11-30'}],
  ['report eow',{title:'report',deadline:'2026-11-13'}],
  ['read chapter 30m',{title:'read chapter',effort:30}],
@@ -20,12 +20,12 @@ const cases=[
  ['draft ~2h',{title:'draft',effort:120}],
  ['draft 2 hours',{title:'draft',effort:120}],
  ['draft 45 min',{title:'draft',effort:45}],
- ['pay rent today',{title:'pay rent',deadline:T}],
- ['call mom tmrw',{title:'call mom',deadline:'2026-11-13'}],
- ['call mom tomorrow',{title:'call mom',deadline:'2026-11-13'}],
- ['send forms 11/30',{title:'send forms',deadline:'2026-11-30'}],
- ['send forms 30nov',{title:'send forms',deadline:'2026-11-30'}],
- ['send forms nov 30',{title:'send forms',deadline:'2026-11-30'}],
+ ['pay rent today',{title:'pay rent',day:T}],
+ ['call mom tmrw',{title:'call mom',day:'2026-11-13'}],
+ ['call mom tomorrow',{title:'call mom',day:'2026-11-13'}],
+ ['send forms 11/30',{title:'send forms',day:'2026-11-30'}],
+ ['send forms 30nov',{title:'send forms',day:'2026-11-30'}],
+ ['send forms nov 30',{title:'send forms',day:'2026-11-30'}],
  ['send forms by dec 3',{title:'send forms',deadline:'2026-12-03'}],
  ['send forms due jan 5',{title:'send forms',deadline:'2027-01-05'}],
  ['renew passport by mar 1 2027',{title:'renew passport',deadline:'2027-03-01'}],
@@ -36,24 +36,45 @@ const cases=[
  ['gym pm',{title:'gym',window:'pm'}],
  ['read eve',{title:'read',window:'eve'}],
  ['clean garage wknd',{title:'clean garage',window:'wknd'}],
- ['dentist at 14:00 fri',{title:'dentist',at:840,deadline:'2026-11-13'}],
+ ['dentist at 14:00 fri',{title:'dentist',at:840,day:'2026-11-13'}],
  ['dentist at 2pm',{title:'dentist',at:840}],
  ['dentist at 9',{title:'dentist',at:540}],
- ['dinner @Sam fri',{title:'dinner',people:['Sam'],deadline:'2026-11-13'}],
+ ['dinner @Sam fri',{title:'dinner',people:['Sam'],day:'2026-11-13'}],
  ['@Sam',{title:'With Sam',people:['Sam']}],
  ['coffee @Ana @Joe',{title:'coffee',people:['Ana','Joe']}],
  ['evidence map #niw 4h',{title:'evidence map',goalTag:'niw',effort:240}],
  ['inbox whole 2h',{title:'inbox',shape:'whole',effort:120}],
  ['call mom every sun',{repeat:true}],
- ['finish report tonight',{title:'finish report',deadline:T,window:'eve'}],
+ ['finish report tonight',{title:'finish report',day:T,window:'eve'}],
  ['NIW cover letter, 6h, by Nov 30!',{title:'NIW cover letter',effort:360,deadline:'2026-11-30',hard:true}],
- ['Call the IRS mon',{title:'Call the IRS',deadline:'2026-11-16'}],
- ['Call the IRS next mon',{title:'Call the IRS',deadline:'2026-11-23'}],
- ['meet thu',{title:'meet',deadline:T}],
- ['fix bug 5/3',{title:'fix bug',deadline:'2027-05-03'}],
- ['file taxes nov10',{title:'file taxes',deadline:'2026-11-10'}],
- ['prepare deck in 1 month',{title:'prepare deck',deadline:'2026-12-12'}],
- ['vote 2026-11-20',{title:'vote',deadline:'2026-11-20'}],
+ ['Call the IRS mon',{title:'Call the IRS',day:'2026-11-16'}],
+ ['Call the IRS next mon',{title:'Call the IRS',day:'2026-11-23'}],
+ ['meet thu',{title:'meet',day:T}],
+ ['fix bug 5/3',{title:'fix bug',day:'2027-05-03'}],
+ ['file taxes nov10',{title:'file taxes',day:'2026-11-10'}],
+ ['prepare deck in 1 month',{title:'prepare deck',day:'2026-12-12'}],
+ ['vote 2026-11-20',{title:'vote',day:'2026-11-20'}],
+ // v0.9.91: a date alone is the day; a deadline needs a deadline word, a "!" or end of week/month.
+ ['dentist tomorrow',{title:'dentist',day:'2026-11-13',deadline:null,notBefore:null}],
+ ['report thu by fri',{title:'report',day:null,notBefore:T,deadline:'2026-11-13'}],
+ ['prep thu-fri',{title:'prep',day:null,notBefore:T,deadline:'2026-11-13'}],
+ ['prep thu – fri',{title:'prep',day:null,notBefore:T,deadline:'2026-11-13'}],
+ ['prep from thu to fri',{title:'prep',day:null,notBefore:T,deadline:'2026-11-13'}],
+ ['prep thu to fri',{title:'prep',day:null,notBefore:T,deadline:'2026-11-13'}],
+ ['call mom next week',{title:'call mom',day:null,week:true,notBefore:'2026-11-16',deadline:'2026-11-20'}],
+ ['call mom next week thursday',{title:'call mom',day:'2026-11-19',week:false}],
+ ['call mom next week on fri',{title:'call mom',day:'2026-11-20'}],
+ ['call mom thursday next week',{title:'call mom',day:'2026-11-19'}],
+ ['call mom by next week',{title:'call mom',day:null,deadline:'2026-11-16',week:false}],
+ ['taxes within 2 days',{title:'taxes',day:null,deadline:'2026-11-14'}],
+ ['taxes within a week',{title:'taxes',deadline:'2026-11-19'}],
+ ['letter nov30!',{title:'letter',day:null,deadline:'2026-11-30',hard:true}],
+ ['report before mon',{title:'report',day:null,deadline:'2026-11-16'}],
+ ['report until fri',{title:'report',day:null,deadline:'2026-11-13'}],
+ ['follow-up tomorrow',{title:'follow-up',day:'2026-11-13'}],
+ ['report thu 2h',{title:'report',day:T,effort:120,deadline:null}],
+ ['dentist tomorrow at 3pm',{title:'dentist',day:'2026-11-13',at:900}],
+ ['go to the gym on sat',{title:'go to the gym',day:'2026-11-14'}],
 ];
 for(const [text,want] of cases){const got=readTodoText(text,T);const bad=Object.entries(want).filter(([k,v])=>JSON.stringify(got[k])!==JSON.stringify(v));
  check(`reads "${text}"`,!bad.length,JSON.stringify(got));}
@@ -61,13 +82,14 @@ for(const [text,want] of cases){const got=readTodoText(text,T);const bad=Object.
 // 2. Several hundred generated lines: every field read in any order, with phone-style variations.
 const titles=['call lawyer','NIW cover letter','buy groceries','Draft petition','review contract'];
 const efforts=[['2h',120],['45m',45],['1h30',90],['~3h',180],['90 min',90],[null,null]];
-const deadlines=[['fri','2026-11-13'],['nov30','2026-11-30'],['Dec 3','2026-12-03'],['12/15','2026-12-15'],['in 2w','2026-11-26'],['eom','2026-11-30'],['by tmrw','2026-11-13'],[null,null]];
+// The third field: whether the date is a deadline on its own (a deadline word or end of month); else it is the day, unless "!" makes it a deadline.
+const deadlines=[['fri','2026-11-13',false],['nov30','2026-11-30',false],['Dec 3','2026-12-03',false],['12/15','2026-12-15',false],['in 2w','2026-11-26',false],['eom','2026-11-30',true],['by tmrw','2026-11-13',true],[null,null,false]];
 const hards=[['',false],['!',true]],orders=[0,1,2];let n=0,bad=0;
-for(const t of titles)for(const [e,em] of efforts)for(const [d,dd] of deadlines)for(const [h,hh] of hards)for(const o of orders){
+for(const t of titles)for(const [e,em] of efforts)for(const [d,dd,due] of deadlines)for(const [h,hh] of hards)for(const o of orders){
  if(hh&&!d)continue;const dpart=d?(h&&o!==2?d+h:d):'',parts=[t,e,dpart,o===2&&h?h:''].filter(Boolean);
  const line=o===1?[parts[0],...parts.slice(1).reverse()].join(' '):parts.join(' ');
  const variants=[line,line.replace(/ /g,'  '),line+' ',line.toUpperCase().replace(t.toUpperCase(),t)];
- for(const v of variants){n++;const g=readTodoText(v,T);if(g.title!==t||g.effort!==em||g.deadline!==dd||g.hard!==hh){bad++;if(bad<6)console.log('  misread',JSON.stringify(v),JSON.stringify(g));}}}
+ for(const v of variants){n++;const g=readTodoText(v,T);const wd=due||hh?dd:null,wy=due||hh?null:dd;if(g.title!==t||g.effort!==em||g.deadline!==wd||g.day!==wy||g.hard!==hh){bad++;if(bad<6)console.log('  misread',JSON.stringify(v),JSON.stringify(g));}}}
 check(`${n} generated lines read correctly`,bad===0,bad+' misread');
 
 // 3. Lines in writing: markers, done, parts, fingerprints, ticking.
@@ -164,4 +186,33 @@ const pr=orderProblems(unordered,'06:00');
 check('orderProblems: names what shows elsewhere only because of the order',pr.some(x=>x.id==='gym'&&x.requested===720)&&!pr.some(x=>x.id==='doc'),JSON.stringify(pr));
 check('a day in order has no problems, even with overlaps',orderProblems([E('a','09:00',90),E('b','10:00',60)],'06:00').length===0);
 check('after midnight belongs to the end of the day',timeOrder([E('late','00:30',30),E('eve','22:00',60)],'06:00').map(e=>e.id).join()==='eve,late');
+// 9. Where a to-do with its day goes (v0.9.91).
+const R=(id,a,b,x={})=>({id,start:a*60,end:b*60,...x}),D0=6*60,base={dayStart:D0,dayEnd:D0+1440};
+let ds9=todoDaySlot({...base,rows:[R('sleep',6,8),R('work',9,17)],minutes:30});
+check('free time first, earliest',ds9.mode==='add'&&ds9.start===8*60,JSON.stringify(ds9));
+ds9=todoDaySlot({...base,rows:[R('sleep',6,8),R('work',9,17)],minutes:30,after:10*60});
+check('after now on today',ds9.mode==='add'&&ds9.start===17*60,JSON.stringify(ds9));
+ds9=todoDaySlot({...base,rows:[R('all',6,30)],minutes:30});
+check('no free time: at the end of an entry that can give it, nothing else moving',ds9.mode==='inside'&&ds9.hostId==='all'&&ds9.start===29.5*60&&ds9.offset===1410,JSON.stringify(ds9));
+ds9=todoDaySlot({...base,rows:[R('lock',6,30,{locked:true})],minutes:30});
+check('only a locked entry: proposed',ds9.blocked?.join()==='lock'&&ds9.start===null,JSON.stringify(ds9));
+ds9=todoDaySlot({...base,rows:[R('cal',6,30,{anchored:true})],minutes:30});
+check('only an anchored entry: proposed',ds9.blocked?.join()==='cal',JSON.stringify(ds9));
+ds9=todoDaySlot({...base,rows:[R('other',6,30,{todo:true})],minutes:30});
+check('another to-do\'s block never gives way',!!ds9.blocked,JSON.stringify(ds9));
+ds9=todoDaySlot({...base,rows:[R('work',9,17)],minutes:60,at:15*60});
+check('a fixed time inside a movable entry: cut around it',ds9.mode==='inside'&&ds9.start===900&&ds9.offset===360,JSON.stringify(ds9));
+ds9=todoDaySlot({...base,rows:[R('work',9,17)],minutes:30,at:18*60});
+check('a fixed time in free time: added there',ds9.mode==='add'&&ds9.start===1080);
+ds9=todoDaySlot({...base,rows:[R('dr',15,16,{locked:true})],minutes:30,at:15.5*60});
+check('a fixed time on a locked entry: proposed',ds9.blocked?.join()==='dr'&&ds9.start===930);
+ds9=todoDaySlot({...base,rows:[R('a',14,15.5),R('b',15.5,16),R('c',16,17,{anchored:true})],minutes:60,at:15*60});
+check('a fixed time that would push an anchored entry: proposed',ds9.blocked?.join()==='c',JSON.stringify(ds9));
+ds9=todoDaySlot({...base,rows:[R('a',14,15.5),R('b',15.5,16),R('c',18,19,{anchored:true})],minutes:60,at:15*60});
+check('a fixed time over movable entries: they move later',ds9.mode==='split'&&ds9.start===900,JSON.stringify(ds9));
+ds9=todoDaySlot({...base,rows:[],minutes:30,at:9*60,after:10*60});
+check('a fixed time already past: not added',ds9.past===true);
+ds9=todoDaySlot({...base,rows:[R('w',6,17)],minutes:60,win:[17*60,23*60]});
+check('a window: inside it',ds9.mode==='add'&&ds9.start===1020);
+
 const failed=results.filter(x=>!x).length;console.log(`${results.length-failed}/${results.length} to-do kernel checks pass`);if(failed)process.exit(1);
