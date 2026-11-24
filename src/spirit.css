@@ -176,3 +176,20 @@ details.sp-rule>summary{list-style:none}details.sp-rule>summary::-webkit-details
 .sp-day-quick-list{list-style:none;margin:0;padding:0;max-height:min(40vh,320px);overflow:auto;display:grid;gap:8px;border-top:1px solid var(--border);padding-top:8px}.sp-day-quick-list li{display:grid;gap:2px}.sp-day-quick-list small{font-size:10px;color:var(--text3)}.sp-day-quick-list div{font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:650px){.sp-day-quick textarea{font-size:16px}}
 .sp-day-quick-save{all:unset;box-sizing:border-box;padding:6px 16px;border-radius:8px;background:#7b4fbd;color:#fff;font-size:13px;font-weight:600;cursor:pointer}.sp-day-quick-save:disabled{background:var(--bg3);color:var(--text3);cursor:not-allowed}.sp-day-quick-save:focus-visible{outline:2px solid #7b4fbd;outline-offset:2px}
+/* Ways to ask Spirit (v0.9.91): folded under the chat; examples fill the message box. */
+.sp-ways{border-top:1px solid var(--border2);padding-top:8px;font-size:13px}
+.sp-ways>summary{cursor:pointer;color:var(--text2);font-size:12.5px;list-style:none;display:inline-flex;align-items:center;gap:6px}
+.sp-ways>summary::-webkit-details-marker{display:none}
+.sp-ways>summary::before{content:'?';display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;border:1px solid var(--border2);font-size:10.5px}
+.sp-ways[open]>summary{color:var(--text)}
+.sp-ways-part{margin-top:12px}
+.sp-ways-part h4{margin:0 0 2px;font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--text2)}
+.sp-ways-part p{margin:0 0 6px;font-size:12px}
+.sp-ways-part ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
+.sp-ways-part li{display:grid;grid-template-columns:minmax(130px,200px) 1fr;gap:4px 12px;align-items:baseline;line-height:1.35}
+.sp-ways-what{color:var(--text2);font-size:12px}
+.sp-ways-how{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:baseline}
+@media (max-width:560px){.sp-ways-part li{grid-template-columns:1fr}}
+.sp-ways-ex{font:13px var(--font);padding:3px 9px;border:1px solid var(--border2);border-radius:999px;background:transparent;color:var(--text);cursor:pointer;text-align:left}
+.sp-ways-ex:hover,.sp-ways-ex:focus-visible{border-color:var(--text2);background:var(--bg)}
+.sp-ways-part code{font-size:12px;padding:1px 6px;border-radius:4px;background:var(--bg);border:1px solid var(--border2)}

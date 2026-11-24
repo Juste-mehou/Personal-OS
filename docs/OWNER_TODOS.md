@@ -2,7 +2,7 @@
 
 Status: phase 1 to 3 built in v0.9.68. Companions keep their own Brief (`COMPANION_DRIVE.md`); this is the owner's side.
 
-The owner writes to-dos wherever they write. Spirit reads them, plans them across the coming days by deadline and importance, and suggests entries. Nothing is added without the owner's OK.
+The owner writes to-dos wherever they write. Spirit reads them, plans them across the coming days by deadline and importance, and suggests entries. Nothing is added without the owner's OK, except a to-do with its day (v0.9.91): it goes straight on the calendar that day (30 minutes when no length is given, up to six months ahead), in free time or inside an entry that can give the time, and is only proposed when a locked entry, one anchored to a calendar or a rule, or another to-do's block is in the way, or its time has passed. One the owner takes off the calendar is not put back; it stays proposed on its day.
 
 ## Premises
 
@@ -29,8 +29,11 @@ Everything after `[]` is optional and in any order.
 | What | Forms |
 |---|---|
 | Effort | `30m` `2h` `1h30` `1.5h` `~2h` |
-| Deadline | `today` `tonight` `tmrw` `mon`..`sun` `nov30` `30nov` `11/30` `in 3d` `in 2w` `eow` `eom` |
-| Hard deadline | `!` attached (`nov30!`) or alone |
+| Day it happens (a date on its own) | `today` `tonight` `tmrw` `mon`..`sun` `next mon` `next week thu` `thu next week` `nov30` `30nov` `11/30` `in 3d` `in 2w` |
+| Deadline (needs a word) | `by fri` `due nov30` `before mon` `until fri` `within 3 days`; `eow` `eom` are deadlines on their own |
+| Hard deadline | `!` attached (`nov30!`) or alone; a date with `!` is a deadline |
+| Start and deadline | `thu by fri` `thu-fri` `thu to fri` `from thu to fri` `from dec1 by dec10` |
+| A week | `next week` alone: from next Monday to Friday, proposed |
 | Not before | `from dec1` `after fri` |
 | Time of day | `am` `pm` `eve` `wknd`, or `at 14:00` / `at 2pm` |
 | Person | `@Sam` |

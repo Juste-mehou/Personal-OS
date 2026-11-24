@@ -1965,7 +1965,45 @@ ${list}`;
     catch(err){mem.chat.push({role:'assistant',text:'Something went wrong talking to the model: '+err.message,at:Date.now(),error:true});}
     remember();this.busy=false;this.render();}},input,send);
    input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();form.requestSubmit();}});
-   wrap.append(logEl,form,h('div',{class:'sp-actions'},h('button',{type:'button',onclick:()=>this.openSend({})},'Send something to a companion…'),mem.chat.length?h('button',{type:'button',onclick:()=>{mem.chat=[];remember();this.render();}},'Clear conversation'):null));setTimeout(()=>input.focus(),0);return wrap;},
+   wrap.append(logEl,form,h('div',{class:'sp-actions'},h('button',{type:'button',onclick:()=>this.openSend({})},'Send something to a companion…'),mem.chat.length?h('button',{type:'button',onclick:()=>{mem.chat=[];remember();this.render();}},'Clear conversation'):null),this.waysToAsk(input));setTimeout(()=>input.focus(),0);return wrap;},
+  /* Ways to ask (v0.9.91): every way to ask or tell Spirit something, folded under the chat. An example
+     in quotes for this chat fills the message box (it is not sent), so it can be changed first. */
+  waysToAsk(input){const d=h('details',{class:'sp-ways'},h('summary',null,'Ways to ask Spirit'));d.open=!!this.waysOpen;d.addEventListener('toggle',()=>{this.waysOpen=d.open;});
+   const fill=t=>()=>{input.value=t;input.focus();input.setSelectionRange(t.length,t.length);};
+   const ex=t=>h('button',{type:'button',class:'sp-ways-ex',title:'Put in the message box',onclick:fill(t)},t);
+   const code=t=>h('code',{text:t});
+   const part=(title,note,rows)=>h('section',{class:'sp-ways-part'},h('h4',{text:title}),note?h('p',{class:'sp-muted',text:note}):null,h('ul',null,rows.map(([what,...xs])=>h('li',null,h('span',{class:'sp-ways-what',text:what}),h('span',{class:'sp-ways-how'},...xs)))));
+   d.append(
+    part('In this chat, done at once','No model needed. Tap an example to put it in the box.',[
+     ['Add a to-do',ex('todo: call the bank tomorrow')],
+     ['Close one',ex('done with call the bank')],
+     ['Move it',ex('move call the bank to fri')],
+     ['More time',ex('report needs 1h more')],
+     ['What is due',ex("what's due this week?"),ex('my to-dos')],
+     ['Confirm planned entries',ex('reconcile yesterday'),ex('confirm this week')],
+     ['Writing time for notes marked [to be continued]',ex('add 2 writing slots of 20 minutes between 7 and 9pm')]]),
+    part('In this chat, with your model','Spirit looks things up in your OS to answer. It only acts when you ask, and you can undo it.',[
+     ['Your time',ex('How much did I sleep this week?'),ex('What did I do last Tuesday?')],
+     ['Patterns',ex('What do I usually do on Fridays?'),ex('When did I last go to the gym?')],
+     ['Notes',ex('Find my notes about the visa')],
+     ['How the OS works',ex('How do locked entries work?')],
+     ['Plan something (free time only)',ex('Plan 1h of reading tomorrow at 8pm')],
+     ['A companion',ex('Send Coach a summary of my training this week'),' (you review it before it is sent)']]),
+    part('To-dos, anywhere you write','Start a line with [] in any note, reflection or goal.',[
+     ['A date alone is the day: on the calendar that day, 30 minutes unless you give a length',code('[] dentist tomorrow at 3pm'),code('[] report thu 2h'),code('[] call mom next week thu')],
+     ['A deadline needs a word; ! makes it hard',code('[] taxes by fri'),code('[] forms due nov30!'),code('[] reply within 3 days')],
+     ['A start and a deadline',code('[] slides thu by fri'),code('[] slides thu–fri')],
+     ['Proposed, not added',code('[] call grandma next week'),' and any day where something locked or anchored is in the way']
+     ,['Also',code('@Sam'),code('#goal'),code('am'),code('pm'),code('eve'),code('wknd'),code('whole'),code('split'),' · a line with "every …" is offered as a rule']]),
+    part('Rules','In the Rules tab, write it in your words; Spirit fills in the fields.',[
+     ['Something that repeats',code('Gym every Mon, Wed, Fri at 7am for 1h')],
+     ['How it is applied','Spirit proposes entries from it, or adds them without asking (optionally locked), or keeps it in mind with no entries (weighed by your model)']]),
+    part('Elsewhere',null,[
+     ['✎ beside the bubble','A quick note, kept in the With Spirit entry with the date and time'],
+     ['[to be continued] in a note','Spirit adds a writing slot for it in the next free gap'],
+     ['Each day\'s Spirit strip','Add, Adjust or Not now on what it proposes, and its questions'],
+     ['Calendars (Rules tab)','Read six months ahead; events with a known activity go straight on the calendar']]));
+   return d;},
   bubble(m){const b=h('div',{class:'sp-msg sp-'+m.role+(m.error?' sp-error':'')},h('div',{text:m.text}));
    if(m.undo&&mem.undos[m.undo]&&!mem.undos[m.undo].undone)b.append(h('button',{type:'button',class:'sp-mini',onclick:()=>{undoBatch(m.undo);this.toast('Undone.');this.render();}},'Undo these changes'));
    if(m.role==='assistant'&&!m.error)b.append(h('button',{type:'button',class:'sp-mini',onclick:()=>this.openSend({body:m.text,title:''})},'Send to a companion…'));return b;},
@@ -2071,6 +2109,7 @@ tailscale serve --bg 11434
   {id:'answers',label:'Draft answers to companion questions',what:'With your local model, 3 per turn; nothing is sent until you Share.',every:10,model:true,visible:true,run:()=>draftWaiting(3)},
   {id:'calendars',label:'Read calendars',what:'Six months ahead: events whose activity is known are added, moved and cancelled ones followed; the others become proposals.',every:10,visible:true,run:()=>refreshCalendars().then(()=>{followCalendars();autoAddCalendar();})},
   {id:'rules',label:'Apply rules',what:'Recurring events, and rules that add entries without asking.',every:10,run:()=>{importRecurring();retireRecurring();autoAdd();}},
+  {id:'todos',label:'Put dated to-dos on the calendar',what:'A to-do with its day goes on that day, up to six months ahead; one with something locked or anchored in the way is proposed instead.',every:10,run:()=>Todos.placeDays()},
   {id:'writing',label:'Writing slots',what:'Slots for notes marked [to be continued], and moving what you wrote.',every:10,run:()=>{settleWriting();scheduleWriting();}},
   {id:'judge',label:'Weigh "keep in mind" rules',what:'Today and tomorrow, with your local model.',every:10,model:true,visible:true,run:async()=>{if(!judgmentRules().length)return;if(Runtime.status.kind==='none')await Runtime.resolve().catch(()=>{});const d=today();for(const x of [d,addDays(d,1)])await judgeDay(x);}},
   {id:'brief',label:'Morning brief',what:'Once a day, with your local model.',every:10,model:true,run:()=>morningBrief()},
@@ -2118,7 +2157,7 @@ tailscale serve --bg 11434
  /* Lines are read 3 seconds after the last change (so after a save, never mid-word), and only when writing changed. */
  let todoTimer=null,todoRefs=null;
  function scanTodosSoon(){clearTimeout(todoTimer);todoTimer=setTimeout(()=>{try{const snap=repo().snapshot(),refs=new Map(Object.entries(snap).filter(([k])=>k!=='spirit-v1'));
-   if(todoRefs&&mem.todoBaselined&&refs.size===todoRefs.size&&[...refs].every(([k,v])=>todoRefs.get(k)===v))return;todoRefs=refs;Todos.scan();}catch(e){console.warn('Spirit could not read to-dos',e);}},3000);}
+   if(todoRefs&&mem.todoBaselined&&refs.size===todoRefs.size&&[...refs].every(([k,v])=>todoRefs.get(k)===v))return;todoRefs=refs;Todos.scan();if(leader)Todos.placeDays();}catch(e){console.warn('Spirit could not read to-dos',e);}},3000);}
  async function start(){for(let i=0;i<240&&!(ready()&&document.querySelector('.pos-launchers'));i++)await new Promise(r=>setTimeout(r,500));if(!ready())return;
   try{mem=Memory.load();Memory.save(mem);/* copies memory kept only on this device by earlier versions into synced records */if(leader)importRecurring();UI.install();Todos.installChip();listenForSessions();claimLeadership();announce();Runtime.resolve().catch(()=>{});
    /* Give ↻ recurring entries a moment to materialize before evaluating rules around them. */
@@ -2335,7 +2374,7 @@ function Stage2SpiritDay({dateKey}){
      x.kind==='todo-missing'?btn('Done',go(()=>Td.done(x.todoId,{tickLine:false}))):null,
      x.kind==='todo-missing'?btn('Dropped',go(()=>Td.drop(x.todoId))):null,
      x.kind==='todo-missing'?btn('Keep it',go(()=>Td.keep(x.todoId)),{className:'sp-day-quiet'}):null,
-     x.kind==='todo-overdue'||x.kind==='todo-short'||x.kind==='todo-slip'?dateIn('New deadline for '+(Td.get(x.todoId)?.title||'')):null,
+     x.kind==='todo-overdue'||x.kind==='todo-short'||x.kind==='todo-slip'?dateIn((Td.get(x.todoId)?.day&&!Td.get(x.todoId)?.deadline?'New day for ':'New deadline for ')+(Td.get(x.todoId)?.title||'')):null,
      x.kind==='todo-slip'?btn('Make it hard',go(()=>{const t=Td.get(x.todoId);Td.setDeadline(x.todoId,t?.deadline,true);})):null,
      x.kind==='todo-short'?btn('To-dos',()=>S.open('todos')):null,
      ['todo-overdue','todo-check','todo-end'].includes(x.kind)?btn(x.kind==='todo-check'?'Finished':'Done',go(()=>Td.done(x.todoId)),{className:'sp-day-accept'}):null,

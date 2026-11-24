@@ -30,7 +30,7 @@ const T='2026-11-12';
   console.log('PASS turning to-dos on leaves the [] lines already written alone');
 
   // 2. New lines become to-dos: effort, hard deadline, goal tag, parts, people, repeats.
-  await note('Morning pages\n[] an old line from before\n[] NIW cover letter writing 6h nov20! #niw\n    [] gather letters 2h\n[] dinner @Sam fri\n[] call mom every sun');
+  await note('Morning pages\n[] an old line from before\n[] NIW cover letter writing 6h nov20! #niw\n    [] gather letters 2h\n[] dinner @Sam by fri\n[] call mom every sun');
   let list=await todos();
   const niw=list.find(t=>t.title==='NIW cover letter writing'),parts=list.find(t=>t.title==='gather letters'),dinner=list.find(t=>t.title==='dinner');
   assert.ok(niw&&parts&&dinner,JSON.stringify(list));assert.equal(list.length,3,'a repeating line is not a to-do');
@@ -100,7 +100,7 @@ const T='2026-11-12';
   await page.locator('.sp-msg.sp-assistant').filter({hasText:'Done: "gather letters". Ticked in Writing'}).waitFor();
   assert.match(await S(()=>stage2Test.repository.read('log:2026-11-12').find(e=>e.id==='w0').note),/\n    \[x\] gather letters 2h\n/);
   let text=await S(()=>stage2Test.repository.read('log:2026-11-12').find(e=>e.id==='w0').note);
-  await note(text.replace('[] dinner @Sam fri','[x] dinner @Sam fri'));assert.equal((await byTitle('dinner')).status,'done','ticked by hand');
+  await note(text.replace('[] dinner @Sam by fri','[x] dinner @Sam by fri'));assert.equal((await byTitle('dinner')).status,'done','ticked by hand');
   await note(text);assert.equal((await byTitle('dinner')).status,'open','unticked');
   console.log('PASS done from chat ticks the line in its note; a line ticked or unticked by hand closes or reopens its to-do');
 
@@ -123,7 +123,7 @@ const T='2026-11-12';
   text=await S(()=>stage2Test.repository.read('log:2026-11-12').find(e=>e.id==='w0').note);
   await note(text.replace('NIW cover letter writing 6h nov20!','NIW cover letter writing 8h nov21!'));
   let n2=await byTitle('NIW cover letter writing');assert.deepEqual([n2.id,n2.deadline,n2.effort.minutes],[niw.id,'2026-11-21',480],'the same to-do, edited');
-  await note(text.replace('[] dinner @Sam fri\n',''));
+  await note(text.replace('[] dinner @Sam by fri\n',''));
   assert.equal((await byTitle('dinner')).missing,'line');
   assert.ok((await S(()=>PersonalOSSpirit.dayInfo('2026-11-12'))).todos.notices.some(n=>n.kind==='todo-missing'));
   await S(()=>PersonalOSSpirit.todos.drop(PersonalOSSpirit.todos.list().find(t=>t.title==='dinner').id));
@@ -172,7 +172,7 @@ const T='2026-11-12';
 
   // 17. Adjust to another day: the block is created on that day, and the strip says where it went. The To-dos tab plans one too.
   await page.getByRole('tab',{name:'Daily schedule'}).click().catch(()=>{});await strip.waitFor();if(await toggle.getAttribute('aria-expanded')!=='true')await toggle.click();
-  await page.evaluate(()=>PersonalOSSpirit.todos.create('slides writing 1h in 5d'));await reopen();
+  await page.evaluate(()=>PersonalOSSpirit.todos.create('slides writing 1h within 5d'));await reopen();
   const slides=strip.locator('.sp-day-todo').filter({hasText:'slides writing'}).first();await slides.waitFor();
   assert.deepEqual(await slides.getByRole('button').allTextContents(),['✓ Add','Adjust','Not now']);
   await slides.getByRole('button',{name:/^Adjust/}).click();await slides.getByRole('button',{name:'Cancel'}).click();
@@ -187,7 +187,7 @@ const T='2026-11-12';
   assert.ok((await S(()=>stage2Test.repository.read('log-index'))).includes('2026-11-13'));
   const sl=await byTitle('slides writing');assert.deepEqual([sl.activityId,sl.deadline,sl.hard],['admin','2026-11-19',true],'activity, deadline and hard saved from the form');
   assert.ok(await S(()=>stage2Test.repository.read('log:2026-11-13').some(e=>e.startTime==='14:00'&&e.activityId==='admin')),'the block uses the chosen activity');
-  await page.evaluate(()=>PersonalOSSpirit.todos.create('poster writing 30m in 4d'));await reopen();
+  await page.evaluate(()=>PersonalOSSpirit.todos.create('poster writing 30m within 4d'));await reopen();
   const poster=strip.locator('.sp-day-todo').filter({hasText:'poster writing'}).first();await poster.waitFor();await poster.getByRole('button',{name:'Not now: poster writing'}).click();
   await page.waitForFunction(()=>!PersonalOSSpirit.dayInfo('2026-11-12').todos.suggestions.some(x=>x.title==='poster writing'));
   assert.ok(await S(()=>{const t=PersonalOSSpirit.todos.list().find(t=>t.title==='poster writing');return t.skip['2026-11-12']&&PersonalOSSpirit.todos.plan().status[t.id].placed===30;}),'Not now skips today; the work is planned on another day');

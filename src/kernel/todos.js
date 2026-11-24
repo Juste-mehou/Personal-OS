@@ -2,11 +2,14 @@
 // coming days. Pure functions: the app gives them the day's free time and its settings; nothing here
 // reads storage or the clock.
 //
-// Premises: a to-do is effort with an optional deadline. All dates are logical days (YYYY-MM-DD, the
+// Premises: a to-do is effort with an optional day it happens on, or an optional deadline (v0.9.91:
+// a date on its own is the day; only "by", "due", "before", "within", a "!" or end-of-week/month make
+// it a deadline). All dates are logical days (YYYY-MM-DD, the
 // day that starts at the owner's day start); times are minutes of the logical day (day start .. day
 // start + 1440), as everywhere in Spirit. A plan is recomputed from scratch each time: its only
 // state is the effort left and the deadline of each to-do (a receding horizon).
 import { addDays } from './time.js';
+import { splitOffsetOk } from './sessions.js';
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const DAYS = [['sun', 'sunday'], ['mon', 'monday'], ['tue', 'tues', 'tuesday'], ['wed', 'weds', 'wednesday'], ['thu', 'thur', 'thurs', 'thursday'], ['fri', 'friday'], ['sat', 'saturday']];
@@ -16,6 +19,7 @@ const weekdayOfDate = d => new Date(d + 'T12:00:00Z').getUTCDay();
 const tdDayNumber = w => DAYS.findIndex(names => names.includes(w));
 const tdPad = n => String(n).padStart(2, '0');
 const lastOfMonth = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();
+const nextMonday = t => addDays(t, (8 - weekdayOfDate(t)) % 7 || 7);
 const daysBetween = (a, b) => Math.round((Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:00:00Z')) / 864e5);
 
 /* A month and day: this year, or next year when it passed more than a month ago (a date just past
@@ -34,8 +38,11 @@ const DATE_FORMS = [
   [/^(today|tdy)\b/, (m, t) => t],
   [/^tonight\b/, (m, t) => t, { window: 'eve' }],
   [/^(tomorrow|tmrw|tmr|tmw)\b/, (m, t) => addDays(t, 1)],
-  [/^(eow|end of (?:the )?week)\b/, (m, t) => addDays(t, (5 - weekdayOfDate(t) + 7) % 7)],
-  [/^(eom|end of (?:the )?month)\b/, (m, t) => t.slice(0, 8) + tdPad(lastOfMonth(+t.slice(0, 4), +t.slice(5, 7)))],
+  [/^(eow|end of (?:the )?week)\b/, (m, t) => addDays(t, (5 - weekdayOfDate(t) + 7) % 7), { due: true }],
+  [/^(eom|end of (?:the )?month)\b/, (m, t) => t.slice(0, 8) + tdPad(lastOfMonth(+t.slice(0, 4), +t.slice(5, 7))), { due: true }],
+  [new RegExp('^next week,? (?:on )?' + DAY_RE + '\\b'), (m, t) => addDays(nextMonday(t), (tdDayNumber(m[1]) + 6) % 7)],
+  [new RegExp('^(?:on )?' + DAY_RE + ',? (?:of )?next week\\b'), (m, t) => addDays(nextMonday(t), (tdDayNumber(m[1]) + 6) % 7)],
+  [/^next week\b/, (m, t) => nextMonday(t), { week: true }],
   [/^in (\d{1,3}|a|an|one|two|three|four|five|six)\s*(d|days?|w|wks?|weeks?|mo|months?)\b/, (m, t) => {
     const n = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 }[m[1]] ?? +m[1], u = m[2][0];
     if (u === 'd') return addDays(t, n);
@@ -61,15 +68,20 @@ const EFFORT_RE = /(^|\s)~?(\d+(?:[.,]\d+)?)\s?(h|hrs?|hours?)(?:\s?(\d{1,2})\s?
 /**
  * Reads one to-do line's text (what follows the brackets). Returns the fields it found; the rest is
  * the title. `today` is the logical day the line was written.
- * { title, effort (minutes or null), deadline, hard, notBefore, window, at (minutes from midnight
- *   or null), people, goalTag, shape ('whole'|'split'|null), repeat, notes }
+ * { title, effort (minutes or null), day (the day it happens), deadline, hard, notBefore, week (said
+ *   "next week" alone: a window Spirit proposes in), window, at (minutes from midnight or null), people,
+ *   goalTag, shape ('whole'|'split'|null), repeat, notes }
+ * A date on its own is the day; with "by", "due", "before", "until", "within" or a "!" it is a
+ * deadline; two dates ("thu by fri", "thu to fri", "thu-fri", "from thu to fri") are a start and a
+ * deadline.
  */
 export function readTodoText(input, today) {
   const raw = String(input || '').replace(/\s+/g, ' ');
   // Work on a lowercased copy and blank out what is read, so the title keeps the owner's casing.
-  let low = raw.toLowerCase().replace(/[’]/g, "'"), keep = raw;
+  // "within 2 days" is a deadline: read as "by in 2 days", the same length so positions stay aligned.
+  let low = raw.toLowerCase().replace(/[’]/g, "'").replace(/\bwithin (?=\d|a |an |one |two |three |four |five |six )/g, 'by  in '), keep = raw;
   const cut = (start, len) => { low = low.slice(0, start) + ' '.repeat(len) + low.slice(start + len); keep = keep.slice(0, start) + ' '.repeat(len) + keep.slice(start + len); };
-  const out = { title: '', effort: null, deadline: null, hard: false, notBefore: null, window: null, at: null, people: [], goalTag: null, shape: null, repeat: false, notes: [] };
+  const out = { title: '', effort: null, day: null, deadline: null, hard: false, week: false, notBefore: null, window: null, at: null, people: [], goalTag: null, shape: null, repeat: false, notes: [] };
 
   for (const m of [...low.matchAll(/(^|\s)@([\p{L}][\p{L}\p{N}._-]*)/gu)]) { out.people.push(raw.substr(m.index + m[1].length + 1, m[2].length).replace(/[._-]+$/, '')); cut(m.index + m[1].length, m[2].length + 1); }
   const tag = low.match(/(^|\s)#([\p{L}\p{N}_-]+)/u); if (tag) { out.goalTag = tag[2]; cut(tag.index + tag[1].length, tag[2].length + 1); }
@@ -96,12 +108,25 @@ export function readTodoText(input, today) {
     const minutes = ef[2] != null ? Math.round(parseFloat(ef[2].replace(',', '.')) * 60) + (+(ef[4] || 0)) : +ef[6];
     if (minutes >= 5 && minutes <= 100 * 60) { out.effort = minutes; cut(ef.index + lead.length, ef[0].length - lead.length); } }
 
-  // Deadline: the first date expression, with an optional "by", "due", "before" or "until".
-  for (let i = 0; i < low.length; i++) {
-    if (i > 0 && !/[\s,(]/.test(low[i - 1])) continue;
+  // Dates: the first is the day (or a deadline when a deadline word comes before it); a second one
+  // after a deadline or range word is the deadline, and the first then becomes the start.
+  const found = [];
+  for (let i = 0; i < low.length && found.length < 2; i++) {
+    if (i > 0 && !/[\s,(\-–]/.test(low[i - 1])) continue;
     const d = readDateAt(low.slice(i), today); if (!d) continue;
-    let start = i; const before = low.slice(0, i).match(/(by|due|before|until|till|deadline)\s*:?\s*$/); if (before) start = before.index;
-    out.deadline = d.date; if (d.window) out.window = d.window; cut(start, i - start + d.length); break;
+    let start = i, word = null; const before = low.slice(0, i).match(/(by|due|before|until|till|deadline|to|through|thru|[-–])\s*:?\s*$/);
+    if (before) { const w = before[1], range = /^(to|through|thru|[-–])$/.test(w);
+      if (!range || found.length || out.notBefore) { word = range ? 'range' : 'due'; start = before.index; } }
+    if (found.length && !word) break;
+    found.push({ ...d, word }); cut(start, i - start + d.length); i += d.length - 1;
+  }
+  const [first, second] = found;
+  if (first) {
+    if (first.window) out.window = first.window;
+    if (second) { out.notBefore = out.notBefore || first.date; out.deadline = second.date; }
+    else if (first.week && !first.word && !out.hard) { out.week = true; out.notBefore = out.notBefore || first.date; out.deadline = addDays(first.date, 4); }
+    else if (first.word || first.due || out.hard || out.notBefore) out.deadline = first.date;
+    else out.day = first.date;
   }
 
   // Time of day.
@@ -157,6 +182,46 @@ export function findTodoLine(writing, fingerprint, title) {
     const a = words(readTodoText(t.text, '2000-01-01').title), b = words(title); if (!a.size || !b.size) return;
     const j = [...a].filter(w => b.has(w)).length / new Set([...a, ...b]).size; if (j >= 0.6 && j > score) { best = i; score = j; } });
   return best;
+}
+
+/**
+ * Where a to-do that has its day goes on that day (v0.9.91). rows: the day's entries as
+ * [{ id, start, end, locked, anchored, todo }] in logical minutes; minutes; at (the fixed start, logical,
+ * or null); win ([lo, hi] logical, or null); after (the earliest start, now + 5 today); dayStart; dayEnd.
+ * Returns
+ *   { start, mode: 'add' } in free time;
+ *   { start, mode: 'inside', hostId, offset } inside one entry that can give the time (not locked, not
+ *     anchored to a calendar or a rule, not another to-do's block), nothing else moving;
+ *   { start, mode: 'split' } at a fixed time over entries that can move later, none of them fixed;
+ *   { blocked: [ids], start, past? } when a locked or anchored entry is in the way, there is no room or
+ *     the time has passed: Spirit then proposes instead of adding.
+ */
+export function todoDaySlot({ rows, minutes: m, at = null, win = null, after = -Infinity, dayStart = 0, dayEnd = dayStart + 1440 }) {
+  const lo = Math.max(win ? win[0] : dayStart, after, dayStart), hi = Math.min(win ? win[1] : dayEnd, dayEnd);
+  const busy = (rows || []).filter(r => r.end > r.start).sort((a, b) => a.start - b.start || a.end - b.end);
+  const fixed = r => !!(r.locked || r.anchored || r.todo), over = (s, e) => busy.filter(r => r.start < e && r.end > s);
+  const inside = (r, s) => !fixed(r) && s >= r.start && s + m <= r.end && over(s, s + m).length === 1 && splitOffsetOk(r.end - r.start, m, s - r.start) ? { start: s, mode: 'inside', hostId: r.id, offset: s - r.start } : null;
+  if (!(m > 0)) return { blocked: [], start: at };
+  if (at != null) {
+    const s = at, e = at + m;
+    if (s < after) return { blocked: [], start: s, past: true };
+    if (s < dayStart || e > dayEnd) return { blocked: [], start: s };
+    const hit = over(s, e);
+    if (!hit.length) return { start: s, mode: 'add' };
+    const hard = hit.filter(fixed); if (hard.length) return { blocked: hard.map(r => r.id), start: s };
+    if (hit.length === 1) { const x = inside(hit[0], s); if (x) return x; }
+    /* Cut where it starts; what it covers, and what follows while it collides, moves later. Nothing fixed may move. */
+    const host = hit.find(r => r.start < s && r.end > s); let cursor = e;
+    for (const r of busy) { if (r === host || r.start < s) continue; if (r.start >= cursor && !hit.includes(r)) break;
+      if (fixed(r)) return { blocked: [r.id], start: s }; cursor = Math.max(cursor, r.start) + (r.end - r.start); }
+    if (cursor > dayEnd) return { blocked: [], start: s };
+    return { start: s, mode: 'split' };
+  }
+  let t = lo;
+  for (const r of busy) { if (r.end <= t) continue; if (r.start >= hi) break; if (Math.min(r.start, hi) - t >= m) return { start: t, mode: 'add' }; t = Math.max(t, r.end); }
+  if (hi - t >= m) return { start: t, mode: 'add' };
+  for (const r of busy) { const s = Math.min(r.end, hi) - m; if (s < lo) continue; const x = inside(r, s); if (x) return x; }
+  return { blocked: busy.filter(r => fixed(r) && r.end > lo && r.start < hi).map(r => r.id), start: null };
 }
 
 /* ── planning ─────────────────────────────────────────────────────────────── */
