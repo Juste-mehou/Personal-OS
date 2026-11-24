@@ -1,0 +1,76 @@
+# Anki in the OS (v0.9.95, migration 046)
+
+The Anki tab replaces the Anki app for the owner's reviewing: the decks continue exactly where
+they were, and a review works the way it did (reveal, Again / Hard / Good / Easy with the next
+interval shown, back to the previous card, edit mid-review, Anki's keys). Spirit does not read
+these records yet; its lookups come later, on top of the same records.
+
+## Premises
+
+1. **A card's schedule is a fact of its own.** Type, queue, due, interval, ease, lapses and steps
+   left are kept exactly as Anki stores them, with the whole review history (`[id ms, button,
+   ivl, lastIvl, factor, ms, kind]`, Anki's own seven values). So an imported card is due on the
+   same day as in Anki and moves the same way when answered.
+2. **The scheduler is Anki's.** `src/kernel/anki.js` transcribes the v3 SM-2 rules from Anki's
+   `rslib/src/scheduler` (states, learning steps, review intervals, fuzz ranges, the day boundary
+   at the rollover hour, deck limits, the interleaving of new cards). Its tests carry Anki's own
+   test vectors. FSRS is not implemented; the presets keep the FSRS parameters they had, for later.
+3. **Two kinds of note.** A *cloze* note (text with `{{c1::…}}` deletions, extra text on the back)
+   and an *image occlusion* note (one image, masks with normalized coordinates, "hide all, guess
+   one" or "hide one"). Every Anki note type becomes one of them at import: Basic becomes
+   `front<br>{{c1::back}}`; a reversed pair becomes `{{c1::A}}<br>{{c2::B}}` on one note, each
+   direction keeping its own card and history (front-to-back is c2); type-the-answer becomes a
+   plain cloze; the Image Occlusion Enhanced add-on's one-note-per-mask notes are grouped by image.
+4. **One synced record set.** Collection key `anki-v1` (account scope), object records: `meta`
+   (creation time, rollover, learn-ahead), `deck:<id>`, `preset:<id>`, `note:<id>`, `card:<id>`.
+   Ids are Anki's; new notes and cards get millisecond ids too, so a later export to Anki stays
+   possible. Migration 046 lets the server accept them (`ankiRecord`, up to 400 KB each).
+5. **Media are bytes, not records.** Images and sounds live in this device's IndexedDB
+   (`personal-os-anki-media`) under their Anki file names, filled by the import (only files the
+   notes reference). A device without them shows the text and says the image is not on this
+   device; importing the media export there fills them. A shared bucket is a later step.
+6. **Nothing is lost on a second import.** Histories unite by review id; the side with the latest
+   review keeps the card's state; a note is replaced when Anki's copy is newer.
+
+## Import
+
+File › Export › Anki Collection Package in Anki (sync first). The tab reads the zip in the
+browser: the new format (`collection.anki21b`, zstd) through `fzstd`, legacy packages
+(`collection.anki21`/`.anki2`) directly, both through `sql.js`; the two libraries load on demand
+from `vendor/anki/` next to the hosted app (like pdf.js). Anki's `COLLATE unicase` is blanked in
+the schema text before opening (same length, so the file stays valid). Deck options and deck kinds
+are decoded from Anki's protobuf (`deck_config.proto`, `decks.proto`) by a small reader.
+
+The owner's real export (1,176 notes, 1,657 cards, 13,073 reviews on existing cards; 84,000 more
+belong to deleted cards and are not imported) converts in about 80 ms in Node and 1.1 s in the
+browser including media bookkeeping; every card was checked field by field against its SQLite row
+(`tests/anki-import-real.mjs`, run when `ANKI_COLPKG` points at an export).
+
+## The screen
+
+- **Decks**: the tree with new / learning / due counts computed with Anki's limits (a subdeck's
+  allowance is the minimum along its deck chain; reviews also cap new cards; interday learning
+  counts as reviews). Tap a deck to study it and its subdecks.
+- **Review**: Space or Enter reveals, 1–4 answer (Space after reveal is Good), Ctrl+Z or
+  "Previous" goes back one card (the card's row is restored and the review entry removed), E or
+  "Edit" opens the note. Learning cards come back within the session when their time comes, or
+  up to 20 minutes early when nothing else is left (Anki's learn-ahead).
+- **Editor**: cloze text with a "[…] New cloze" button (Ctrl+Shift+C wraps the selection; Alt
+  reuses the number), extra, deck, tags, a preview of every card's front; or an image with masks
+  drawn by dragging. Saving makes a card for every deletion or mask that has none; cards whose
+  deletion was removed are kept and show the whole text, as Anki keeps them.
+- **Browse**: plain-text search over text, extra, tags and deck; each row shows the cards' state.
+
+## Writes and speed
+
+A commit re-encodes the whole workspace (about 150 ms with a real collection), so an answer
+updates the screen at once and the record is committed about 120 ms later; successive answers
+coalesce; hiding or closing the tab flushes. The cached model is patched in place, so every
+screen sees the change before the commit lands. Measured: 14 ms per answer on the owner's
+"Must deck every morning".
+
+## Not in this release
+
+Suspend, bury, flags, custom study, statistics, filtered decks, FSRS, MathJax rendering (two
+notes use it; the markup shows as text), typing the answer, cloud sync of media, per-deck options
+editing (presets are imported and used, not edited), export back to Anki.

@@ -30,6 +30,11 @@ if (!test) {
 for (const where of test ? [dist] : [path.join(dist, 'site'), dist]) {
   const dir = path.join(where, 'vendor', 'pdfjs');mkdirSync(dir, { recursive: true });
   for (const f of ['pdf.min.mjs', 'pdf.worker.min.mjs']) cpSync(path.join(ROOT, 'node_modules/pdfjs-dist/build', f), path.join(dir, f));
+  // The Anki import (sql.js and the zstd decoder) loads the same way, from vendor/anki.
+  const anki = path.join(where, 'vendor', 'anki');mkdirSync(anki, { recursive: true });
+  cpSync(path.join(ROOT, 'node_modules/sql.js/dist/sql-wasm.js'), path.join(anki, 'sql-wasm.js'));
+  cpSync(path.join(ROOT, 'node_modules/sql.js/dist/sql-wasm.wasm'), path.join(anki, 'sql-wasm.wasm'));
+  cpSync(path.join(ROOT, 'node_modules/fzstd/umd/index.js'), path.join(anki, 'fzstd.js'));
 }
 console.log(name, version, build, Buffer.byteLength(html), 'bytes');
 

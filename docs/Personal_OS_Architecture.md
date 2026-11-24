@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.57, November 12, 2026 (owner to-dos: [] lines planned by deadline and goal, with suggestions, swaps and calibration; v0.9.68)
+**Revision:** 6.58, November 24, 2026 (Anki in the OS: decks, review, editor, Browse, import with history; section 11.4; migration 046)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -711,6 +711,10 @@ Companions ask questions when they need information or a decision (section 8.5).
 6. **Learn (v0.9.74).** Each answer sent is kept as a record (Spirit's draft, what went to the companion, the edits taken, the final answer, and how much of Spirit's draft was kept). With the local model, Spirit then writes 0 to 3 short notes about the owner from it, preferring notes that explain what the owner changed, and marks which earlier notes it confirms or contradicts (learning latent preferences from user edits: Gao et al., 2024, CIPHER). A note contradicted twice is retired; an answer taken back with Undo is not learned from. Notes and records sync between the owner's devices and are never sent to companions. **What I've learned** (Companions tab) lists every note with where it came from, Edit and Forget, and how much of Spirit's drafts the owner kept over the last ten answers against the ten before: the measure of whether the learning works.
 
 "Local" is precise: Spirit's reasoning runs on the owner's device or the owner's own computer. Its learned state syncs through the owner's own Supabase project like all other personal data. Nothing goes to a third party through Spirit unless the owner sends it.
+
+### 11.4 Anki (v0.9.95)
+
+Spaced repetition lives in the OS as an **Anki tab** (docs/ANKI.md): the owner's decks, imported from an Anki export with every card's schedule and review history, reviewed with Anki's own v3 scheduler transcribed into the kernel (`src/kernel/anki.js`). Two note kinds, cloze and image occlusion, cover every Anki note type. The records (`anki-v1`: meta, decks, presets, notes, cards with history) follow the record substrate and sync through migration 046; media bytes stay on the device that imported them until a bucket is added. Spirit's lookups over these records (what is due, what keeps failing, what was reviewed) are a later step, once the tab has been used.
 
 ## 12. Interface
 
