@@ -67,3 +67,7 @@
 .ak-editor button{font:13px var(--font);padding:7px 12px;border-radius:var(--rad);border:1px solid var(--border2);background:var(--bg);color:var(--text);cursor:pointer}
 .ak-editor .ak-primary{background:#2d7ff9;border-color:#2d7ff9;color:#fff}.ak-editor .ak-danger{color:var(--red-tc);border-color:var(--red-tc)}
 @media(max-width:600px){.ak-shell{padding:0 12px 32px}.ak-face{font-size:19px;padding:18px 2px}.ak-four{gap:6px}.ak-ans{min-height:60px}.ak-review-bar .ak-review-tools button{padding:7px 9px}.ak-editor{padding:0}.ak-editor-panel{min-height:100%;border-radius:0}.ak-editor textarea,.ak-editor input{font-size:16px}}
+.ak-gear{min-width:32px;width:32px;height:32px;padding:0!important;border-color:transparent!important;background:transparent!important;color:var(--text3);font-size:15px;flex-shrink:0}.ak-deck:hover .ak-gear,.ak-gear:focus-visible{color:var(--text)}
+.ak-menu{position:absolute;z-index:12600;min-width:160px;background:var(--bg);border:1px solid var(--border2);border-radius:var(--rad);box-shadow:0 6px 24px rgba(0,0,0,.14);padding:4px;display:flex;flex-direction:column}
+.ak-menu button{font:13px var(--font);text-align:left;padding:8px 12px;border:0;border-radius:4px;background:transparent;color:var(--text);cursor:pointer}.ak-menu button:hover,.ak-menu button:focus-visible{background:var(--bg2);outline:none}.ak-menu .ak-danger{color:var(--red-tc)}
+.ak-editor .ak-cloze-tools select{flex:1}
