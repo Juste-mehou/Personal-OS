@@ -153,6 +153,8 @@ const PersonalOSAnki=(()=>{
    for(const mask of note.masks||[]){if(mask.shape!=='pending'||!mask.file)continue;let svg=masks.get(mask.file);if(!svg){const f=await Media.get(mask.file).catch(()=>null);if(f)svg=new TextDecoder().decode(f.bytes);}if(!svg)continue;
     const parsed=svgMasks(svg);const own=parsed.active>=0?parsed.masks[parsed.active]:parsed.masks[0];if(own)Object.assign(mask,own);}}
   progress('Saving…');ensureBase();const merged=K.ankiMergeRecords(raw_(),records);
+  // An import changes thousands of records at once: tell sync so it sends them in parts instead of pausing.
+  const changed=Object.keys(merged.records).length+8;if(typeof stage2Sync!=='undefined'&&stage2Sync?.expectBulk)await stage2Sync.expectBulk(changed,'Anki import');
   // Keep the OS's meta if the collection is already there (the same creation time, so the same day count).
   write(merged.records,[],{now:true});
   return {report,merge:merged.report,media:{stored,missing:missing.length,missingNames:missing.slice(0,10)}};}
@@ -188,10 +190,20 @@ const PersonalOSAnki=(()=>{
   /* Decks: the tree with today's counts; tap a deck to study it. */
   renderDecks(body){const m=model();if(!m.meta||!m.cards.length){body.append(h('div',{class:'ak-card'},h('h4',{text:'Bring your Anki collection here'}),h('p',{class:'ak-muted',text:'In Anki: sync, then File › Export › Anki Collection Package (.colpkg), with "Include media" ticked if your cards have images or sounds. Every card keeps its due date, interval and review history. Importing the same collection again merges; nothing is counted twice.'}),this.importButton()));}
    if(!m.cards.length)return;
+   /* An import made before sync knew about bulk changes leaves sync paused: offer to send it now. */
+   const sync=typeof stage2Sync!=='undefined'?stage2Sync:null;
+   if(sync&&sync.status==='Sync paused'&&/more than 1,000 records/.test(sync.error?.message||'')){const n=Object.keys(raw()).length+8;
+    body.append(h('div',{class:'ak-card ak-paused',role:'status'},h('h4',{text:'Cloud sync is paused'}),h('p',{text:'The import changed '+n+' records at once, more than sync sends unannounced. They are safe on this device. Send them to the cloud in parts?'}),
+     h('button',{type:'button',class:'ak-primary',onclick:async e=>{e.target.disabled=true;try{await sync.expectBulk(n,'Anki import');sync.error=null;sync.status='Changes pending';sync.emit();await sync.sync();}catch(err){e.target.disabled=false;}this.render();},text:'Send the Anki records now'})));}
    const t=timing(m),rows=h('div',{class:'ak-decks',role:'list'});
    const counts=new Map();for(const d of m.decks){const q=K.ankiBuildQueue({cards:m.cards,decks:m.decks,presets:m.presets,rootId:d.id,timing:t,learnAhead:m.meta.learnAhead||1200,random:()=>0.5});counts.set(d.id,q.counts);}
+   /* A deck with subdecks folds: ▸ hides them (its counts already include theirs). Folds are kept per device. */
+   const collapsed=this.collapsed(),names=new Set(m.decks.map(d=>d.name));
    for(const d of m.decks){const depth=d.name.split('::').length-1,c=counts.get(d.id),leaf=d.name.split('::').pop(),total=c.newCards+c.learning+c.review;
-    const row=h('div',{class:'ak-deck',role:'listitem',style:'padding-left:'+(12+depth*18)+'px'},
+    if(K.ankiDeckParents(d.name).some(p=>collapsed.has(p)))continue;
+    const hasChildren=m.decks.some(x=>x.name.startsWith(d.name+'::')),folded=collapsed.has(d.name);
+    const row=h('div',{class:'ak-deck',role:'listitem',style:'padding-left:'+(4+depth*18)+'px'},
+     hasChildren?h('button',{type:'button',class:'ak-fold','aria-label':(folded?'Show':'Hide')+' the subdecks of '+d.name,'aria-expanded':String(!folded),onclick:()=>{const set=this.collapsed();if(folded)set.delete(d.name);else set.add(d.name);this.saveCollapsed(set);this.render();},text:folded?'▸':'▾'}):h('span',{class:'ak-fold ak-fold-none'}),
      h('button',{type:'button',class:'ak-deck-name',onclick:()=>this.study(d.id),'aria-label':'Study '+d.name,text:leaf}),
      h('span',{class:'ak-counts','aria-label':c.newCards+' new, '+c.learning+' learning, '+c.review+' to review'},h('b',{class:'ak-c-new',text:c.newCards}),h('b',{class:'ak-c-learn',text:c.learning}),h('b',{class:'ak-c-review',text:c.review})));
     if(!total)row.classList.add('ak-deck-done');rows.append(row);}
@@ -199,6 +211,8 @@ const PersonalOSAnki=(()=>{
    const tools=h('div',{class:'ak-tools'},h('button',{type:'button',onclick:()=>this.openEditor(null),text:'+ Add card'}),this.importButton('Import another export'),h('button',{type:'button',onclick:()=>this.deckDialog(),text:'New deck'}));
    body.append(tools);
    if(this.lastResult){body.append(this.resultCard(this.lastResult));}},
+  collapsed(){try{return new Set(JSON.parse(localStorage.getItem('pos:anki:collapsed')||'[]'));}catch{return new Set();}},
+  saveCollapsed(set){try{localStorage.setItem('pos:anki:collapsed',JSON.stringify([...set]));}catch{}},
   importButton(label='Import .colpkg'){const input=h('input',{type:'file',accept:'.colpkg,.apkg,application/zip',style:'display:none','aria-label':'Anki package'});
    const btn=h('button',{type:'button',class:'ak-primary',onclick:()=>input.click(),text:label});const status=h('span',{class:'ak-muted',role:'status','aria-live':'polite'});
    input.onchange=async()=>{const file=input.files?.[0];if(!file)return;btn.disabled=true;try{const bytes=new Uint8Array(await file.arrayBuffer());const result=await importPackage(bytes,text=>{status.textContent=text;});this.lastResult={...result,file:file.name,at:now()};status.textContent='';this.render();}catch(e){status.textContent='Import failed: '+(e.message||e);btn.disabled=false;}};

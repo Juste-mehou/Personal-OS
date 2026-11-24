@@ -110,9 +110,15 @@ class SyncCoordinator{
    await this.store.flush();context=await this.store.context();state=context.state;
    const blocked=this.blocked(context),diff=this.store.differences(context.base).filter(m=>!blocked.has(m.identity));
    if(!diff.length)break;
-   if(diff.length>1000)throw new SyncProblem('Sync paused: more than 1,000 records changed together. A backup download does not clear this pause. Restore a trusted backup through Data & migration, or review the pending changes before syncing.',{fatal:true});
-   const mutations=diff.map(m=>{const [entityType,id]=JSON.parse(m.identity);return{entityType,id,expectedRevision:m.expectedRevision,row:m.row};});
-   const record=await this.immutable('apply',state,mutations),receipt=await this.send(record,state);await this.consume(receipt,state,record);
+   /* More than 1,000 records at once is either an accident (a bad restore) or a declared bulk change
+      (an Anki import). Undeclared, sync pauses; declared, the change goes up in server-sized parts
+      (at most 1,000 records and under 2 MB each; collection scaffolds first), and the declaration
+      is spent once everything is acknowledged. */
+   const allowance=await this.store.get('meta','bulk-allowance');
+   if(diff.length>1000&&!(allowance&&diff.length<=allowance.count))throw new SyncProblem('Sync paused: more than 1,000 records changed together. A backup download does not clear this pause. Restore a trusted backup through Data & migration, or review the pending changes before syncing.',{fatal:true});
+   const mutations=diff.map(m=>{const [entityType,id]=JSON.parse(m.identity);return{entityType,id,expectedRevision:m.expectedRevision,row:m.row};}).sort((a,b)=>(a.entityType==='collectionStructure'?0:1)-(b.entityType==='collectionStructure'?0:1));
+   for(const part of SyncCoordinator.parts(mutations)){const record=await this.immutable('apply',state,part),receipt=await this.send(record,state);await this.consume(receipt,state,record);context=await this.store.context();state=context.state;}
+   if(allowance&&diff.length>1000)await this.store.remove('meta','bulk-allowance');
   }
   const head=await this.rpc('status',state);state=await this.download((await this.store.context()).state,head.head);
   await this.store.flush();context=await this.store.context();const pending=this.store.differences(context.base);
@@ -129,6 +135,9 @@ class SyncCoordinator{
    await this.store.mergeRemote(receipt.records,state,{acknowledgement:true,clearOperation:true});
   }else{await this.store.mergeRemote(receipt.records,state,{clearOperation:true});}
  }
+ // Declare that up to `count` records are about to change together on purpose (kept until spent).
+ async expectBulk(count,reason){await this.store.put('meta',{key:'bulk-allowance',count:Math.max(0,Math.round(count)),reason:String(reason||''),at:new Date().toISOString()});}
+ static parts(mutations,{maxCount=1000,maxBytes=1900000}={}){const out=[];let part=[],bytes=0;for(const m of mutations){const size=JSON.stringify(m).length;if(part.length&&(part.length>=maxCount||bytes+size>maxBytes)){out.push(part);part=[];bytes=0;}part.push(m);bytes+=size;}if(part.length)out.push(part);return out;}
  sync(){if(this.running)return this.running;clearTimeout(this.timer);this.running=this.pass().catch(error=>{this.error=error.localEdit?null:error;this.status=error.localEdit?'Changes pending':error.status===401?'Sign in required':error.fatal?'Sync paused':'Offline or server unavailable';this.emit();if(!error.fatal&&!this.stopped){const delay=error.delay||Math.min(300000,2000*2**this.attempt++)*(0.75+Math.random()/2);this.timer=setTimeout(()=>this.sync(),delay);}throw error;}).finally(()=>{this.running=null;});return this.running;}
  schedule(){if(this.stopped||this.running)return;if(!this.firstPending)this.firstPending=Date.now();clearTimeout(this.timer);this.timer=setTimeout(()=>{this.firstPending=null;this.sync().catch(()=>{});},Math.max(0,Math.min(2000,15000-(Date.now()-this.firstPending))));}
  start(){this.unsubscribe=this.store.subscribe(()=>{if(!this.store.pending&&!this.store.syncApplying&&!this.store.error)this.schedule();});this.interval=setInterval(()=>{if(document.visibilityState==='visible')this.sync().catch(()=>{});},60000);this.online=()=>this.sync().catch(()=>{});window.addEventListener('online',this.online);this.resume=()=>{if(document.visibilityState==='visible')this.online();};document.addEventListener('visibilitychange',this.resume);this.online();}
