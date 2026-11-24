@@ -17,12 +17,13 @@ const Stage2DayNav={
   return Math.abs(dx)>=60&&Math.abs(dx)>Math.abs(dy)*2&&dt<=700?(dx<0?1:-1):0;},
  use(ref,go){const latest=g.useRef(go);latest.current=go;
   g.useEffect(()=>{const onKey=e=>Stage2DayNav.key(e,d=>latest.current(d));document.addEventListener('keydown',onKey);
-   const el=ref.current;let start=null;
-   const down=e=>{if(e.touches.length!==1||Stage2DayNav.busy(e.target)||Stage2DayNav.sideways(e.target,el)||window.Stage2Split?.drag?.armed){start=null;return;}const t=e.touches[0];start={x:t.clientX,y:t.clientY,t:Date.now()};};
+   /* Listened to on the page and checked against the day's element as it is now, so a re-rendered day keeps it. */
+   let start=null;
+   const down=e=>{const el=ref.current;if(e.touches.length!==1||!el||!el.contains(e.target)||Stage2DayNav.busy(e.target)||Stage2DayNav.sideways(e.target,el)||window.Stage2Split?.drag?.armed){start=null;return;}const t=e.touches[0];start={x:t.clientX,y:t.clientY,t:Date.now()};};
    const up=e=>{if(!start)return;const t=e.changedTouches[0],d=Stage2DayNav.swipe(start,{x:t.clientX,y:t.clientY,t:Date.now()});start=null;if(d)latest.current(d);};
    const cancel=()=>{start=null;};
-   el?.addEventListener('touchstart',down,{passive:true});el?.addEventListener('touchend',up,{passive:true});el?.addEventListener('touchcancel',cancel,{passive:true});
-   return ()=>{document.removeEventListener('keydown',onKey);el?.removeEventListener('touchstart',down);el?.removeEventListener('touchend',up);el?.removeEventListener('touchcancel',cancel);};},[]);}
+   document.addEventListener('touchstart',down,{passive:true});document.addEventListener('touchend',up,{passive:true});document.addEventListener('touchcancel',cancel,{passive:true});
+   return ()=>{document.removeEventListener('keydown',onKey);document.removeEventListener('touchstart',down);document.removeEventListener('touchend',up);document.removeEventListener('touchcancel',cancel);};},[]);}
 };
 window.Stage2DayNav=Stage2DayNav;
 

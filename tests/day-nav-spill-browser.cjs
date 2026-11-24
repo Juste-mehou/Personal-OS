@@ -61,8 +61,9 @@ const E=(id,date,a,t,m,x={})=>({id,date,activityId:a,startTime:t,durationMin:m,r
    for(let k=1;k<=5;k++)await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:pt(Math.round(x0+(x1-x0)*k/5),Math.round(y0+(y1-y0)*k/5))});
    await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await page.waitForTimeout(150);};
   const box=await page.locator('[data-pos-day]').boundingBox(),y=Math.round(box.y+Math.min(box.height/2,200));
-  await swipe(320,y,100,y+10);assert.equal(await day(page),'2026-11-19','swipe left: next day');
-  await swipe(80,y,320,y-8);await swipe(80,y,320,y);assert.equal(await day(page),'2026-11-17','swipe right twice: two days back');
+  const at=d=>page.waitForFunction(d=>document.querySelector('[data-pos-day]')?.dataset.posDay===d,d,{timeout:5000});
+  await swipe(320,y,100,y+10);await at('2026-11-19');
+  await swipe(80,y,320,y-8);await at('2026-11-18');await swipe(80,y,320,y);await at('2026-11-17');
   await swipe(200,y,215,y-200);assert.equal(await day(page),'2026-11-17','vertical: no change');
   console.log('PASS on a phone, swiping left goes to the next day and right to the day before; scrolling does not');
   await ctx.close();
