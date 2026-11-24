@@ -33,5 +33,18 @@ const Stage2EntryForms={idleMs:10*60000,seen:new WeakMap(),touched:new WeakMap()
  /* For Spirit: editors that could not close by themselves. */
  pending(){for(const id of [...this.attention.keys()])if(![...document.querySelectorAll('[data-pos-entry-form]')].some(x=>x.dataset.posEntryForm===id))this.attention.delete(id);return [...this.attention.values()];},
  show(id){const f=[...document.querySelectorAll('[data-pos-entry-form]')].find(x=>x.dataset.posEntryForm===id);if(!f)return false;f.scrollIntoView({block:'center'});f.querySelector('input,textarea,select')?.focus({preventScroll:true});return true;}};
+/* Closing with ✕ asks first when something was written (v0.9.92): typed or changed in this editor, or a
+   new entry brought back by a reload (its draft held what was written before). Picking an activity
+   alone is not writing, so an editor opened by mistake still closes at once. */
+Stage2EntryForms.askBeforeClose=function({edited,restored,isNew}){return !!edited||!!(restored&&isNew);};
+Stage2EntryForms.saveButton=function(form){return [...(form?.querySelectorAll('button')||[])].find(b=>/^(Update entry|Save entry|Save duplicate|Save changes)$/.test(b.textContent.trim())&&!b.disabled)||null;};
+function Stage2CloseAsk({isNew,form,onKeep,onDiscard}){const keep=g.useRef(null),[canSave,setCanSave]=g.useState(false);
+ g.useLayoutEffect(()=>{setCanSave(!!Stage2EntryForms.saveButton(form.current));keep.current?.focus();},[]);
+ return g.createElement('div',{role:'alertdialog','aria-label':'Close without saving?',className:'pos-close-ask',onKeyDown:e=>{if(e.key==='Escape'){e.stopPropagation();onKeep();}}},
+  g.createElement('p',null,g.createElement('b',null,'Close without saving?'),' ',isNew?'This entry and what you wrote in it will be lost.':'Your changes to this entry will be lost.'),
+  g.createElement('div',{className:'pos-close-ask-actions'},
+   g.createElement('button',{type:'button',ref:keep,className:'pos-close-keep',onClick:onKeep},'Keep editing'),
+   canSave?g.createElement('button',{type:'button',onClick:()=>{const b=Stage2EntryForms.saveButton(form.current);onKeep();b?.click();}},isNew?'Save and close':'Save changes'):null,
+   g.createElement('button',{type:'button',className:'pos-close-discard',onClick:onDiscard},'Discard')));}
 window.Stage2EntryForms=Stage2EntryForms;
 if(typeof document!=='undefined')setTimeout(()=>Stage2EntryForms.install(),0);

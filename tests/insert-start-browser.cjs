@@ -17,7 +17,7 @@ const E=(id,a,t,m,x={})=>({id,date:'2026-11-18',activityId:a,startTime:t,duratio
   const start=async row=>{await page.locator('#entryrow-'+row).evaluate(x=>x.scrollIntoView({block:'center'}));
    await page.locator('#entryrow-'+row).locator('xpath=..').getByTitle('Insert entry here').click();
    const form=page.locator('[data-pos-entry-form=new]');await form.waitFor();await form.getByRole('combobox',{name:'Search activities'}).fill('read');await page.keyboard.press('Enter');
-   const v=await form.locator('input[type=time]').first().inputValue();await form.getByRole('button',{name:'✕'}).first().click();await form.waitFor({state:'detached'});return v;};
+   const v=await form.locator('input[type=time]').first().inputValue();await form.getByRole('button',{name:'Close'}).first().click();await form.waitFor({state:'detached'});return v;};
   assert.equal(await start('n'),'19:00','between the two: where the entry above ends');
   assert.equal(await start('s'),'06:30','before the first: the start of the day (v0.9.89; it was that entry\'s own start)');
   assert.equal(errors.length,0,errors.join('\n'));
