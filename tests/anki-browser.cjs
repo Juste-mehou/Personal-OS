@@ -116,6 +116,28 @@ async function syntheticPackage(){
   // 8b. Image Occlusion Enhanced masks: the card's own shape (qshape) in an SVG of the image's size becomes a normalized rectangle.
   const masks=await page.evaluate(()=>PersonalOSAnki.svgMasks('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400"><g><rect class="qshape" x="80" y="100" width="160" height="50" fill="#FFEBA2"/><ellipse class="ashape" cx="600" cy="300" rx="50" ry="25"/></g></svg>'));
   assert.equal(masks.active,0);assert.deepEqual(masks.masks[0],{shape:'rect',x:0.1,y:0.25,w:0.2,h:0.125});assert.deepEqual(masks.masks[1],{shape:'ellipse',x:0.6875,y:0.6875,w:0.125,h:0.125});
+  // 8c. The gear menu: Rename (subdecks follow), Options (preset values apply to counts), Export (a round trip through a fresh page), Delete.
+  await tab.getByRole('button',{name:'Actions for Stats::SEM'}).click();await page.getByRole('menuitem',{name:'Rename'}).waitFor();
+  page.once('dialog',d=>d.accept('Stats::Psychometrics'));await page.getByRole('menuitem',{name:'Rename'}).click();await deckRow('Stats::Psychometrics').waitFor();
+  assert.equal(await deckRow('Stats::SEM').count(),0);assert.equal((await page.evaluate(()=>Object.values(stage2Test.repository.read('anki-v1')).filter(c=>c.noteId&&c.deckId==='3').length)),3,'cards stay in the renamed deck');
+  await tab.getByRole('button',{name:'Actions for Stats',exact:true}).click();await page.getByRole('menuitem',{name:'Options'}).click();
+  const opts=page.getByRole('dialog',{name:'Options for Stats'});await opts.waitFor();assert.match(await opts.textContent(),/Used by 3 decks/);
+  await opts.getByLabel('Maximum reviews per day').fill('1');await opts.getByLabel('Learning steps (minutes, e.g. 1 10)').fill('2 15');await opts.getByRole('button',{name:'Save'}).click();await opts.waitFor({state:'detached'});
+  const preset=await page.evaluate(()=>stage2Test.repository.read('anki-v1')['preset:1']);assert.equal(preset.reviewsPerDay,1);assert.deepEqual(preset.learnSteps,[2,15]);
+  assert.equal(await deckRow('Default').locator('.ak-counts').textContent(),'000');
+  const [download]=await Promise.all([page.waitForEvent('download'),(async()=>{await tab.getByRole('button',{name:'Actions for Stats',exact:true}).click();await page.getByRole('menuitem',{name:'Export'}).click();})()]);
+  const exported=path.join(require('os').tmpdir(),'pos-anki-export.apkg');await download.saveAs(exported);assert.equal(download.suggestedFilename(),'Stats.apkg');
+  await tab.getByText(/Exported 3 notes and 4 cards with their history/).waitFor();// the Cronbach note added above is in Stats::Psychometrics
+  {const fresh=await open();await fresh.page.getByRole('button',{name:'Anki',exact:true}).click();const ftab=fresh.page.getByRole('tabpanel',{name:'Anki'});
+   await ftab.locator('input[type=file]').first().setInputFiles(exported);await ftab.locator('.ak-result').waitFor({timeout:60000});
+   const r=await fresh.page.evaluate(()=>stage2Test.repository.read('anki-v1'));
+   assert.equal(Object.keys(r).filter(k=>k.startsWith('card:')).length,4,'the export carried its 4 cards');assert.equal(r['card:7001'].history.length,(await page.evaluate(()=>stage2Test.repository.read('anki-v1')['card:7001'].history.length)),'history survives the round trip');assert.equal(r['card:7003'].ivl,(await page.evaluate(()=>stage2Test.repository.read('anki-v1')['card:7003'].ivl)));
+   assert.ok(Object.values(r).some(d=>d.name==='Stats::Psychometrics'),'the renamed subdeck is in the export');assert.deepEqual(r['preset:1'].learnSteps,[2,15],'the preset travels');assert.match(r['note:5001'].text,/sample size/);
+   assert.deepEqual(fresh.errors,[]);await fresh.ctx.close();}
+  page.once('dialog',d=>d.accept());await tab.getByRole('button',{name:'Actions for Stats',exact:true}).click();await page.getByRole('menuitem',{name:'Delete'}).click();
+  await page.waitForFunction(()=>!Object.values(stage2Test.repository.read('anki-v1')).some(d=>d.name==='Stats'));
+  const left=await page.evaluate(()=>{const r=stage2Test.repository.read('anki-v1');return {decks:Object.keys(r).filter(k=>k.startsWith('deck:')).length,cards:Object.keys(r).filter(k=>k.startsWith('card:')).length,notes:Object.keys(r).filter(k=>k.startsWith('note:')).length};});
+  assert.deepEqual(left,{decks:1,cards:2,notes:1},'Stats and Psychometrics gone with their 4 cards and 3 notes; Default keeps the reversed pair');
   assert.deepEqual(errors,[]);console.log('  answer round trip '+answerMs+' ms');
   await ctx.close();
   // 9. Phone: the four answers fit in one row; the editor fills the screen.

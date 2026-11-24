@@ -59,6 +59,13 @@ browser including media bookkeeping; every card was checked field by field again
   reuses the number), extra, deck, tags, a preview of every card's front; or an image with masks
   drawn by dragging. Saving makes a card for every deletion or mask that has none; cards whose
   deletion was removed are kept and show the whole text, as Anki keeps them.
+- **Deck actions** (⚙ beside each deck, as in Anki): *Rename* (subdecks follow; `::` moves a deck
+  under another), *Options* (the preset the deck uses, shared with the decks that use it: limits,
+  steps, intervals, multipliers; or a new preset copied from it), *Export* (the deck and its
+  subdecks as a legacy `.apkg` with scheduling, history and media; cloze notes keep their text,
+  image occlusion notes use Anki's built-in image occlusion type; Anki shifts due days by the
+  difference in creation dates), *Delete* (the deck, its subdecks, their cards, and notes left
+  without cards).
 - **Browse**: plain-text search over text, extra, tags and deck; each row shows the cards' state.
 
 ## Sync of an import
@@ -81,5 +88,4 @@ screen sees the change before the commit lands. Measured: 14 ms per answer on th
 ## Not in this release
 
 Suspend, bury, flags, custom study, statistics, filtered decks, FSRS, MathJax rendering (two
-notes use it; the markup shows as text), typing the answer, cloud sync of media, per-deck options
-editing (presets are imported and used, not edited), export back to Anki.
+notes use it; the markup shows as text), typing the answer, cloud sync of media, per-deck options editing beyond the Options dialog, export of the whole collection at once (export is per deck).
