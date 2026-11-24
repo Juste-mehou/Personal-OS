@@ -9,3 +9,8 @@
 .pos-close-ask-actions .pos-close-keep{background:var(--text);color:var(--bg);border-color:var(--text);font-weight:600}
 .pos-close-ask-actions .pos-close-discard{margin-left:auto;color:var(--red-tc);border-color:transparent;background:transparent}
 .pos-close-ask-actions .pos-close-discard:hover{background:var(--red-bg)}
+/* Overspill (v0.9.94): asked on the day that runs into the next one. */
+.pos-spill-ask{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;padding:8px 12px;border-radius:var(--rad);background:var(--bg2);border:1px solid var(--border2);font-size:12px;color:var(--text2)}
+.pos-spill-ask>span{flex:1;min-width:180px}.pos-spill-ask b{color:var(--text);font-weight:600}
+.pos-spill-move{font:inherit;font-size:11px;font-weight:500;padding:3px 10px;border-radius:var(--rad);border:1px solid var(--border2);background:var(--bg);color:var(--text);cursor:pointer}
+.pos-spill-dismiss{font-size:12px;background:none;border:none;cursor:pointer;color:var(--text3);padding:0 2px}
