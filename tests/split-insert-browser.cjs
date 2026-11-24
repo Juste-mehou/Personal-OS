@@ -86,12 +86,14 @@ const DAY=[E('a','admin',30),E('w','deep',120,{startTime:'08:30',note:'chapter 3
   assert.deepEqual(await shape(page),[['admin','',30],['deep','08:30',90],['read','10:00',30],['gym','',30]],'dropped there: the entry just stops earlier');
   await page.locator('#pos-split-note').getByRole('button',{name:'Undo'}).click();
   await drag('g','w',{hold:false});
-  assert.deepEqual((await shape(page)).map(x=>x[0]),['admin','gym','deep','read'],'a quick drop only moves it, as before');
+  // v0.9.93: a quick drop only moves it, and never pushes a pinned entry: Deep work is pinned at 8:30 with no room before it.
+  assert.deepEqual((await shape(page)).map(x=>x[0]),['admin','deep','read','gym'],'no room before the pinned 8:30: not moved');
+  await page.waitForFunction(()=>/Not enough room: Exercise \(30m\) would push Deep work/.test(document.body.innerText),null,{timeout:5000});
   await reset(page);
   assert.match(await drag('g','a',{hold:true}),/^Too short to hold Exercise \(30 min\)/,'too short: it says so');
-  assert.deepEqual((await shape(page)).map(x=>x[0]),['gym','admin','deep','read'],'and only moves it');
+  assert.deepEqual((await shape(page)).map(x=>x[0]),['admin','deep','read','gym'],'and, with no room before the pinned 8:30, does not move it either');
   assert.equal(errors.length,0,errors.join('\n'));await ctx.close();
-  console.log('PASS dragging an entry onto another and holding splits that one around it; a quick drop only moves; too short says so');
+  console.log('PASS dragging an entry onto another and holding splits that one around it; a quick drop only moves (never pushing a pinned entry); too short says so');
 
   // 4. A phone: the touch handle does the same.
   const phone=await start({viewport:{width:390,height:844},hasTouch:true,isMobile:true});const p=phone.page,cdp=await phone.ctx.newCDPSession(p);
