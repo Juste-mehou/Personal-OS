@@ -56,11 +56,11 @@ const E=(id,date,a,t,m,x={})=>({id,date,activityId:a,startTime:t,durationMin:m,r
   await ctx.close();
 
   // 4. Phone: swipe left is the next day, swipe right the day before; a vertical scroll is not a swipe.
-  ({ctx,page}=await open({viewport:{width:390,height:844},hasTouch:true,isMobile:true}));const cdp=await ctx.newCDPSession(page);
+  ({ctx,page}=await open({viewport:{width:390,height:844},hasTouch:true,isMobile:true}));const cdp=await ctx.newCDPSession(page);await cdp.send('Emulation.setCPUThrottlingRate',{rate:4});
   const swipe=async(x0,y0,x1,y1)=>{const pt=(x,y)=>[{x,y}];await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:pt(x0,y0)});
    for(let k=1;k<=5;k++)await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:pt(Math.round(x0+(x1-x0)*k/5),Math.round(y0+(y1-y0)*k/5))});
    await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await page.waitForTimeout(150);};
-  const box=await page.locator('[data-pos-day]').boundingBox(),y=Math.round(box.y+Math.min(box.height/2,200));
+  const box=await page.locator('[data-pos-day]').boundingBox(),y=Math.round(box.y+18);
   const at=d=>page.waitForFunction(d=>document.querySelector('[data-pos-day]')?.dataset.posDay===d,d,{timeout:5000});
   await swipe(320,y,100,y+10);await at('2026-11-19');
   await swipe(80,y,320,y-8);await at('2026-11-18');await swipe(80,y,320,y);await at('2026-11-17');

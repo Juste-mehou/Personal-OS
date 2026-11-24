@@ -12,9 +12,9 @@ const Stage2DayNav={
   if(this.busy(event.target)||this.busy(document.activeElement))return false;
   if(document.querySelector('dialog[open],[aria-modal=true]'))return false;
   event.preventDefault();go(event.key==='ArrowRight'?1:-1);return true;},
- /* A swipe: mostly sideways, at least 60 px, within 0.7 s, one finger. Left is the next day, right the day before. */
+ /* A swipe: mostly sideways, at least 60 px, within 1.2 s, one finger. Left is the next day, right the day before. */
  swipe(start,end){if(!start||!end)return 0;const dx=end.x-start.x,dy=end.y-start.y,dt=end.t-start.t;
-  return Math.abs(dx)>=60&&Math.abs(dx)>Math.abs(dy)*2&&dt<=700?(dx<0?1:-1):0;},
+  return Math.abs(dx)>=60&&Math.abs(dx)>Math.abs(dy)*2&&dt<=1200?(dx<0?1:-1):0;},
  use(ref,go){const latest=g.useRef(go);latest.current=go;
   g.useEffect(()=>{const onKey=e=>Stage2DayNav.key(e,d=>latest.current(d));document.addEventListener('keydown',onKey);
    /* Listened to on the page and checked against the day's element as it is now, so a re-rendered day keeps it. */
