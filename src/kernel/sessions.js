@@ -74,30 +74,63 @@ const clock12 = m => { const t = ((m % 1440) + 1440) % 1440, h = Math.floor(t / 
 export const SPLIT_MIN_PART = 5;
 
 /**
- * Cut the entry `hostId` in two around `inserted`, which starts `offset` minutes into it and lasts
- * inserted.durationMin (v0.9.82). The time comes out of the host, so nothing else in the day moves:
- * the same thing Spirit does to log time spent with it. If `inserted` is already in the day (it was
- * dragged onto the host), it is taken from where it was first; the offset is kept, so the cut lands
- * where it was dropped even when that shifts the host. Both parts keep the host's note and flags;
- * the cost stays on the first; the second is new (continuedFrom the host). A pinned or locked host
- * keeps its three pieces pinned; otherwise they follow one another.
- * Returns {entries, first, middle, second} or {error}.
+ * Where `dur` minutes can go inside an entry `len` minutes long (v0.9.90): flush with its start
+ * (offset 0), flush with its end (offset len - dur), or anywhere between that leaves each of the two
+ * pieces at least SPLIT_MIN_PART minutes. The entry itself always keeps at least SPLIT_MIN_PART.
+ */
+export function splitOffsetOk(len, dur, offset) {
+  const before = offset, after = len - offset - dur;
+  return dur > 0 && len - dur >= SPLIT_MIN_PART && before >= 0 && after >= 0 && (before === 0 || before >= SPLIT_MIN_PART) && (after === 0 || after >= SPLIT_MIN_PART);
+}
+
+/** The allowed offset nearest to `wanted` (null when there is none). */
+export function nearestSplitOffset(len, dur, wanted) {
+  if (!(dur > 0) || len - dur < SPLIT_MIN_PART) return null;
+  const lo = SPLIT_MIN_PART, hi = len - dur - SPLIT_MIN_PART, w = Math.round(wanted);
+  const options = [0, len - dur, ...(hi >= lo ? [Math.min(Math.max(w, lo), hi)] : [])];
+  return options.sort((a, b) => Math.abs(a - w) - Math.abs(b - w) || a - b)[0];
+}
+
+/**
+ * Put `inserted` inside the entry `hostId`, starting `offset` minutes into it and lasting
+ * inserted.durationMin (v0.9.82; at its very start or end too since v0.9.90). The time comes out of
+ * the host, so nothing else in the day moves: the same thing Spirit does to log time spent with it.
+ * Inside, the host is cut in two around it; flush with an end, the host just gives up that end.
+ * If `inserted` is already in the day (it was dragged onto the host), it is taken from where it was
+ * first; the offset is kept, so it lands where it was dropped even when that shifts the host. The
+ * piece that keeps the host's id (the one before, or the only one) keeps its cost; a piece after a
+ * cut is new (continuedFrom the host). Both keep the note and flags. A pinned or locked host keeps
+ * its pieces pinned; otherwise they follow one another.
+ * Returns {entries, first, middle, second} (first: the piece with the host's id; second: the new
+ * piece after a cut, or null) or {error}.
  */
 export function splitInsert(entries, dayStart, hostId, offset, inserted, newId) {
   const rows = (entries || []).filter(e => e.id !== inserted.id), host = plan(rows, dayStart).find(r => r.entry.id === hostId);
   if (!host) return { error: 'That entry is no longer in the day.' };
-  const x = host.entry, s = host.startMin, e = host.endMin, dur = Math.round(inserted.durationMin || 0), at = s + Math.round(offset);
+  const x = host.entry, s = host.startMin, e = host.endMin, len = e - s, dur = Math.round(inserted.durationMin || 0), off = Math.round(offset), at = s + off;
   if (x.groupId || inserted.groupId) return { error: 'Entries logged together cannot be split or moved inside another yet.' };
   if (!(dur > 0)) return { error: 'Give it a length.' };
-  if (e - s < dur + 2 * SPLIT_MIN_PART) return { error: `Too short to split around ${dur} minutes: it needs at least ${SPLIT_MIN_PART} minutes on each side.` };
-  if (at < s + SPLIT_MIN_PART || at + dur > e - SPLIT_MIN_PART)
-    return { error: `Start between ${clock12(s + SPLIT_MIN_PART)} and ${clock12(e - SPLIT_MIN_PART - dur)}, so each part keeps at least ${SPLIT_MIN_PART} minutes.` };
-  const pin = !!(x.startTime || x.locked);
-  const first = part(x, s, at - s, x.startTime ? {} : { startTime: x.locked ? formatTime(s) : null });
-  const middle = part(inserted, at, dur, { startTime: pin ? formatTime(at) : null, locked: false });
-  const second = part(x, at + dur, e - at - dur, { id: newId(), cost: null, continuedFrom: x.id, startTime: pin ? formatTime(at + dur) : null });
-  for (const k of ['spiritRule', 'spiritKey']) delete second[k];
+  if (len - dur < SPLIT_MIN_PART) return { error: `Too short for ${dur} minutes inside it: it must keep at least ${SPLIT_MIN_PART} minutes.` };
+  if (!splitOffsetOk(len, dur, off)) {
+    const lo = s + SPLIT_MIN_PART, hi = e - SPLIT_MIN_PART - dur;
+    return { error: `Start at ${clock12(s)}${hi >= lo ? `, between ${clock12(lo)} and ${clock12(hi)},` : ''} or at ${clock12(e - dur)}, so no piece is shorter than ${SPLIT_MIN_PART} minutes.` };
+  }
+  const pin = !!(x.startTime || x.locked), pinAt = m => pin ? formatTime(m) : null;
+  const middle = part(inserted, at, dur, { startTime: pinAt(at), locked: false });
+  let pieces, first, second = null;
+  if (off === 0) {            // flush with the start: the host continues after it
+    first = part(x, at + dur, len - dur, { startTime: pinAt(at + dur) });
+    pieces = [middle, first];
+  } else if (off + dur === len) { // flush with the end: the host stops earlier
+    first = part(x, s, off, x.startTime ? {} : { startTime: x.locked ? formatTime(s) : null });
+    pieces = [first, middle];
+  } else {                    // inside: cut in two around it
+    first = part(x, s, off, x.startTime ? {} : { startTime: x.locked ? formatTime(s) : null });
+    second = part(x, at + dur, e - at - dur, { id: newId(), cost: null, continuedFrom: x.id, startTime: pinAt(at + dur) });
+    for (const k of ['spiritRule', 'spiritKey']) delete second[k];
+    pieces = [first, middle, second];
+  }
   const out = [];
-  for (const r of rows) if (r.id === x.id) out.push(first, middle, second); else out.push(r);
+  for (const r of rows) if (r.id === x.id) out.push(...pieces); else out.push(r);
   return { entries: out, first, middle, second };
 }

@@ -50,7 +50,8 @@ const dentist=['UID:dentist','DTSTART;TZID=America/New_York:20261210T140000','DT
   assert.equal((await S(k=>PersonalOSSpirit.acceptCalendarEvent('2026-11-10',k,'meet'),key)).ok,true,'you choose Meetings for a Stand-up once');
   const added=await S(()=>PersonalOSSpirit.autoAddCalendar());
   let su=await all(`/Stand-up/.test(e.note||'')`);
-  assert.ok(su.length>=125&&added===su.length,'every weekday stand-up for 6 months: '+su.length);assert.deepEqual(su.find(x=>x[0]==='2026-12-10'),['2026-12-10','09:30',15,true],'a month out, locked');
+  // Spirit's own 10-minute calendar job may add some of them first, so count what is there, not what this call added.
+  assert.ok(su.length>=125&&added<=su.length,'every weekday stand-up for 6 months: '+su.length+' ('+added+' by this call)');assert.deepEqual(su.find(x=>x[0]==='2026-12-10'),['2026-12-10','09:30',15,true],'a month out, locked');
   assert.deepEqual(await all(`/Gym class/.test(e.note||'')`),[['2026-11-10','18:00',60,true]],'"Gym class" names Gym');
   assert.deepEqual(await all(`/Dentist/.test(e.note||'')`),[],'Dentist: activity unknown');
   assert.deepEqual(await S(()=>PersonalOSSpirit.dayInfo('2026-12-10').proposals.map(p=>(p.title||p.label)+' '+p.startTime)),['Dentist 14:00','Reading 19:00'],'so it is a proposal on its day, a month ahead');
