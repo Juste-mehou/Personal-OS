@@ -65,6 +65,11 @@ async function syntheticPackage(){
   assert.equal(await deckRow('Stats').locator('.ak-counts').textContent(),'102');
   assert.equal(await deckRow('Stats::SEM').locator('.ak-counts').textContent(),'101');
   assert.equal(await deckRow('Default').locator('.ak-counts').textContent(),'000');
+  // 2b. Folding: ▸ on a parent hides its subdecks (its counts already include them); the fold is kept across renders.
+  await tab.getByRole('button',{name:'Hide the subdecks of Stats'}).click();
+  assert.equal(await deckRow('Stats::SEM').count(),0,'SEM is hidden');assert.equal(await deckRow('Stats').locator('.ak-counts').textContent(),'102','the parent still counts the subdeck');
+  await tab.getByRole('tab',{name:'Browse'}).click();await tab.getByRole('tab',{name:'Decks'}).click();assert.equal(await deckRow('Stats::SEM').count(),0,'still folded after leaving and coming back');
+  await tab.getByRole('button',{name:'Show the subdecks of Stats'}).click();await deckRow('Stats::SEM').waitFor();
   // 3. Study Stats: the most overdue review first (Capital of France), reveal with Space, answer Good with 3.
   await page.getByRole('button',{name:'Study Stats',exact:true}).click();
   const review=tab.getByLabel('Review',{exact:true});await review.waitFor();

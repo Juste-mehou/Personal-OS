@@ -50,7 +50,7 @@ browser including media bookkeeping; every card was checked field by field again
 
 - **Decks**: the tree with new / learning / due counts computed with Anki's limits (a subdeck's
   allowance is the minimum along its deck chain; reviews also cap new cards; interday learning
-  counts as reviews). Tap a deck to study it and its subdecks.
+  counts as reviews). Tap a deck to study it and its subdecks. ▾/▸ beside a deck with subdecks folds them away (the fold is remembered on the device; the parent's counts include the folded subdecks).
 - **Review**: Space or Enter reveals, 1–4 answer (Space after reveal is Good), Ctrl+Z or
   "Previous" goes back one card (the card's row is restored and the review entry removed), E or
   "Edit" opens the note. Learning cards come back within the session when their time comes, or
