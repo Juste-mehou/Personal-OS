@@ -1,4 +1,4 @@
-# Anki in the OS (v0.9.95, migration 046)
+# Anki in the OS (v0.9.95–0.9.96, migration 046)
 
 The Anki tab replaces the Anki app for the owner's reviewing: the decks continue exactly where
 they were, and a review works the way it did (reveal, Again / Hard / Good / Easy with the next
@@ -60,6 +60,15 @@ browser including media bookkeeping; every card was checked field by field again
   drawn by dragging. Saving makes a card for every deletion or mask that has none; cards whose
   deletion was removed are kept and show the whole text, as Anki keeps them.
 - **Browse**: plain-text search over text, extra, tags and deck; each row shows the cards' state.
+
+## Sync of an import
+
+Sync refuses to send more than 1,000 changed records unannounced (a guard against a bad
+restore). An import announces its size first (`stage2Sync.expectBulk`), so sync sends the
+records in parts the server accepts (1,000 records and 2 MB per request, collection scaffolds
+first) and spends the announcement once everything is acknowledged. A device that imported before
+this existed sees "Cloud sync is paused" in the Decks view with a button that announces the
+import and sends it. `tests/anki-sync-browser.cjs` runs this against the real migrations.
 
 ## Writes and speed
 

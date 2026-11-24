@@ -153,6 +153,8 @@ const PersonalOSAnki=(()=>{
    for(const mask of note.masks||[]){if(mask.shape!=='pending'||!mask.file)continue;let svg=masks.get(mask.file);if(!svg){const f=await Media.get(mask.file).catch(()=>null);if(f)svg=new TextDecoder().decode(f.bytes);}if(!svg)continue;
     const parsed=svgMasks(svg);const own=parsed.active>=0?parsed.masks[parsed.active]:parsed.masks[0];if(own)Object.assign(mask,own);}}
   progress('Saving…');ensureBase();const merged=K.ankiMergeRecords(raw_(),records);
+  // An import changes thousands of records at once: tell sync so it sends them in parts instead of pausing.
+  const changed=Object.keys(merged.records).length+8;if(typeof stage2Sync!=='undefined'&&stage2Sync?.expectBulk)await stage2Sync.expectBulk(changed,'Anki import');
   // Keep the OS's meta if the collection is already there (the same creation time, so the same day count).
   write(merged.records,[],{now:true});
   return {report,merge:merged.report,media:{stored,missing:missing.length,missingNames:missing.slice(0,10)}};}
@@ -188,6 +190,11 @@ const PersonalOSAnki=(()=>{
   /* Decks: the tree with today's counts; tap a deck to study it. */
   renderDecks(body){const m=model();if(!m.meta||!m.cards.length){body.append(h('div',{class:'ak-card'},h('h4',{text:'Bring your Anki collection here'}),h('p',{class:'ak-muted',text:'In Anki: sync, then File › Export › Anki Collection Package (.colpkg), with "Include media" ticked if your cards have images or sounds. Every card keeps its due date, interval and review history. Importing the same collection again merges; nothing is counted twice.'}),this.importButton()));}
    if(!m.cards.length)return;
+   /* An import made before sync knew about bulk changes leaves sync paused: offer to send it now. */
+   const sync=typeof stage2Sync!=='undefined'?stage2Sync:null;
+   if(sync&&sync.status==='Sync paused'&&/more than 1,000 records/.test(sync.error?.message||'')){const n=Object.keys(raw()).length+8;
+    body.append(h('div',{class:'ak-card ak-paused',role:'status'},h('h4',{text:'Cloud sync is paused'}),h('p',{text:'The import changed '+n+' records at once, more than sync sends unannounced. They are safe on this device. Send them to the cloud in parts?'}),
+     h('button',{type:'button',class:'ak-primary',onclick:async e=>{e.target.disabled=true;try{await sync.expectBulk(n,'Anki import');sync.error=null;sync.status='Changes pending';sync.emit();await sync.sync();}catch(err){e.target.disabled=false;}this.render();},text:'Send the Anki records now'})));}
    const t=timing(m),rows=h('div',{class:'ak-decks',role:'list'});
    const counts=new Map();for(const d of m.decks){const q=K.ankiBuildQueue({cards:m.cards,decks:m.decks,presets:m.presets,rootId:d.id,timing:t,learnAhead:m.meta.learnAhead||1200,random:()=>0.5});counts.set(d.id,q.counts);}
    /* A deck with subdecks folds: ▸ hides them (its counts already include theirs). Folds are kept per device. */
