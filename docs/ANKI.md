@@ -53,7 +53,9 @@ browser including media bookkeeping; every card was checked field by field again
   counts as reviews). Tap a deck to study it and its subdecks. ▾/▸ beside a deck with subdecks folds them away (the fold is remembered on the device; the parent's counts include the folded subdecks).
 - **Review**: Space or Enter reveals, 1–4 answer (Space after reveal is Good), Ctrl+Z or
   "Previous" goes back one card (the card's row is restored and the review entry removed), E or
-  "Edit" opens the note. Learning cards come back within the session when their time comes, or
+  "Edit" opens the note. D or "Move" moves the card on screen to another deck (as Anki's Change
+  Deck: the card alone; the note's own deck follows when all its cards end up there); a card moved
+  out of the studied decks leaves the session. Learning cards come back within the session when their time comes, or
   up to 20 minutes early when nothing else is left (Anki's learn-ahead).
 - **Editor**: cloze text with a "[…] New cloze" button (Ctrl+Shift+C wraps the selection; Alt
   reuses the number), extra, deck, tags, a preview of every card's front; or an image with masks

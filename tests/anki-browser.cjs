@@ -88,17 +88,28 @@ async function syntheticPackage(){
   await page.waitForFunction(()=>stage2Test.repository.read('anki-v1')['card:7003'].history.length===3,null,{timeout:5000});// the record follows the screen within a moment
   const back=await page.evaluate(()=>stage2Test.repository.read('anki-v1')['card:7003']);assert.equal(back.ivl,4,'the row is as before');
   await page.keyboard.press('Space');await page.keyboard.press('4');await review.locator('.ak-face').filter({hasText:'shrinks'}).waitFor();
+  // 5b. Move mid-review: D opens the deck list; moving the card out of the studied decks shows the next card.
+  await page.keyboard.press('d');const mv=page.getByRole('dialog',{name:'Move this card to a deck'});await mv.waitFor();assert.match(await mv.textContent(),/Now in Stats::SEM/);
+  await mv.getByLabel('Deck to move to').selectOption({label:'Default'});await mv.getByRole('button',{name:'Move'}).click();await mv.waitFor({state:'detached'});
+  await page.waitForFunction(()=>stage2Test.repository.read('anki-v1')['card:7002'].deckId==='1');
+  assert.equal((await page.evaluate(()=>stage2Test.repository.read('anki-v1')['note:5001'].deckId)),'3','the note stays in SEM while its other card is there');
+  assert.match(await review.locator('.ak-face').textContent(),/The \[\.\.\.\] shrinks with sample size/,'the next card (c1) shows');
+  assert.equal(await tab.locator('.ak-review-bar .ak-counts').textContent(),'001');
+  await tab.getByRole('button',{name:'Move'}).click();await mv.waitFor();await mv.getByLabel('Deck to move to').selectOption({label:'Stats'});await page.keyboard.press('Enter');await mv.waitFor({state:'detached'});
+  assert.match(await review.locator('.ak-face').textContent(),/shrinks with sample size/,'moving within the studied decks keeps the card on screen');
+  await page.keyboard.press('Space');await page.keyboard.press('3');await review.locator('.ak-done').waitFor();
+  // c2 comes back to SEM and a fresh session shows it.
+  await page.evaluate(()=>PersonalOSAnki.moveCard('7002','3'));await page.getByRole('button',{name:'Back to decks'}).click();await page.getByRole('button',{name:'Study Stats',exact:true}).click();await review.waitFor();
+  await review.locator('.ak-face').filter({hasText:/shrinks with \[\.\.\.\]/}).waitFor();
   // 6. Edit mid-review: E opens the editor on the note; fix a word; the card re-renders.
   await page.keyboard.press('e');const editor=page.getByRole('dialog',{name:'Edit note'});await editor.waitFor();
   const text=editor.getByLabel('Text');assert.match(await text.inputValue(),/standard error/);
   await text.fill('The {{c1::standard error}} shrinks with {{c2::sample size}} (n)');await editor.getByRole('button',{name:'Save'}).click();await editor.waitFor({state:'detached'});
   assert.match(await review.locator('.ak-face').textContent(),/shrinks with \[\.\.\.\] \(n\)/,'the edited text shows at once');
-  // 7. The new card enters learning (steps 1m 10m); the review c1 follows; then the learning card comes back ahead of time; Good graduates it.
+  // 7. The new card enters learning (steps 1m 10m); with nothing else left it comes back ahead of time; Good graduates it.
   await page.keyboard.press('Space');const newLabels=await review.locator('.ak-ans small').allTextContents();assert.deepEqual(newLabels.slice(0,3),['1m','6m','10m'],'learning steps 1m 10m');
-  await page.keyboard.press('3');await review.locator('.ak-face').filter({hasText:/The \[\.\.\.\] shrinks with sample size \(n\)/}).waitFor();
-  assert.equal(await tab.locator('.ak-review-bar .ak-counts').textContent(),'011','no new left, one learning (within 20 minutes), one review');
-  await page.keyboard.press('Space');await page.keyboard.press('3');
-  await review.locator('.ak-face').filter({hasText:/shrinks with \[\.\.\.\]/}).waitFor();assert.equal(await tab.locator('.ak-review-bar .ak-counts').textContent(),'010');
+  await page.keyboard.press('3');await review.locator('.ak-face').filter({hasText:/shrinks with \[\.\.\.\] \(n\)/}).waitFor();
+  assert.equal(await tab.locator('.ak-review-bar .ak-counts').textContent(),'010','the learning card, within 20 minutes, is all that is left');
   await page.keyboard.press('Space');assert.deepEqual((await review.locator('.ak-ans small').allTextContents()).slice(0,2),['1m','10m']);await page.keyboard.press('3');
   await review.locator('.ak-done').waitFor();assert.match(await review.locator('.ak-done').textContent(),/Done for now/);
   await page.waitForFunction(()=>stage2Test.repository.read('anki-v1')['card:7002'].type===2,null,{timeout:5000});const grad=await page.evaluate(()=>stage2Test.repository.read('anki-v1')['card:7002']);assert.equal(grad.type,2);assert.equal(grad.ivl,1,'graduated to one day');assert.equal(grad.history.length,2);
