@@ -1483,13 +1483,22 @@ ${list}`;
    if(mode==='auto'||mode==='server'){const info=await this.probeServer();if(info.kind&&info.models.length){const model=this.pickServerModel(info.models);if(model)return this.set('server',`${info.kind==='ollama'?'Ollama':'Local server'} · ${model}`,{api:info.kind,model});}
     if(mode==='server')return this.set('none',info.error||'Server unavailable');}
    if(mode==='auto'||mode==='browser'){if(!('gpu' in navigator))return this.set('none','This browser has no WebGPU, so the in-browser model cannot run here.'+(mode==='auto'&&this.serverInfo?.error?' Server: '+this.serverInfo.error:''));
-    if(this.engine)return this.set('browser','In this browser · '+this.engineModel,{model:this.engineModel});
+    if(this.engine)return this.set('browser','In this browser'+(this.engineWhere==='worker'?' (worker)':' (page)')+' · '+this.engineModel,{model:this.engineModel});
     if(settings().browserReady||mode==='browser')return this.set('browser-idle','In-browser model ready to load · '+this.defaultBrowserModel(),{model:this.defaultBrowserModel()});
     return this.set('none',(this.serverInfo?.error?this.serverInfo.error+' ':'')+'No in-browser model downloaded yet (Settings).');}
    return this.set('none','No runtime');},
   set(kind,detail,extra={}){this.status={kind,detail,...extra};UI.renderStatus();return this.status;},
   async loadBrowser(onProgress){if(this.engine)return this.engine;if(this.loading)return this.loading;const model=this.defaultBrowserModel();
-   this.loading=(async()=>{const webllm=await import(WEBLLM_URL);const engine=await webllm.CreateMLCEngine(model,{initProgressCallback:p=>onProgress?.(p)});this.engine=engine;this.engineModel=model;settings().browserReady=true;remember();await this.resolve();return engine;})();
+   /* The model runs in a Web Worker when the browser allows it (WebGPU in workers), so its
+      tokenizing and sampling never block typing on the page; otherwise on the page, as before. */
+   this.loading=(async()=>{const webllm=await import(WEBLLM_URL);let engine=null,where='page';
+    if(settings().browserWorker!==false&&typeof Worker!=='undefined'){let worker=null;try{
+      worker=new Worker(URL.createObjectURL(new Blob([`import * as webllm from "${WEBLLM_URL}";const handler=new webllm.WebWorkerMLCEngineHandler();self.onmessage=msg=>handler.onmessage(msg);`],{type:'text/javascript'})),{type:'module'});
+      const failed=new Promise((_,reject)=>{worker.addEventListener('error',e=>reject(Error(e.message||'The worker could not start')));});
+      engine=await Promise.race([webllm.CreateWebWorkerMLCEngine(worker,model,{initProgressCallback:p=>onProgress?.(p)}),failed]);where='worker';}
+     catch(e){console.info('In-browser model: not in a worker on this device ('+(e?.message||e)+'); running on the page.');try{worker?.terminate();}catch{}engine=null;}}
+    if(!engine)engine=await webllm.CreateMLCEngine(model,{initProgressCallback:p=>onProgress?.(p)});
+    this.engine=engine;this.engineModel=model;this.engineWhere=where;settings().browserReady=true;remember();await this.resolve();return engine;})();
    try{return await this.loading;}finally{this.loading=null;}},
   chatServer(messages,opts={}){return ModelQueue.run(opts.background?'background':'owner',async signal=>{const t0=Date.now();try{const r=await this.chatServerNow(messages,{...opts,signal});recordExchange(messages,r.toolCalls?.length?(r.content?r.content+'\n':'')+'Looked up: '+r.toolCalls.map(c=>c.name+' '+JSON.stringify(c.args||{})).join(', '):r.content,opts.label,t0);return r;}catch(e){recordExchange(messages,'',opts.label,t0,e?.name==='AbortError'?'stopped':e?.message||e);throw e;}},opts.signal,opts.label);},
   async chatServerNow(messages,{tools=true,json=false,signal=null,ms=180000,maxTokens=null}={}){const s=this.status,base=this.base();
@@ -2156,13 +2165,19 @@ tailscale serve --bg 11434
   openEntry:(date,id,field)=>{if(field==='longNote'&&typeof stage2OpenActivityNotes==='function'){stage2OpenActivityNotes(id);return;}const row=document.getElementById('entryrow-'+id);if(row){row.scrollIntoView({block:'center'});(row.matches('[aria-label="Edit entry"]')?row:row.querySelector('[aria-label="Edit entry"]'))?.click();}else if(typeof stage2OpenActivityNotes==='function')stage2OpenActivityNotes(id);}});
  /* Lines are read 3 seconds after the last change (so after a save, never mid-word), and only when writing changed. */
  let todoTimer=null,todoRefs=null;
- function scanTodosSoon(){clearTimeout(todoTimer);todoTimer=setTimeout(()=>{try{const snap=repo().snapshot(),refs=new Map(Object.entries(snap).filter(([k])=>k!=='spirit-v1'));
-   if(todoRefs&&mem.todoBaselined&&refs.size===todoRefs.size&&[...refs].every(([k,v])=>todoRefs.get(k)===v))return;todoRefs=refs;Todos.scan();if(leader)Todos.placeDays();}catch(e){console.warn('Spirit could not read to-dos',e);}},3000);}
+ function scanTodosSoon(){clearTimeout(todoTimer);todoTimer=setTimeout(()=>{try{const rev=repo().info().revision;if(todoRefs===rev&&mem.todoBaselined)return;todoRefs=rev;Todos.scan();if(leader)Todos.placeDays();}catch(e){console.warn('Spirit could not read to-dos',e);}},3000);}
  async function start(){for(let i=0;i<240&&!(ready()&&document.querySelector('.pos-launchers'));i++)await new Promise(r=>setTimeout(r,500));if(!ready())return;
   try{mem=Memory.load();Memory.save(mem);/* copies memory kept only on this device by earlier versions into synced records */if(leader)importRecurring();UI.install();Todos.installChip();listenForSessions();claimLeadership();announce();Runtime.resolve().catch(()=>{});
    /* Give ↻ recurring entries a moment to materialize before evaluating rules around them. */
    setTimeout(tick,6000);setTimeout(scanTodosSoon,4000);setInterval(pump,15000);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')tick();});
-   let workspace=repo().info().id;repo().subscribe(()=>{dataVersion++;briefSoon();scanTodosSoon();try{const id=repo().info().id;if(id!==workspace){workspace=id;mem=Memory.load();Memory.save(mem);lastDay=null;tick();}else if(mem&&Memory.refresh(mem)&&stage2Workspaces.isActive('spirit'))UI.render();UI.signal();}catch{}});}
+   /* The store says which collections a commit changed. Nothing Spirit reads changed: nothing to do.
+      Anki's records are never Spirit's business here; its own records refresh memory; days, notes
+      and rules re-run the brief, the to-do scan and the day marks. */
+   const SPIRIT_OWN=k=>k==='spirit-v1'||k==='spirit-journal-v1',FOREIGN=k=>k==='anki-v1'||k.startsWith('companion');
+   let workspace=repo().info().id;repo().subscribe((store,change)=>{const keys=Array.isArray(change?.changed)?change.changed:null;if(keys&&!keys.length)return;
+    const relevant=!keys||keys.some(k=>!SPIRIT_OWN(k)&&!FOREIGN(k)),own=!keys||keys.some(SPIRIT_OWN);if(!relevant&&!own)return;
+    dataVersion++;if(relevant){briefSoon();scanTodosSoon();}
+    try{const id=repo().info().id;if(id!==workspace){workspace=id;mem=Memory.load();Memory.save(mem);lastDay=null;tick();}else if(own&&mem&&Memory.refresh(mem)&&stage2Workspaces.isActive('spirit'))UI.render();if(relevant||own)UI.signal();}catch{}});}
   catch(e){console.warn('Spirit could not start',e);}}
  start();
  return {analyze:(d)=>analyze(d),planDay,undoPlan,nudges,briefing,ask,runTool,graduationCandidates,graduate,open:v=>UI.open(v),Runtime,get memory(){return mem;},
@@ -2208,7 +2223,7 @@ function Stage2SpiritDay({dateKey}){
  g.useEffect(()=>{if(!lockAsk)return;const box=document.querySelector('section.sp-day .sp-day-lock');box?.scrollIntoView?.({block:'nearest'});box?.querySelector('.sp-day-quiet')?.focus({preventScroll:true});},[lockAsk]);
  /* Runs an action; if it would change a locked entry, asks first (Yes retries it with permission for exactly those entries). */
  const guarded=(fn,done)=>{const r=fn();if(r&&r.locked){setLockAsk({...r.locked,retry:fn,done});setMessage('');}else{setLockAsk(null);done?done(r):setMessage(r&&r.ok===false?r.reason||'':'');}refresh();return r;};
- g.useEffect(()=>{const bump=()=>setVersion(v=>v+1),off=stage2Repository?.subscribe?.(bump),t=setInterval(bump,60000);addEventListener('pos-spirit-change',bump);return ()=>{off?.();clearInterval(t);removeEventListener('pos-spirit-change',bump);};},[]);
+ g.useEffect(()=>{const bump=()=>setVersion(v=>v+1),off=stage2Repository?.subscribe?.((store,change)=>{if(Array.isArray(change?.changed)&&!change.changed.length)return;bump();}),t=setInterval(bump,60000);addEventListener('pos-spirit-change',bump);return ()=>{off?.();clearInterval(t);removeEventListener('pos-spirit-change',bump);};},[]);
  const self=g.useRef(null);
  /* ✎ Quick note (v0.9.88): one tap, write, Save; the draft survives closing the box. */
  const [noting,setNoting]=g.useState(false),[note,setNoteText]=g.useState(()=>{try{return localStorage.getItem('pos-spirit-quick-note')||'';}catch{return '';}}),[noted,setNoted]=g.useState(false),[seeNotes,setSeeNotes]=g.useState(false),[noteError,setNoteError]=g.useState('');

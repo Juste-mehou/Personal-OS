@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.58, November 24, 2026 (Anki in the OS: decks, review, editor, Browse, import with history; section 11.4; migration 046)
+**Revision:** 6.59, November 25, 2026 (saves scale with the change: incremental commit and encoding, change-aware listeners, light idle sync; docs/PERFORMANCE.md)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -715,6 +715,10 @@ Companions ask questions when they need information or a decision (section 8.5).
 ### 11.4 Anki (v0.9.95)
 
 Spaced repetition lives in the OS as an **Anki tab** (docs/ANKI.md): the owner's decks, imported from an Anki export with every card's schedule and review history, reviewed with Anki's own v3 scheduler transcribed into the kernel (`src/kernel/anki.js`). Two note kinds, cloze and image occlusion, cover every Anki note type. The records (`anki-v1`: meta, decks, presets, notes, cards with history) follow the record substrate and sync through migration 046; media bytes stay on the device that imported them until a bucket is added. Spirit's lookups over these records (what is due, what keeps failing, what was reviewed) are a later step, once the tab has been used.
+
+### 11.5 Cost of a save (v0.9.98)
+
+A commit compares and copies only the keys written and tells listeners which collections changed; the pump re-encodes only those collections (encoding is separable by collection) and writes only their rows; an idle sync pass touches one row. Listeners (the legacy screen's stored-state hook, Spirit, Anki) return early for events that do not touch what they read. Measurements and the remaining list: docs/PERFORMANCE.md.
 
 ## 12. Interface
 

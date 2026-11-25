@@ -51,7 +51,7 @@ class ActivityNoteEditor {
     const body=reviewElement('div',{class:'an-body'});
     if(row.note)body.append(reviewElement('details',{class:'an-quick'},reviewElement('summary',{text:'Quick note'}),reviewElement('p',{class:'pr-source-text',text:row.note})));
     this.editor=reviewElement('div',{class:'pr-editor',contenteditable:'true',role:'textbox','aria-label':'Activity long notes','aria-multiline':'true',spellcheck:'true'});
-    this.load(this.expected);this.editor.oninput=()=>this.changed();
+    this.load(this.expected);this.editor.oninput=()=>this.changed();this.editor.onblur=()=>{if(this.dirty)this.attempt(()=>this.save());};
     this.editor.onpaste=event=>{event.preventDefault();const html=event.clipboardData?.getData('text/html'),text=event.clipboardData?.getData('text/plain')||'';this.exec('insertHTML',html?reviewSafeHTML(html):text.split(/\r?\n/).map(line=>'<p>'+reviewEscape(line||' ')+'</p>').join(''));};
     this.editor.onkeydown=event=>{if(event.key==='Tab'){event.preventDefault();this.exec(event.shiftKey?'outdent':'indent');}if((event.ctrlKey||event.metaKey)&&event.key==='s'){event.preventDefault();this.attempt(()=>this.save());}};
     body.append(this.editor,this.historyPanel());this.dialog.append(header,this.notice,this.saveState,actions,reviewWritingToolbar(this),body);document.body.append(this.dialog);this.dialog.showModal();
@@ -92,7 +92,9 @@ class ActivityNoteEditor {
     return panel;
   }
   load(doc){this.expected=structuredClone(doc);this.editor.innerHTML=reviewSafeHTML(doc?.html||(doc?.text?'<p>'+reviewEscape(doc.text).replace(/\n/g,'<br>')+'</p>':'<p><br></p>'));this.dirty=false;this.range=null;clearTimeout(this.timer);}
-  changed(){this.dirty=true;stage2Session?.rememberActivity(this);clearTimeout(this.timer);this.timer=setTimeout(()=>this.attempt(()=>this.save()),500);this.status();}
+  // A save runs 2 s after typing pauses (and on blur, hide and close), in idle time, so no keystroke waits on it.
+  changed(){this.dirty=true;stage2Session?.rememberActivity(this);clearTimeout(this.timer);this.timer=setTimeout(()=>ActivityNoteEditor.idle(()=>this.attempt(()=>this.save())),2000);this.status();}
+  static idle(fn){if(typeof requestIdleCallback==='function')requestIdleCallback(()=>fn(),{timeout:1500});else setTimeout(fn,0);}
   save(){
     if(!this.dirty)return;this.sameWorkspace();clearTimeout(this.timer);
     // Commits emit synchronously. Suppress incoming-note detection until the new baseline is set.

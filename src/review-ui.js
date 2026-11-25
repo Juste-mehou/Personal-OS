@@ -97,7 +97,7 @@ class PeriodReviewUI {
     const meta=reviewElement('small',{text:(row.originalWrittenOn?'Originally dated '+row.originalWrittenOn+' · Imported '+new Date(row.importedAt).toLocaleDateString()+' · ':'')+'Started '+new Date(row.createdAt).toLocaleString()+' · Last edited '+new Date(row.updatedAt).toLocaleString()});
     const toolbar=reviewWritingToolbar(this);
     this.editor=reviewElement('div',{class:'pr-editor',contenteditable:'true',role:'textbox','aria-label':'Reflection writing','aria-multiline':'true',spellcheck:'true',html:row.html||'<p><br></p>'});
-    this.editor.oninput=()=>this.changed();
+    this.editor.oninput=()=>this.changed();this.editor.onblur=()=>{if(this.dirty)this.attempt(()=>this.save());};
     this.editor.addEventListener('beforeinput',event=>{if(/^(delete|insert)/.test(event.inputType||'')&&(window.getSelection()?.toString().length||0)>80)this.attempt(()=>{this.save();const row=this.service.get(this.selected);if(row&&GraphCodec.equal(row,this.expected))this.service.put(row,[this.service.checkpoint(row,'Before replacing selected text')]);});});
     this.editor.addEventListener('paste',event=>{event.preventDefault();const html=event.clipboardData?.getData('text/html'),text=event.clipboardData?.getData('text/plain')||'';this.exec('insertHTML',html?reviewSafeHTML(html):text.split(/\r?\n/).map(line=>'<p>'+reviewEscape(line||' ')+'</p>').join(''));});
     this.editor.addEventListener('drop',event=>event.preventDefault());
@@ -106,7 +106,7 @@ class PeriodReviewUI {
     this.main.append(title,this.periodLabel,meta,actions,toolbar,this.editor,reviewElement('p',{class:'pr-help',text:'Autosaved while you write. Switch views to read your notes or insert evidence. Only Mark reviewed advances the next period.'}));this.main.scrollTop=previousScroll;
     this.editorVersion=row.html;this.sessionBaselineHTML=row.html;
   }
-  changed(){this.dirty=true;stage2Session?.rememberReview(this);clearTimeout(this.saveTimer);this.saveTimer=setTimeout(()=>this.attempt(()=>this.save()),500);this.status();}
+  changed(){this.dirty=true;stage2Session?.rememberReview(this);clearTimeout(this.saveTimer);this.saveTimer=setTimeout(()=>(typeof requestIdleCallback==='function'?requestIdleCallback(()=>this.attempt(()=>this.save()),{timeout:1500}):this.attempt(()=>this.save())),2000);this.status();}
   save(){
     if(!this.dirty||!this.editor||!this.selected)return;
     clearTimeout(this.saveTimer);
