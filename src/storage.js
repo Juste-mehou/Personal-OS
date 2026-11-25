@@ -37,7 +37,9 @@ class Stage2Store {
     return store;
   }
   subscribe(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
-  emit() { for (const listener of this.listeners) listener(this); }
+  // Listeners get the store and, for a commit, {changed:[collection names]} so they can return early
+  // when nothing they read has changed; loads and sync applies pass no names (everything may differ).
+  emit(change) { for (const listener of this.listeners) listener(this, change); }
   info() { return structuredClone(this.active.info); }
   read(key) { return key === 'gist-settings' ? null : structuredClone(this.active.data[key] ?? null); }
   snapshot() { return structuredClone(this.active.data); }
@@ -89,6 +91,32 @@ class Stage2Store {
     }
     return {rows,layouts};
   }
+  // Encoding is separable by collection: every record and layout belongs to one collection, and the
+  // order of a collection's rows depends only on that collection and what is already persisted. So a
+  // save re-encodes only the collections it changed and reuses the rest from the last encoding. The
+  // cache mirrors what is persisted; load() and sync applies drop it.
+  encodeChanged(data, workspaceId, dirty) {
+    const cache = this.encodeCache;
+    if (!cache || cache.workspaceId !== workspaceId || !dirty) {
+      const full = this.encode(data, workspaceId), collections = new Map();
+      for (const [key, row] of full.rows) { const name = row.placement?.key ?? row.locator?.collection ?? row.id; if (!collections.has(name)) collections.set(name, {rows: new Map(), layout: null}); collections.get(name).rows.set(key, row); }
+      for (const [key, layout] of full.layouts) { if (!collections.has(layout.name)) collections.set(layout.name, {rows: new Map(), layout: null}); collections.get(layout.name).layout = [key, layout]; }
+      this.encodeCache = {workspaceId, collections, touched: new Set(collections.keys())};
+      return full;
+    }
+    cache.touched = new Set();
+    for (const name of dirty) {
+      cache.touched.add(name);
+      if (!(name in data)) { cache.collections.delete(name); continue; }
+      const part = this.encode({[name]: data[name]}, workspaceId), entry = {rows: new Map(), layout: null};
+      for (const [key, row] of part.rows) { const owner = row.placement?.key ?? row.locator?.collection ?? row.id; if (owner !== name) throw new Error('A record of ' + owner + ' was produced while encoding ' + name + '.'); entry.rows.set(key, row); }
+      for (const [key, layout] of part.layouts) entry.layout = [key, layout];
+      if (!entry.rows.size && !entry.layout) cache.collections.delete(name); else cache.collections.set(name, entry);
+    }
+    const rows = new Map(), layouts = new Map();
+    for (const entry of cache.collections.values()) { for (const [key, row] of entry.rows) rows.set(key, row); if (entry.layout) layouts.set(entry.layout[0], entry.layout[1]); }
+    return {rows, layouts};
+  }
   decode(rows, layouts) {
     function value(node) {
       if (node.ref) {
@@ -120,7 +148,7 @@ class Stage2Store {
     this.persistedLayouts = new Map(layouts.filter(r=>r.workspaceId===id).map(r=>[r.key,r]));
     const data = this.decode(this.persistedRows,this.persistedLayouts);
     this.hooks.validate(data);
-    this.active = {info:workspace.info,data}; this.durable = structuredClone(this.active);
+    this.active = {info:workspace.info,data}; this.durable = structuredClone(this.active); this.encodeCache = null; this.dirty = new Set();
     this.pendingCount = outbox.filter(o=>o.workspaceId===id).length;
     this.pending = false; this.error = null; this.emit();
   }
@@ -165,26 +193,33 @@ class Stage2Store {
   commit(updates, deletes=[]) {
     if (this.error) throw new Error('A local save failed. Retry or export the unsaved work before making more changes.');
     if (Object.hasOwn(updates,'gist-settings')) throw new Error('Cloud sync is not enabled in Stage 2A. GitHub credentials are not stored here.');
-    const data = {...this.active.data,...structuredClone(updates)}; for(const key of deletes) delete data[key];
-    if (Stage2Store.equal(data,this.active.data)) return;
+    // Only the keys being written are compared and copied; the rest of the workspace is shared by
+    // reference (values are never mutated in place: read() and snapshot() hand out copies).
+    const changed = [], data = {...this.active.data};
+    for (const key of Object.keys(updates)) { if (Object.hasOwn(this.active.data,key) && Stage2Store.equal(updates[key],this.active.data[key])) continue; data[key] = structuredClone(updates[key]); changed.push(key); }
+    for (const key of deletes) if (Object.hasOwn(data,key)) { delete data[key]; changed.push(key); }
+    if (!changed.length) return;
     // Validate before showing the proposed projection. IDB remains authoritative.
     this.hooks.validateTransition(this.active.data,data);
     this.active = {info:{...this.active.info,revision:this.active.info.revision+1},data};
-    this.pending = true; this.deferRemoteApply?.(); this.emit();
+    this.dirty ??= new Set(); for (const key of changed) this.dirty.add(key);
+    this.pending = true; this.deferRemoteApply?.(); this.emit({changed});
     if (!this.running) this.running = Promise.resolve().then(()=>this.pump()).finally(()=>{this.running=null;});
   }
   async pump() {
     while (this.pending && !this.error) {
       if(this.syncApplying){await new Promise(resolve=>{const unsubscribe=this.subscribe(()=>{if(!this.syncApplying){unsubscribe();resolve();}});});continue;}
-      const candidate=structuredClone(this.active);
+      const candidate={info:{...this.active.info},data:this.active.data}, dirty=this.dirty?.size?new Set(this.dirty):null; this.dirty=new Set();
       try {
-        const encoded=this.encode(candidate.data,candidate.info.id);
+        const encoded=this.encodeChanged(candidate.data,candidate.info.id,dirty), touched=this.encodeCache.touched;
+        // Rows of untouched collections are the persisted rows themselves; only touched collections can differ.
+        const candidates=new Set(); for(const [key,row] of encoded.rows) if(touched.has(row.placement?.key??row.locator?.collection??row.id)) candidates.add(key);
+        for(const [key,row] of this.persistedRows) if(touched.has(row.placement?.key??row.locator?.collection??row.id)) candidates.add(key);
+        const changedRows=new Map(); for(const key of candidates){const before=this.persistedRows.get(key),after=encoded.rows.get(key); if(!Stage2Store.equal(before,after)) changedRows.set(key,{before,after});}
+        const changedLayouts=new Map(); for(const [key,row] of encoded.layouts) if(touched.has(row.name)&&!Stage2Store.equal(row,this.persistedLayouts.get(key))) changedLayouts.set(key,row);
+        const goneLayouts=[...this.persistedLayouts.keys()].filter(key=>!encoded.layouts.has(key));
         const mutations=[];
-        for (const [key,after] of encoded.rows) {
-          const before=this.persistedRows.get(key);
-          if (!Stage2Store.equal(before,after) && after.scope==='account') mutations.push({identity:key,before:before||null,after});
-        }
-        for (const [key,before] of this.persistedRows) if (!encoded.rows.has(key)&&before.scope==='account') mutations.push({identity:key,before,after:null});
+        for (const [key,{before,after}] of changedRows) { if (after&&after.scope==='account') mutations.push({identity:key,before:before||null,after}); else if (!after&&before.scope==='account') mutations.push({identity:key,before,after:null}); }
         const tx=this.transaction(['records','layouts','workspaces','meta','outbox'],'readwrite');
         const done=Stage2Store.complete(tx); let stale=false;
         tx.objectStore('meta').get('active').onsuccess=e=> {
@@ -192,10 +227,9 @@ class Stage2Store {
         };
         tx.objectStore('workspaces').get(candidate.info.id).onsuccess=e=> {
           if(e.target.result?.info.revision!==this.durable.info.revision) {stale=true;tx.abort();return;}
-          for(const [key,row] of encoded.rows) if(!Stage2Store.equal(row,this.persistedRows.get(key))) tx.objectStore('records').put(row);
-          for(const key of this.persistedRows.keys()) if(!encoded.rows.has(key)) tx.objectStore('records').delete(key);
-          for(const [key,row] of encoded.layouts) if(!Stage2Store.equal(row,this.persistedLayouts.get(key))) tx.objectStore('layouts').put(row);
-          for(const key of this.persistedLayouts.keys()) if(!encoded.layouts.has(key)) tx.objectStore('layouts').delete(key);
+          for(const [key,{after}] of changedRows) if(after) tx.objectStore('records').put(after); else tx.objectStore('records').delete(key);
+          for(const [key,row] of changedLayouts) tx.objectStore('layouts').put(row);
+          for(const key of goneLayouts) tx.objectStore('layouts').delete(key);
           if(mutations.length) tx.objectStore('outbox').put(this.operation(candidate.info.id,candidate.info.revision,mutations));
           tx.objectStore('workspaces').put({key:candidate.info.id,info:candidate.info});
           this.hooks.beforeCommit?.(tx); // Dependency injection for fault tests only.
@@ -204,8 +238,8 @@ class Stage2Store {
         this.durable=candidate; this.persistedRows=encoded.rows; this.persistedLayouts=encoded.layouts;
         if(mutations.length) this.pendingCount++;
         this.workspaces=this.workspaces.map(w=>w.id===candidate.info.id?candidate.info:w);
-        this.pending=this.active.info.revision!==candidate.info.revision; this.emit();
-      } catch(error) {this.error=error;this.pending=true;this.emit();}
+        this.pending=this.active.info.revision!==candidate.info.revision; this.emit({changed:[],persisted:true});
+      } catch(error) {if(dirty)for(const key of dirty)this.dirty.add(key);else this.encodeCache=null; this.error=error;this.pending=true;this.emit({changed:[],persisted:true});}
     }
   }
   async flush() {

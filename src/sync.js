@@ -122,7 +122,7 @@ class SyncCoordinator{
   }
   const head=await this.rpc('status',state);state=await this.download((await this.store.context()).state,head.head);
   await this.store.flush();context=await this.store.context();const pending=this.store.differences(context.base);
-  if(!pending.length&&!context.conflicts.length&&!context.operation){await this.store.atomic(new Map(this.store.persistedRows),context.base,{...context.state,lastCheck:new Date().toISOString()},[],{clearJournals:true});this.status='Up to date';this.lastCheck=new Date().toISOString();}
+  if(!pending.length&&!context.conflicts.length&&!context.operation){await this.store.touch({...context.state,lastCheck:new Date().toISOString()},{clearJournals:true});this.status='Up to date';this.lastCheck=new Date().toISOString();}
   else this.status=context.conflicts.length?'Conflicts need review':'Changes pending';
   this.attempt=0;this.emit();
  }

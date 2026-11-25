@@ -18,13 +18,28 @@ class Stage2BStore extends Stage2Store {
   async get(name,key){const tx=this.transaction([name]),done=Stage2Store.complete(tx),row=await Stage2Store.request(tx.objectStore(name).get(key));await done;return row;}
   async put(name,row){const tx=this.transaction([name],'readwrite'),done=Stage2Store.complete(tx);tx.objectStore(name).put(row);await done;}
   async remove(name,key){const tx=this.transaction([name],'readwrite'),done=Stage2Store.complete(tx);tx.objectStore(name).delete(key);await done;}
-  async context(){const id=this.info().id,[state,bases,conflicts,operation]=await Promise.all([this.get('sync_state',id),this.all('base_records'),this.all('conflicts'),this.get('sync_ops',id)]);
-    return {state,base:new Map(bases.filter(r=>r.workspaceId===id).map(r=>[r.identity,r.envelope])),conflicts:conflicts.filter(r=>r.workspaceId===id),operation};}
+  // The base (what the server last acknowledged) is read from IndexedDB once per workspace and kept
+  // in memory; atomic() replaces it when it writes a new one. A sync pass no longer deserializes
+  // every base record.
+  async context(){const id=this.info().id;
+    const [state,conflicts,operation]=await Promise.all([this.get('sync_state',id),this.all('conflicts'),this.get('sync_ops',id)]);
+    if(!this.baseCache||this.baseCache.id!==id){const bases=await this.all('base_records');this.baseCache={id,map:new Map(bases.filter(r=>r.workspaceId===id).map(r=>[r.identity,r.envelope]))};}
+    return {state,base:new Map(this.baseCache.map),conflicts:conflicts.filter(r=>r.workspaceId===id),operation};}
   accountRows(){return new Map([...this.persistedRows.values()].filter(r=>r.scope==='account').map(r=>[GraphCodec.identity(r),GraphCodec.wire(r)]));}
   differences(base){const working=this.accountRows(),result=[];for(const id of new Set([...base.keys(),...working.keys()])){
     const b=base.get(id),row=working.get(id)||null,prior=b&&!b.deleted?b.row:null;
     if(!GraphCodec.equal(row,prior))result.push({identity:id,row,expectedRevision:b?.revision??null});
   }return result;}
+  // A pass that found nothing to send or receive only records when it checked and clears the
+  // acknowledged journals: no decode, no re-encode, no rewrite of records, no data event.
+  async touch(state,{clearJournals=false}={}){
+    const id=this.info().id;await this.flush();
+    const tx=this.transaction(['sync_state','outbox','workspaces'],'readwrite'),done=Stage2Store.complete(tx),revision=this.durable.info.revision;let stale=false;
+    tx.objectStore('workspaces').get(id).onsuccess=e=>{if(e.target.result?.info.revision!==revision){stale=true;tx.abort();return;}
+      tx.objectStore('sync_state').put({...state,key:id});
+      if(clearJournals)tx.objectStore('outbox').getAll().onsuccess=e=>{for(const row of e.target.result)if(row.workspaceId===id&&row.localRevision<=revision)tx.objectStore('outbox').delete(row.key);};};
+    try{await done;}catch(e){if(stale)throw Error('Another tab changed this workspace. Reload before syncing.');throw e;}
+  }
   async atomic(rows,base,state,conflicts,{clearOperation=false,clearJournals=false}={}){
     const defer=()=>Object.assign(Error('Sync will retry after your local edit is saved.'),{localEdit:true,delay:1000});
     const id=this.info().id,priorRows=this.persistedRows;
@@ -61,7 +76,7 @@ class Stage2BStore extends Stage2Store {
       };
       try{await done;}catch(e){if(edited)throw defer();if(stale)throw Error('Another tab changed this workspace. Reload before syncing.');throw e;}
       const late=this.active.info.revision!==captured.info.revision?this.encode(this.active.data,id).rows:null;
-      this.persistedRows=rows;this.persistedLayouts=encoded.layouts;this.durable={info,data};this.active=structuredClone(this.durable);
+      this.persistedRows=rows;this.persistedLayouts=encoded.layouts;this.durable={info,data};this.active=structuredClone(this.durable);this.encodeCache=null;this.dirty=new Set();this.baseCache={id,map:new Map(base)};
       this.workspaces=this.workspaces.map(w=>w.id===id?info:w);
       if(late){const merged=new Map(rows);for(const key of new Set([...priorRows.keys(),...late.keys()]))if(!Stage2Store.equal(priorRows.get(key),late.get(key))){if(late.has(key))merged.set(key,late.get(key));else merged.delete(key);}
         this.active={info:{...info,revision:info.revision+1},data:GraphCodec.decode(merged)};this.pending=true;
@@ -108,7 +123,7 @@ class Stage2BStore extends Stage2Store {
     await this.atomic(rows,context.base,context.state,context.conflicts.filter(c=>!group.includes(c.identity)));
   }
   async createBootstrap(data,label,fingerprint,envelopes,state){
-    const hooks=this.hooks;
+    const hooks=this.hooks;this.baseCache=null;
     this.hooks={...hooks,beforeImportCommit:(tx,{id,encoded})=>{
       const live=new Set();
       for(const raw of envelopes){const identity=JSON.stringify(JSON.parse(raw.identity)),envelope={...raw,identity};

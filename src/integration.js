@@ -44,7 +44,7 @@ async function stage2Initialize() {
   stage2InitializeWorkspaces();
   stage2Repository=await Stage2BStore.open(stage2Hooks);
   const stage2HadExistingWorkspace=!!stage2Repository.active;
-  stage2Repository.subscribe(()=>{stage2Status();if(ee?.repository===stage2Repository)ee.notify();});
+  stage2Repository.subscribe((store,change)=>{stage2Status();if(ee?.repository===stage2Repository)ee.notify(change);});
   if(!stage2Repository.active) {
     // Read the old application, never instantiate its mutating adapter.
     const activeId=localStorage.getItem('pos:stage1:active');
