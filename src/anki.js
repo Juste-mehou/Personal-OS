@@ -102,6 +102,10 @@ const PersonalOSAnki=(()=>{
    s.queue.learning=s.queue.learning.filter(c=>c.id!==card.id);s.queue.main=s.queue.main.filter(c=>c.id!==card.id);
    if(r.card.queue===1){s.queue.learning.push(r.card);s.queue.learning.sort((a,b)=>a.due-b.due);}
    s.done++;this.pick();},
+  moved(cardId){const s=this.active;if(!s)return;const m=model(),root=m.deckById.get(s.rootId),card=m.cardsById.get(cardId);
+   const inside=card&&root&&m.deckById.get(card.deckId)&&K.ankiIsChild(root.name,m.deckById.get(card.deckId).name);
+   if(inside){if(s.current?.id===cardId)s.current=card;return;}
+   s.queue.learning=s.queue.learning.filter(c=>c.id!==cardId);s.queue.main=s.queue.main.filter(c=>c.id!==cardId);if(s.current?.id===cardId)this.pick();},
   undo(){const s=this.active;const u=s.undo.pop();if(!u)return false;write({['card:'+u.before.id]:strip(u.before)});
    s.queue.learning=s.queue.learning.filter(c=>c.id!==u.before.id);s.queue.main=s.queue.main.filter(c=>c.id!==u.before.id);
    if(u.before.queue===1){s.queue.learning.unshift(u.before);}else s.queue.main.unshift(u.before);
@@ -188,6 +192,11 @@ const PersonalOSAnki=(()=>{
   for(const [noteId,list] of m.cardsByNote)if(list.length&&list.every(c=>gone.has(c.id)))deletes.push('note:'+noteId);
   if(m.decks.length===decks.length)deletes.length=0;// never delete the last deck
   write({},deletes,{now:true});return {decks:decks.length,cards:cards.length};}
+ // Move one card to another deck (as Anki's Change Deck). The note's own deck follows when all its cards end up there.
+ function moveCard(cardId,deckId){const m=model(),c=m.cardsById.get(cardId);if(!c||!m.deckById.has(deckId)||c.deckId===deckId)return false;
+  const patch={['card:'+cardId]:{...strip(c),deckId,modified:now()}};const siblings=(m.cardsByNote.get(c.noteId)||[]).map(x=>x.id===cardId?{...x,deckId}:x);
+  const note=m.notes.get(c.noteId);if(note&&siblings.every(x=>x.deckId===deckId)&&note.deckId!==deckId)patch['note:'+c.noteId]={...strip(note),deckId,modified:now()};
+  write(patch,[],{now:true});return true;}
  function savePreset(presetId,fields){const m=model(),old=m.presets.get(presetId)||K.ANKI_DEFAULT_PRESET;write({['preset:'+presetId]:{...strip(old),...fields}},[],{now:true});}
  function setDeckPreset(deckId,presetId){const m=model(),d=m.deckById.get(deckId);if(d)write({['deck:'+deckId]:{...strip(d),presetId}},[],{now:true});}
 
@@ -302,7 +311,7 @@ const PersonalOSAnki=(()=>{
   renderReview(body){const s=Session.active,m=model();if(!s){this.view='decks';return this.renderDecks(body);}
    const deck=m.deckById.get(s.rootId),c=Session.counts();
    const bar=h('div',{class:'ak-review-bar'},h('span',{class:'ak-deckname',text:deck?.name||''}),h('span',{class:'ak-counts'},h('b',{class:'ak-c-new'+(s.current?.queue===0?' ak-c-on':''),text:c.newCards}),h('b',{class:'ak-c-learn'+(s.current&&(s.current.queue===1||s.current.queue===3)?' ak-c-on':''),text:c.learning}),h('b',{class:'ak-c-review'+(s.current?.queue===2?' ak-c-on':''),text:c.review})),
-    h('span',{class:'ak-review-tools'},h('button',{type:'button',disabled:!s.undo.length,onclick:()=>{if(Session.undo())this.render();},title:'Back to the previous card (Ctrl+Z)',text:'↶ Previous'}),s.current?h('button',{type:'button',onclick:()=>this.openEditor(s.current.noteId),title:'Edit this card (E)',text:'Edit'}):null,h('button',{type:'button',onclick:()=>{Session.end();this.view='decks';this.render();},text:'Decks'})));
+    h('span',{class:'ak-review-tools'},h('button',{type:'button',disabled:!s.undo.length,onclick:()=>{if(Session.undo())this.render();},title:'Back to the previous card (Ctrl+Z)',text:'↶ Previous'}),s.current?h('button',{type:'button',onclick:()=>this.openEditor(s.current.noteId),title:'Edit this card (E)',text:'Edit'}):null,s.current?h('button',{type:'button',onclick:e=>this.moveMenu(e.currentTarget,s.current),title:'Move this card to another deck (D)','aria-haspopup':'dialog',text:'Move'}):null,h('button',{type:'button',onclick:()=>{Session.end();this.view='decks';this.render();},text:'Decks'})));
    body.append(bar);
    const area=h('div',{class:'ak-review',tabIndex:0,'aria-label':'Review'});body.append(area);
    if(!s.current){const learnLater=s.queue.learning.length?s.queue.learning[0]:null;area.append(h('div',{class:'ak-done'},h('h3',{text:s.done?'Done for now':'Nothing due'}),h('p',{class:'ak-muted',text:s.done?`You answered ${s.done} card${s.done===1?'':'s'} in ${deck?.name||'this deck'}.`:`No cards are due in ${deck?.name||'this deck'} right now.`}),learnLater?h('p',{class:'ak-muted',text:'A learning card comes back at '+new Date(learnLater.due*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+'.'}):null,h('button',{type:'button',onclick:()=>{Session.end();this.view='decks';this.render();},text:'Back to decks'})));return;}
@@ -318,7 +327,8 @@ const PersonalOSAnki=(()=>{
    if(e.ctrlKey||e.metaKey||e.altKey)return;
    if(e.key===' '||e.key==='Enter'){e.preventDefault();if(s.side==='front')this.reveal();else this.answer(3);return;}
    if(/^[1-4]$/.test(e.key)&&s.side==='back'){e.preventDefault();this.answer(+e.key);return;}
-   if(e.key.toLowerCase()==='e'&&s.current){e.preventDefault();this.openEditor(s.current.noteId);}},
+   if(e.key.toLowerCase()==='e'&&s.current){e.preventDefault();this.openEditor(s.current.noteId);return;}
+   if(e.key.toLowerCase()==='d'&&s.current){e.preventDefault();const b=this.host.querySelector('.ak-review-tools button[title^="Move"]');if(b)this.moveMenu(b,s.current);}},
   /* Browse: search over notes, with each card's state; tap to edit. */
   renderBrowse(body){const m=model(),t=timing(m);
    const input=h('input',{type:'search',value:this.search,placeholder:'Search cards (text, extra, tags, deck)…','aria-label':'Search cards',oninput:e=>{this.search=e.target.value;this.renderBrowseList(list,m,t);}});
@@ -379,6 +389,15 @@ const PersonalOSAnki=(()=>{
    const r=anchor.getBoundingClientRect();menu.style.top=(r.bottom+window.scrollY+4)+'px';menu.style.left=Math.max(8,r.right+window.scrollX-160)+'px';document.body.append(menu);this.menu=menu;
    const close=e=>{if(!menu.contains(e.target))this.closeMenu();};setTimeout(()=>{document.addEventListener('pointerdown',close,{once:true});},0);menu.addEventListener('keydown',e=>{if(e.key==='Escape'){this.closeMenu();anchor.focus();}});menu.querySelector('button').focus();},
   closeMenu(){this.menu?.remove();this.menu=null;},
+  /* Move the card on screen to another deck: a small list of decks under the Move button. */
+  moveMenu(anchor,card){this.closeMenu();const m=model(),from=m.deckById.get(card.deckId);const menu=h('div',{class:'ak-menu ak-move',role:'dialog','aria-label':'Move this card to a deck'});
+   menu.append(h('p',{class:'ak-muted',text:'Now in '+(from?.name||'?')}));const sel=h('select',{'aria-label':'Deck to move to',size:Math.min(8,Math.max(3,m.decks.length))});
+   for(const d of m.decks)sel.append(h('option',{value:d.id,disabled:d.id===card.deckId,selected:d.id===card.deckId,text:d.name}));
+   const go=()=>{const to=sel.value;if(!to||to===card.deckId)return;this.closeMenu();if(moveCard(card.id,to)){Session.moved(card.id);this.render();this.host.querySelector('.ak-review')?.focus({preventScroll:true});}};
+   sel.addEventListener('dblclick',go);sel.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();go();}});
+   menu.append(sel,h('div',{class:'ak-editor-actions'},h('button',{type:'button',onclick:()=>{this.closeMenu();anchor.focus();},text:'Cancel'}),h('button',{type:'button',class:'ak-primary',onclick:go,text:'Move'})));
+   const r=anchor.getBoundingClientRect();menu.style.top=(r.bottom+window.scrollY+4)+'px';menu.style.left=Math.max(8,Math.min(r.left+window.scrollX,window.innerWidth-280))+'px';document.body.append(menu);this.menu=menu;
+   const close=e=>{if(!menu.contains(e.target))this.closeMenu();};setTimeout(()=>{document.addEventListener('pointerdown',close,{once:true});},0);menu.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();this.closeMenu();anchor.focus();}});sel.focus();},
   renameDeckDialog(deck){const name=prompt('Rename "'+deck.name+'" (use :: for a subdeck; subdecks follow)',deck.name);if(name==null||name.trim()===deck.name)return;try{renameDeck(deck.id,name);this.render();}catch(e){alert(e.message);}},
   deleteDeckDialog(deck){const m=model(),decks=subtree(m,deck),ids=new Set(decks.map(d=>d.id)),n=m.cards.filter(c=>ids.has(c.deckId)).length;
    if(m.decks.length===decks.length){alert('The last deck cannot be deleted.');return;}
@@ -414,6 +433,6 @@ const PersonalOSAnki=(()=>{
    if(!writing&&repo().info().revision!==ownRevision&&!pending.size&&UI.host&&stage2Workspaces.isActive('anki')&&!UI.editor){const had=UI.host.contains(document.activeElement);if(Session.active)Session.refresh();UI.render();if(had)UI.host.querySelector('.ak-review')?.focus({preventScroll:true});}}catch{}});}
   catch(e){console.warn('Anki could not start',e);}}
  start();
- return {open:v=>UI.open(v),model,timing:()=>timing(model()),Session,importPackage,saveNote,deleteNote,renameDeck,deleteDeck,exportDeck,savePreset,Media,write,flush,svgMasks,get ui(){return UI;}};
+ return {open:v=>UI.open(v),model,timing:()=>timing(model()),Session,importPackage,saveNote,deleteNote,renameDeck,deleteDeck,exportDeck,savePreset,moveCard,Media,write,flush,svgMasks,get ui(){return UI;}};
 })();
 window.PersonalOSAnki=PersonalOSAnki;
