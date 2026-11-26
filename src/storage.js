@@ -43,6 +43,9 @@ class Stage2Store {
   info() { return structuredClone(this.active.info); }
   read(key) { return key === 'gist-settings' ? null : structuredClone(this.active.data[key] ?? null); }
   snapshot() { return structuredClone(this.active.data); }
+  // An opaque token that changes exactly when a key's stored value changes (values are never mutated
+  // in place). For change detection only: compare tokens with ===, never read through one.
+  ref(key) { return this.active?.data?.[key] ?? null; }
   listWorkspaces() { return structuredClone(this.workspaces).sort((a,b) => b.createdAt.localeCompare(a.createdAt)); }
   sanitize(data) { return this.hooks.sanitize(data).snapshot; }
   static equal(a,b) { return JSON.stringify(a) === JSON.stringify(b); }

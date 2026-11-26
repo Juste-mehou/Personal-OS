@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.59, November 25, 2026 (saves scale with the change: incremental commit and encoding, change-aware listeners, light idle sync; docs/PERFORMANCE.md)
+**Revision:** 6.60, November 26, 2026 (the sync pass and the entry save scale with the change; automatic passes wait for a quiet moment; docs/PERFORMANCE.md)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -719,6 +719,8 @@ Spaced repetition lives in the OS as an **Anki tab** (docs/ANKI.md): the owner's
 ### 11.5 Cost of a save (v0.9.98)
 
 A commit compares and copies only the keys written and tells listeners which collections changed; the pump re-encodes only those collections (encoding is separable by collection) and writes only their rows; an idle sync pass touches one row. Listeners (the legacy screen's stored-state hook, Spirit, Anki) return early for events that do not touch what they read. Measurements and the remaining list: docs/PERFORMANCE.md.
+
+**v0.9.100.** Applying what the server sends (a receipt for an upload, a downloaded transaction) projects only the collections whose rows changed (decoding is separable by collection), re-encodes only their layouts, writes only changed records, layouts and base envelopes, and tells listeners which collections changed; a pull that brings nothing newer only records its cursor; the working-versus-base comparison uses cached per-object strings. Automatic passes wait for 1.5 s without input (at most 10 s) and for idle time. The legacy schedule's day-collection save commits only the days that differ. `repository.ref(key)` is an opaque token that changes exactly when a key's value changes, for memoization without cloning.
 
 ## 12. Interface
 

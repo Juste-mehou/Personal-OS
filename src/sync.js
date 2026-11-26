@@ -63,7 +63,7 @@ class SyncCoordinator{
   // Persist the linkage and exact seed request before sending any record data.
   await this.store.put('sync_state',state);
   const mutations=[...snapshot.values()].map(row=>({entityType:row.entityType,id:row.id,expectedRevision:null,row}));
-  await this.immutable('seed',state,mutations);return this.sync();
+  await this.immutable('seed',state,mutations);return this.next();
  }
  async join(remoteWorkspaceId){
   if(this.running)throw Error('Wait for the current sync to finish.');await this.store.flush();
@@ -82,7 +82,7 @@ class SyncCoordinator{
   const data=GraphCodec.decode(rows),info=await this.store.createBootstrap(data,'Synced workspace',fingerprint,envelopes,{...state,cursor:snapshot.cursor});
   this.lastCheck=new Date().toISOString();this.status='Up to date';this.emit();return info;
  }
- blocked(context){const blocked=new Set(context.conflicts.map(c=>c.identity));let changed=true;while(changed){changed=false;for(const [identity,row] of this.store.accountRows())if(!blocked.has(identity)&&GraphCodec.links(row).some(id=>blocked.has(id))){blocked.add(identity);changed=true;}}return blocked;}
+ blocked(context){const blocked=new Set(context.conflicts.map(c=>c.identity));if(!blocked.size)return blocked;let changed=true;while(changed){changed=false;for(const [identity,row] of this.store.accountRows())if(!blocked.has(identity)&&GraphCodec.links(row).some(id=>blocked.has(id))){blocked.add(identity);changed=true;}}return blocked;}
  async download(state,target){
   let cursor=state.cursor;do{
    const page=await this.rpc('pull',state,{cursor,target,limit:25});
@@ -138,8 +138,18 @@ class SyncCoordinator{
  // Declare that up to `count` records are about to change together on purpose (kept until spent).
  async expectBulk(count,reason){await this.store.put('meta',{key:'bulk-allowance',count:Math.max(0,Math.round(count)),reason:String(reason||''),at:new Date().toISOString()});}
  static parts(mutations,{maxCount=1000,maxBytes=1900000}={}){const out=[];let part=[],bytes=0;for(const m of mutations){const size=JSON.stringify(m).length;if(part.length&&(part.length>=maxCount||bytes+size>maxBytes)){out.push(part);part=[];bytes=0;}part.push(m);bytes+=size;}if(part.length)out.push(part);return out;}
+ next(){return this.running?this.running.catch(()=>{}).then(()=>this.sync()):this.sync();}
  sync(){if(this.running)return this.running;clearTimeout(this.timer);this.running=this.pass().catch(error=>{this.error=error.localEdit?null:error;this.status=error.localEdit?'Changes pending':error.status===401?'Sign in required':error.fatal?'Sync paused':'Offline or server unavailable';this.emit();if(!error.fatal&&!this.stopped){const delay=error.delay||Math.min(300000,2000*2**this.attempt++)*(0.75+Math.random()/2);this.timer=setTimeout(()=>this.sync(),delay);}throw error;}).finally(()=>{this.running=null;});return this.running;}
- schedule(){if(this.stopped||this.running)return;if(!this.firstPending)this.firstPending=Date.now();clearTimeout(this.timer);this.timer=setTimeout(()=>{this.firstPending=null;this.sync().catch(()=>{});},Math.max(0,Math.min(2000,15000-(Date.now()-this.firstPending))));}
- start(){this.unsubscribe=this.store.subscribe(()=>{if(!this.store.pending&&!this.store.syncApplying&&!this.store.error)this.schedule();});this.interval=setInterval(()=>{if(document.visibilityState==='visible')this.sync().catch(()=>{});},60000);this.online=()=>this.sync().catch(()=>{});window.addEventListener('online',this.online);this.resume=()=>{if(document.visibilityState==='visible')this.online();};document.addEventListener('visibilitychange',this.resume);this.online();}
- stop(){this.stopped=true;clearTimeout(this.timer);clearInterval(this.interval);this.unsubscribe?.();window.removeEventListener('online',this.online);document.removeEventListener('visibilitychange',this.resume);}
+ /* Automatic passes (after a save, every minute, on resume) wait for a quiet moment: nothing typed,
+    tapped or scrolled for 1.5 s, and idle time when the browser offers it. Input keeps a pass away for
+    at most 10 s, then it runs anyway so continuous typing does not stop syncing. A pass asked for by
+    hand (Sync now, sign in) runs at once. */
+ quiet(fn){clearTimeout(this.quietTimer);const first=this.quietSince??=Date.now(),since=Date.now()-(this.lastInput||0);
+  const capped=Date.now()-first>=10000;if(since<1500&&!capped){this.quietTimer=setTimeout(()=>this.quiet(fn),1500-since+50);return;}
+  this.quietSince=null;const run=()=>{if(!this.stopped)fn();};
+  if(!capped&&typeof requestIdleCallback==='function')requestIdleCallback(run,{timeout:2000});else setTimeout(run,0);}
+ schedule(){if(this.stopped||this.running)return;if(!this.firstPending)this.firstPending=Date.now();clearTimeout(this.timer);this.timer=setTimeout(()=>{this.firstPending=null;this.quiet(()=>this.sync().catch(()=>{}));},Math.max(0,Math.min(2000,15000-(Date.now()-this.firstPending))));}
+ start(){this.unsubscribe=this.store.subscribe(()=>{if(!this.store.pending&&!this.store.syncApplying&&!this.store.error)this.schedule();});this.interval=setInterval(()=>{if(document.visibilityState==='visible')this.quiet(()=>this.sync().catch(()=>{}));},60000);
+  this.input=()=>{this.lastInput=Date.now();};for(const type of ['keydown','pointerdown','input','wheel','touchmove'])document.addEventListener(type,this.input,{capture:true,passive:true});this.online=()=>this.sync().catch(()=>{});window.addEventListener('online',this.online);this.resume=()=>{if(document.visibilityState==='visible')this.online();};document.addEventListener('visibilitychange',this.resume);this.online();}
+ stop(){this.stopped=true;clearTimeout(this.timer);clearTimeout(this.quietTimer);clearInterval(this.interval);this.unsubscribe?.();if(this.input)for(const type of ['keydown','pointerdown','input','wheel','touchmove'])document.removeEventListener(type,this.input,{capture:true});window.removeEventListener('online',this.online);document.removeEventListener('visibilitychange',this.resume);}
 }

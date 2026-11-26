@@ -10,7 +10,7 @@ const PersonalOSSpirit=(()=>{
  const repo=()=>stage2Repository;
  const ready=()=>!!(stage2Repository?.active&&stage2Workspaces);
  const toMin=t=>PersonalOSKernel.parseTime(t),toTime=m=>PersonalOSKernel.formatTime(Math.round(m));
- const dayStart=()=>repo().read('settings')?.dayStart||J;
+ let dayStartMemo=null;const dayStart=()=>{const ref=repo().ref('settings');if(dayStartMemo&&dayStartMemo.ref===ref)return dayStartMemo.value;const value=repo().read('settings')?.dayStart||J;dayStartMemo={ref,value};return value;};
  const dayStartMin=()=>toMin(dayStart());
  const today=()=>PersonalOSKernel.deviceLogicalToday(dayStart());
  const addDays=(date,n)=>{const [y,m,d]=date.split('-').map(Number),x=new Date(y,m-1,d+n,12);return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');};
@@ -274,8 +274,15 @@ const PersonalOSSpirit=(()=>{
     end, Spirit asks about it in that day's pill; older ones are gathered for one review. Yes =
     confirmed as planned; No = deleted. Every batch can be undone from Activity or the chat. */
  const OVERDUE_MS=2*3600e3,SCAN_DAYS=60;
+ /* The planned-but-unconfirmed rows of a day are kept per day until that day's stored value or the
+    day start changes (an opaque store token says so), so scanning 60 days back does not re-read and
+    re-plan 60 days on every change; only the time test runs each time. */
+ const pendingPlanned=new Map();
+ function plannedPending(date){const ref=repo().ref('log:'+date),ds=dayStart(),c=pendingPlanned.get(date);if(c&&c.ref===ref&&c.ds===ds)return c.rows;
+  const rows=PersonalOSSchedule.plan(log(date),ds).filter(r=>r.entry.pending&&!r.entry.spiritSession).map(r=>({entry:r.entry,startMin:r.startMin,endMin:r.endMin,at:PersonalOSSchedule.timestamp(date,r.endMin)}));
+  if(pendingPlanned.size>400)pendingPlanned.clear();pendingPlanned.set(date,{ref,ds,rows});return rows;}
  function overdueOn(date,tax=taxonomy()){if(date>today())return [];const now=Date.now();
-  return planOf(log(date)).filter(r=>r.entry.pending&&!r.entry.spiritSession&&PersonalOSSchedule.timestamp(date,r.endMin)+OVERDUE_MS<=now)
+  return plannedPending(date).filter(r=>r.at+OVERDUE_MS<=now)
    .map(r=>({date,id:r.entry.id,activityId:r.entry.activityId,label:label(tax,r.entry.activityId),path:fullPath(tax,r.entry.activityId),startMin:r.startMin,endMin:r.endMin,note:r.entry.note||''}));}
  function overdueBetween(from,to){const tax=taxonomy(),index=repo().read('log-index'),days=(Array.isArray(index)?index:[]).filter(d=>d>=from&&d<=to).sort().reverse();
   return days.flatMap(d=>overdueOn(d,tax));}
@@ -783,8 +790,8 @@ ${list}`;
  const words=t=>String(t||'').toLowerCase().replace(/[’']/g,'').split(/[^a-z0-9]+/).filter(w=>w.length>2&&!STOP.has(w)).map(w=>w.replace(/(ing|ed|es|s)$/,'')||w);
  /* Everything Spirit may draw on, as labelled passages. */
  function corpus(companionId){const out=[],tax=taxonomy(),push=(where,label,text,origin)=>{text=String(text||'').trim();if(text.length>=12)out.push({where,label,text,origin});};
-  const snap=repo().snapshot();
-  for(const [k,v] of Object.entries(snap)){
+  /* Read collection by collection (the Anki collection holds no writing of the owner's and is skipped), not as one clone of the whole workspace. */
+  for(const k of Object.keys(repo().active?.data||{})){if(k==='anki-v1')continue;const v=repo().read(k);
    if(/^log:\d{4}-\d{2}-\d{2}$/.test(k))for(const e of v||[]){if(e?.note)push('entry',`Your entry ${k.slice(4)}${e.startTime?' '+e.startTime:''} · ${fullPath(tax,e.activityId)}`,e.note,'personal');}
    else if(k==='goals-v1'&&v){for(const n of v.nodes||[])push('goal',`Your goal "${n.title||''}" (${n.level||'goal'})`,[n.title,n.description,n.note].filter(Boolean).join('. '),'personal');
     for(const r of v.reflections||[])push('reflection',`Your reflection ${r.date||r.period||''}`.trim(),r.text||r.body||r.content,'personal');}
@@ -1242,12 +1249,13 @@ ${list}`;
     into the original entry's longer notes, where the marker was, once the slot is confirmed; the
     slot keeps a one-line pointer. Finishing the original directly drops an empty planned slot. */
  const TBC=/\[\s*(?:to be continued|tbc)\s*\]|\bto be continued\s*(?:\.{3}|…)/i;
+ const logKeys=()=>Object.keys(repo().active?.data||{}).filter(k=>/^log:\d{4}-\d{2}-\d{2}$/.test(k));
  const POINTER=/^Continued the note on .* from \d{4}-\d{2}-\d{2}\.$/;
  function openNotes(){const out=[],from=addDays(today(),-120),tax=taxonomy();
-  for(const [k,rows] of Object.entries(repo().snapshot())){if(!/^log:\d{4}-\d{2}-\d{2}$/.test(k)||k.slice(4)<from)continue;
+  for(const k of logKeys()){if(k.slice(4)<from)continue;const rows=repo().read(k);
    for(const e of rows||[])if(!e?.continues&&(TBC.test(e?.note||'')||TBC.test(e?.longNote||'')))out.push({date:k.slice(4),id:e.id,activityId:e.activityId,label:label(tax,e.activityId)});}
   return out.sort((a,b)=>a.date.localeCompare(b.date));}
- function slotsFor(origId){const out=[];for(const [k,rows] of Object.entries(repo().snapshot()))if(/^log:/.test(k))for(const e of rows||[])if(e?.continues?.id===origId)out.push({date:k.slice(4),e});return out;}
+ function slotsFor(origId){const out=[];for(const k of logKeys()){const rows=repo().read(k);for(const e of rows||[])if(e?.continues?.id===origId)out.push({date:k.slice(4),e});}return out;}
  const hm=t=>{const [h,m]=String(t).split(':').map(Number);return h*60+m;};
  /* Free gaps of a day, in the day's minutes (from the day start, past midnight counting on), inside [from,to] and after now for today. */
  function freeGaps(date,fromT,toT){const ds=dayStartMin(),lm=t=>{const v=hm(t);return v<ds?v+1440:v;};let lo=lm(fromT),hi=lm(toT);if(hi<=lo)hi+=1440;hi=Math.min(hi,ds+1440);
@@ -1273,7 +1281,7 @@ ${list}`;
   for(const note of notes){if(placed.length>=n)break;const g=freeGaps(date,from,to).find(([a,b])=>b-a>=minutes);if(!g)break;if(placeSlot(date,note,g[0],minutes))placed.push(note);}
   if(placed.length){dataVersion++;UI.signal();}return {placed,open:notes.length};}
  /* Moves what was written in a confirmed slot into the original, and drops slots no longer needed. */
- function settleWriting(){if(!mem||!ready())return 0;let n=0;const snap=repo().snapshot(),find=id=>{for(const [k,rows] of Object.entries(snap))if(/^log:/.test(k)){const i=(rows||[]).findIndex(e=>e?.id===id);if(i>=0)return {key:k,rows,i};}return null;};
+ function settleWriting(){if(!mem||!ready())return 0;let n=0;const snap=Object.fromEntries(logKeys().map(k=>[k,repo().read(k)])),find=id=>{for(const [k,rows] of Object.entries(snap))if(/^log:/.test(k)){const i=(rows||[]).findIndex(e=>e?.id===id);if(i>=0)return {key:k,rows,i};}return null;};
   for(const [k,rows] of Object.entries(snap)){if(!/^log:/.test(k))continue;
    for(const slot of rows||[]){const c=slot?.continues;if(!c||c.kept)continue;const text=[slot.note,slot.longNote].map(x=>String(x||'').trim()).filter(x=>x&&!POINTER.test(x)).join('\n\n');
     const orig=find(c.id);
