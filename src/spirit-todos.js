@@ -29,11 +29,19 @@ function SpiritTodos(ctx){
   if(key.startsWith('log:')){const id=String(path[0]||'').replace(/^#/,''),e=(root||[]).find(x=>x?.id===id),f=path.at(-1);return (e?label(tax,e.activityId):'Entry')+' · '+key.slice(4)+(f==='longNote'?' (long note)':f==='note'?' (note)':'');}
   if(key==='goals-v1')return path[0]==='reflections'?'Reflection':path[0]==='compass'?'Compass':'Goal writing';
   return {taxonomy:'Activity writing','node-notes':'Goal note',review:'Review',reflections:'Reflection',compass:'Compass'}[key]||key;}
- function writings(){const out=[],snap=repo().snapshot();
-  for(const [key,value] of Object.entries(snap)){if(SKIP.test(key))continue;
-   (function walk(v,path){if(typeof v==='string'){if(ANY.test(v))out.push({key,path,text:v,label:where(key,path,value)});return;}
+ /* Every piece of writing with a checkbox line. Walked per collection and kept until that collection's
+    stored value changes (an opaque store token says so), so a scan after one edit walks one collection,
+    not the whole workspace (the Anki collection included). Anki records never hold to-do lines. */
+ const writingMemo=new Map();
+ function writings(){const out=[],seen=new Set();
+  for(const key of Object.keys(repo().active?.data||{})){if(SKIP.test(key)||key==='anki-v1')continue;seen.add(key);const ref=repo().ref(key),tax=repo().ref('taxonomy'),m=writingMemo.get(key);
+   if(m&&m.ref===ref&&m.tax===tax){out.push(...m.items);continue;}
+   const items=[],value=repo().read(key);
+   (function walk(v,path){if(typeof v==='string'){if(ANY.test(v))items.push({key,path,text:v,label:where(key,path,value)});return;}
     if(Array.isArray(v)){v.forEach((x,i)=>walk(x,[...path,x&&typeof x==='object'&&x.id?'#'+x.id:i]));return;}
-    if(v&&typeof v==='object')for(const [k,x] of Object.entries(v))walk(x,[...path,k]);})(value,[]);}
+    if(v&&typeof v==='object')for(const [k,x] of Object.entries(v))walk(x,[...path,k]);})(value,[]);
+   writingMemo.set(key,{ref,tax,items});out.push(...items);}
+  for(const key of writingMemo.keys())if(!seen.has(key))writingMemo.delete(key);
   return out;}
  const pathKey=(key,path)=>key+'|'+path.join('/');
  function at(root,path){let v=root;for(const p of path){if(v==null)return undefined;v=typeof p==='string'&&p.startsWith('#')&&Array.isArray(v)?v.find(x=>x?.id===p.slice(1)):v[p];}return v;}
@@ -119,7 +127,7 @@ function SpiritTodos(ctx){
  /* Entries linked to to-dos, indexed once per data version: by to-do, and adjusted block lengths by activity. */
  let indexMemo=null;
  function index(){const v=ctx.version();if(indexMemo?.v===v)return indexMemo;const byTodo=new Map(),adjusted=new Map(),from=addDays(today(),-120),to=addDays(today(),35);
-  for(const [k,rows] of Object.entries(repo().snapshot())){if(!k.startsWith('log:')||k.slice(4)<from||k.slice(4)>to||!Array.isArray(rows))continue;
+  for(const k of Object.keys(repo().active?.data||{})){if(!k.startsWith('log:')||k.slice(4)<from||k.slice(4)>to)continue;const rows=repo().read(k);if(!Array.isArray(rows))continue;
    for(const e of rows)if(e?.todoId){if(!byTodo.has(e.todoId))byTodo.set(e.todoId,[]);byTodo.get(e.todoId).push({date:k.slice(4),e});if(e.todoAdjusted){if(!adjusted.has(e.activityId))adjusted.set(e.activityId,[]);adjusted.get(e.activityId).push(e.durationMin);}}}
   indexMemo={v,byTodo,adjusted};return indexMemo;}
  const linked=t=>index().byTodo.get(t.id)||[];
