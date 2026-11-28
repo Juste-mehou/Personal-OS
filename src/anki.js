@@ -197,6 +197,16 @@ const PersonalOSAnki=(()=>{
   const patch={['card:'+cardId]:{...strip(c),deckId,modified:now()}};const siblings=(m.cardsByNote.get(c.noteId)||[]).map(x=>x.id===cardId?{...x,deckId}:x);
   const note=m.notes.get(c.noteId);if(note&&siblings.every(x=>x.deckId===deckId)&&note.deckId!==deckId)patch['note:'+c.noteId]={...strip(note),deckId,modified:now()};
   write(patch,[],{now:true});return true;}
+ // Reset a deck (Anki's Forget): every card in it and its subdecks becomes new again, in its original
+ // order. History is kept and a "manual" entry marks the reset; counts of reviews and lapses are
+ // reset only when asked. Returns how many cards changed.
+ function resetDeck(deckId,{resetCounts=false}={}){const m=model(),deck=m.deckById.get(deckId);if(!deck)return 0;const ids=new Set(subtree(m,deck).map(d=>d.id));
+  const cards=m.cards.filter(c=>ids.has(c.deckId)).sort((a,b)=>(a.created||0)-(b.created||0)||a.ord-b.ord);if(!cards.length)return 0;
+  let pos=nextNewPosition(m);const t=now(),patch={},timing_=timing(m);
+  for(const c of cards){const lastIvl=c.type===2||c.type===3?c.ivl:c.type===1?-Math.max(0,c.due-timing_.nowSecs):0;
+   const history=[...(c.history||[])];if(c.type!==0||c.reps)history.push([t,0,0,lastIvl,0,0,4]);
+   patch['card:'+c.id]={...strip(c),type:0,queue:c.queue===-1?-1:0,due:pos++,ivl:0,factor:0,left:0,reps:resetCounts?0:c.reps,lapses:resetCounts?0:c.lapses,history,modified:t};}
+  write(patch,[],{now:true});return cards.length;}
  function savePreset(presetId,fields){const m=model(),old=m.presets.get(presetId)||K.ANKI_DEFAULT_PRESET;write({['preset:'+presetId]:{...strip(old),...fields}},[],{now:true});}
  function setDeckPreset(deckId,presetId){const m=model(),d=m.deckById.get(deckId);if(d)write({['deck:'+deckId]:{...strip(d),presetId}},[],{now:true});}
 
@@ -385,7 +395,7 @@ const PersonalOSAnki=(()=>{
   /* The gear beside a deck: Rename, Options, Export, Delete, as in Anki. */
   deckMenu(anchor,deck){this.closeMenu();const menu=h('div',{class:'ak-menu',role:'menu','aria-label':'Actions for '+deck.name});
    const item=(label,fn,cls)=>menu.append(h('button',{type:'button',role:'menuitem',class:cls||'',onclick:()=>{this.closeMenu();fn();},text:label}));
-   item('Rename',()=>this.renameDeckDialog(deck));item('Options',()=>this.optionsDialog(deck));item('Export',()=>this.exportDeckNow(deck));item('Delete',()=>this.deleteDeckDialog(deck),'ak-danger');
+   item('Rename',()=>this.renameDeckDialog(deck));item('Options',()=>this.optionsDialog(deck));item('Export',()=>this.exportDeckNow(deck));item('Reset',()=>this.resetDeckDialog(deck));item('Delete',()=>this.deleteDeckDialog(deck),'ak-danger');
    const r=anchor.getBoundingClientRect();menu.style.top=(r.bottom+window.scrollY+4)+'px';menu.style.left=Math.max(8,r.right+window.scrollX-160)+'px';document.body.append(menu);this.menu=menu;
    const close=e=>{if(!menu.contains(e.target))this.closeMenu();};setTimeout(()=>{document.addEventListener('pointerdown',close,{once:true});},0);menu.addEventListener('keydown',e=>{if(e.key==='Escape'){this.closeMenu();anchor.focus();}});menu.querySelector('button').focus();},
   closeMenu(){this.menu?.remove();this.menu=null;},
@@ -399,6 +409,16 @@ const PersonalOSAnki=(()=>{
    const r=anchor.getBoundingClientRect();menu.style.top=(r.bottom+window.scrollY+4)+'px';menu.style.left=Math.max(8,Math.min(r.left+window.scrollX,window.innerWidth-280))+'px';document.body.append(menu);this.menu=menu;
    const close=e=>{if(!menu.contains(e.target))this.closeMenu();};setTimeout(()=>{document.addEventListener('pointerdown',close,{once:true});},0);menu.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();this.closeMenu();anchor.focus();}});sel.focus();},
   renameDeckDialog(deck){const name=prompt('Rename "'+deck.name+'" (use :: for a subdeck; subdecks follow)',deck.name);if(name==null||name.trim()===deck.name)return;try{renameDeck(deck.id,name);this.render();}catch(e){alert(e.message);}},
+  /* Reset: the deck's cards become new again (Anki's Forget), history kept; counts optional. */
+  resetDeckDialog(deck){const m=model(),ids=new Set(subtree(m,deck).map(d=>d.id)),n=m.cards.filter(c=>ids.has(c.deckId)).length;
+   const dlg=h('div',{class:'ak-editor',role:'dialog','aria-modal':'true','aria-label':'Reset '+deck.name,tabIndex:-1}),panel=h('div',{class:'ak-editor-panel'});dlg.append(panel);
+   const counts=h('input',{type:'checkbox'});
+   panel.append(h('div',{class:'ak-editor-head'},h('strong',{text:'Reset · '+deck.name}),h('button',{type:'button',class:'ak-close','aria-label':'Close',onclick:()=>this.closeEditor(),text:'×'})),
+    h('p',{text:`All ${n} card${n===1?'':'s'} in this deck${ids.size>1?' and its subdecks':''} become new again, in their original order, as if never studied. Their review history is kept, and a reset is written in it.`}),
+    h('label',{class:'ak-kind'},counts,' Also reset the counts of reviews and lapses'),
+    h('div',{class:'ak-editor-actions'},h('span',{style:'flex:1'}),h('button',{type:'button',onclick:()=>this.closeEditor(),text:'Cancel'}),h('button',{type:'button',class:'ak-primary',onclick:()=>{const k=resetDeck(deck.id,{resetCounts:counts.checked});this.closeEditor();if(Session.active)Session.refresh();this.render();this.toast(`${k} card${k===1?'':'s'} reset in ${deck.name}.`);},text:'Reset deck'})));
+   dlg.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();this.closeEditor();}});this.editor=dlg;this.host.append(dlg);panel.querySelector('.ak-primary').focus();},
+  toast(text){const t=h('div',{class:'ak-card',role:'status',text});this.host.querySelector('.ak-body')?.prepend(t);setTimeout(()=>t.remove(),6000);},
   deleteDeckDialog(deck){const m=model(),decks=subtree(m,deck),ids=new Set(decks.map(d=>d.id)),n=m.cards.filter(c=>ids.has(c.deckId)).length;
    if(m.decks.length===decks.length){alert('The last deck cannot be deleted.');return;}
    if(!confirm('Delete "'+deck.name+'"'+(decks.length>1?' and its '+(decks.length-1)+' subdeck'+(decks.length>2?'s':''):'')+' with '+n+' card'+(n===1?'':'s')+' and their history? This cannot be undone.'))return;
@@ -433,6 +453,6 @@ const PersonalOSAnki=(()=>{
    if(!writing&&repo().info().revision!==ownRevision&&!pending.size&&UI.host&&stage2Workspaces.isActive('anki')&&!UI.editor){const had=UI.host.contains(document.activeElement);if(Session.active)Session.refresh();UI.render();if(had)UI.host.querySelector('.ak-review')?.focus({preventScroll:true});}}catch{}});}
   catch(e){console.warn('Anki could not start',e);}}
  start();
- return {open:v=>UI.open(v),model,timing:()=>timing(model()),Session,importPackage,saveNote,deleteNote,renameDeck,deleteDeck,exportDeck,savePreset,moveCard,Media,write,flush,svgMasks,get ui(){return UI;}};
+ return {open:v=>UI.open(v),model,timing:()=>timing(model()),Session,importPackage,saveNote,deleteNote,renameDeck,deleteDeck,exportDeck,savePreset,moveCard,resetDeck,Media,write,flush,svgMasks,get ui(){return UI;}};
 })();
 window.PersonalOSAnki=PersonalOSAnki;
