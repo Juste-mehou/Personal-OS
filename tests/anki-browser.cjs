@@ -145,6 +145,15 @@ async function syntheticPackage(){
    assert.equal(Object.keys(r).filter(k=>k.startsWith('card:')).length,4,'the export carried its 4 cards');assert.equal(r['card:7001'].history.length,(await page.evaluate(()=>stage2Test.repository.read('anki-v1')['card:7001'].history.length)),'history survives the round trip');assert.equal(r['card:7003'].ivl,(await page.evaluate(()=>stage2Test.repository.read('anki-v1')['card:7003'].ivl)));
    assert.ok(Object.values(r).some(d=>d.name==='Stats::Psychometrics'),'the renamed subdeck is in the export');assert.deepEqual(r['preset:1'].learnSteps,[2,15],'the preset travels');assert.match(r['note:5001'].text,/sample size/);
    assert.deepEqual(fresh.errors,[]);await fresh.ctx.close();}
+  // Reset: every card in Stats and its subdecks is new again, in its original order; history kept with a reset entry; counts kept unless asked.
+  await tab.getByRole('button',{name:'Actions for Stats',exact:true}).click();await page.getByRole('menuitem',{name:'Reset'}).click();
+  const rs=page.getByRole('dialog',{name:'Reset Stats'});await rs.waitFor();assert.match(await rs.textContent(),/All 4 cards in this deck and its subdecks become new again/);
+  await rs.getByRole('button',{name:'Reset deck'}).click();await rs.waitFor({state:'detached'});
+  const reset=await page.evaluate(()=>{const r=stage2Test.repository.read('anki-v1');return ['7001','7002','7003'].map(id=>r['card:'+id]);});
+  assert.ok(reset.every(c=>c.type===0&&c.queue===0&&c.ivl===0&&c.factor===0),JSON.stringify(reset.map(c=>[c.type,c.queue,c.ivl])));
+  assert.ok(reset[0].reps>0&&reset[0].history.at(-1)[6]===4&&reset[0].history.at(-1)[1]===0,'history kept, reset entry appended');
+  assert.deepEqual(reset.map(c=>c.due),[reset[0].due,reset[0].due+1,reset[0].due+2],'original order, after the existing new cards');
+  assert.match(await tab.textContent(),/4 cards reset in Stats/);assert.equal(await deckRow('Stats').locator('.ak-counts').textContent(),'000','reviews done today already fill the review limit of 1, which also caps new cards');
   page.once('dialog',d=>d.accept());await tab.getByRole('button',{name:'Actions for Stats',exact:true}).click();await page.getByRole('menuitem',{name:'Delete'}).click();
   await page.waitForFunction(()=>!Object.values(stage2Test.repository.read('anki-v1')).some(d=>d.name==='Stats'));
   const left=await page.evaluate(()=>{const r=stage2Test.repository.read('anki-v1');return {decks:Object.keys(r).filter(k=>k.startsWith('deck:')).length,cards:Object.keys(r).filter(k=>k.startsWith('card:')).length,notes:Object.keys(r).filter(k=>k.startsWith('note:')).length};});
