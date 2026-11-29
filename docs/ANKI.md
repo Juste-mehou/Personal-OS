@@ -66,8 +66,9 @@ browser including media bookkeeping; every card was checked field by field again
   steps, intervals, multipliers; or a new preset copied from it), *Export* (the deck and its
   subdecks as a legacy `.apkg` with scheduling, history and media; cloze notes keep their text,
   image occlusion notes use Anki's built-in image occlusion type; Anki shifts due days by the
-  difference in creation dates), *Delete* (the deck, its subdecks, their cards, and notes left
-  without cards).
+  difference in creation dates), *Reset* (Anki's Forget: every card in the deck and its subdecks becomes new
+  again in its original order; history kept with a reset entry; counts of reviews and lapses reset
+  only if asked), *Delete* (the deck, its subdecks, their cards, and notes left without cards).
 - **Browse**: plain-text search over text, extra, tags and deck; each row shows the cards' state.
 
 ## Sync of an import

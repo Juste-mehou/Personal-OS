@@ -45,6 +45,7 @@ from (values
   ('043 stuck reasons, queued answers', exists(select 1 from fn where proname = 'profile_need') and exists(select 1 from fn where proname = 'pos_companion_worker_v1' and def like '%:refused:%')),
   ('044 companion cards',         exists(select 1 from fn where proname = 'colleague_cards') and exists(select 1 from fn where proname = 'drive_input' and def like '%colleague_cards%') and exists(select 1 from fn where proname = 'apply_next' and def like '%''card''%')),
   ('045 Spirit to-dos sync',      exists(select 1 from fn where proname = 'validate_row' and def like '%todos-meta%')),
-  ('046 Anki sync',               exists(select 1 from fn where proname = 'validate_row' and def like '%anki-v1%'))
+  ('046 Anki sync',               exists(select 1 from fn where proname = 'validate_row' and def like '%anki-v1%')),
+  ('047 follow workspace',        exists(select 1 from information_schema.columns where table_schema = 'pos_private' and table_name = 'workspaces' and column_name = 'last_change_at'))
 ) as m(migration, installed)
 order by m.migration;
