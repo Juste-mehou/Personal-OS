@@ -722,6 +722,10 @@ A commit compares and copies only the keys written and tells listeners which col
 
 **v0.9.100.** Applying what the server sends (a receipt for an upload, a downloaded transaction) projects only the collections whose rows changed (decoding is separable by collection), re-encodes only their layouts, writes only changed records, layouts and base envelopes, and tells listeners which collections changed; a pull that brings nothing newer only records its cursor; the working-versus-base comparison uses cached per-object strings. Automatic passes wait for 1.5 s without input (at most 10 s) and for idle time. The legacy schedule's day-collection save commits only the days that differ. `repository.ref(key)` is an opaque token that changes exactly when a key's value changes, for memoization without cloning.
 
+### 11.6 Since you last looked (v0.9.103)
+
+Spirit works while the app is closed or open on another device: calendars are read, rules and dated to-dos add entries, companions finish work. When the owner comes back after a few hours away (4 by default in Settings › Since you last looked; 0 turns it off), the first card in today's pill sums up what Spirit's journal recorded meanwhile, from every device: the newest four lines and a count of the rest, with **Open Activity** and **Got it**. "Looked" means touched the app (a pointer or key event): a tab left open all night counts as away. The moment is kept on the device only, so each device has its own time away; nothing is journaled, sent or changed by the card itself (principles 6, 14, 15: it is a doorway into the record, not a side channel). Inspired by how Meta's Muse "spaces" keep themselves up to date in the background so changes "show up without you having to ask" (docs/muse/log.md, 2026-11-29).
+
 ## 12. Interface
 
 ### 12.1 Design system

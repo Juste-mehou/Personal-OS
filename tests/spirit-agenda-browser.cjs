@@ -45,7 +45,7 @@ const assert=require('assert/strict'),path=require('path'),{chromium}=require('p
   await page.evaluate(()=>{const A=PersonalOSSpirit.Agenda;for(const id of Object.keys(A.conf().off))delete A.conf().off[id];});
   await page.evaluate(()=>PersonalOSSpirit.refreshQuestions({force:true}));
   await page.evaluate(()=>PersonalOSSpirit.open('agenda'));const shell=page.locator('.sp-shell');await shell.locator('.sp-job').nth(7).waitFor();
-  assert.deepEqual(await shell.locator('.sp-job b').allTextContents(),['Check the companions','Morning brief · model','Draft answers to companion questions · model','Read calendars','Apply rules','Put dated to-dos on the calendar','Writing slots','Weigh "keep in mind" rules · model','No clock running']);
+  assert.deepEqual(await shell.locator('.sp-job b').allTextContents(),['Check the companions','Morning brief · model','Draft answers to companion questions · model','Read calendars','Apply rules','Put dated to-dos on the calendar','Writing slots','Weigh "keep in mind" rules · model','No clock running','Since you last looked']);
   const row=shell.locator('.sp-job[data-job=calendars]');await row.getByRole('button',{name:'Move up: Read calendars'}).click();
   await shell.locator('.sp-job').nth(2).and(page.locator('[data-job=calendars]')).waitFor();
   await shell.locator('.sp-job[data-job=calendars]').getByRole('button',{name:'Turn off'}).click();await shell.locator('.sp-job[data-job=calendars]').getByText('Off ·',{exact:false}).waitFor();

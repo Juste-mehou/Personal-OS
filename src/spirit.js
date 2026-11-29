@@ -372,7 +372,7 @@ const PersonalOSSpirit=(()=>{
   if(date>=t&&date<=last)notices.push(...calendarChanges(date,tax));
   {const o=orderIssues(date),dis=new Set(all.flatMap(d=>Object.keys(d?.dismissed?.[date]||{})));if(o.length&&date>=addDays(t,-1)&&!dis.has('order:'+canon(o.map(x=>x.id)))){const rows=log(date),sorted=PersonalOSKernel.timeOrder(rows,dayStart()),fixed=rows.filter((e,i)=>(e.locked||e.calendarKey||e.spiritRule)&&sorted[i]?.id!==e.id).map(e=>({label:label(tax,e.activityId),locked:!!e.locked,at:e.startTime?xe(PersonalOSKernel.minuteOfLogicalDay(e.startTime,dayStartMin())):null}));
    notices.push({kind:'order',count:o.length,text:'This day is not in time order: '+o.slice(0,3).map(x=>`${x.label}${x.requested!=null?' ('+xe(x.requested)+')':''} ${x.shownEnd>x.shown?'shows at '+xe(x.shown)+'–'+xe(x.shownEnd):'has no room (squeezed to nothing at '+xe(x.shown)+')'}`).join('; ')+(o.length>3?` and ${o.length-3} more`:'')+'.'+(fixed.length?' '+fixed.map(x=>x.label+(x.at?' ('+x.at+')':'')+(x.locked?', locked,':', anchored to a calendar or rule,')).join('; ')+' would move in the list and keep its time.':'')+' Put it in time order?',label:''});}}
-  if(date===t){const cn=clockNotice();if(cn)notices.unshift(cn);}
+  if(date===t){const cn=clockNotice();if(cn)notices.unshift(cn);const aw=awayNotice();if(aw)notices.unshift(aw);}
   /* What the companions are waiting on shows on today and the days either side (late nights, early mornings). */
   if(date>=addDays(t,-1)&&date<=addDays(t,1)&&(companionQ.items.length||companionQ.reviews.length||companionQ.idle.length||companionQ.needs.length||companionQ.results.length||companionQ.drafts.some(d=>d.draft)||(companionQ.notes||[]).length)){const n=companionQ.items.length+companionQ.needs.length,b=companionQ.items.filter(x=>x.q.blocking).length,m=companionQ.reviews.length+companionQ.results.length+companionQ.drafts.filter(d=>d.draft).length,fn=(companionQ.notes||[]).length,dr=companionQ.items.filter(x=>mem.qdrafts[x.companionId+':'+x.q.id]?.text).length,k=companionQ.idle.length;
    notices.unshift({kind:'questions',count:n+m+k,text:'Your companions need you: '+[n?`${n} ${n===1?'question':'questions'}${b?` (${b} blocking work)`:''}${dr?`, ${dr===n?(n===1?'its answer':'all answers'):dr} drafted and ready to review`:''}`:'',m?`${m} ${m===1?'thing':'things'} to review`:'',k?`${k} idle (${companionQ.idle.map(x=>x.companion).join(', ')})`:'',fn?`${fn} ${fn===1?'note':'notes'} on work that continues`:''].filter(Boolean).reduce((t,x,i,a)=>t+(i?i===a.length-1?' and ':', ':'')+x,'')+'.'});}
@@ -1030,6 +1030,27 @@ ${list}`;
   ne().set('timer-live',{sig,activityId:n.entry.activityId||null,label:n.entry.label,endTs,running:true,ticking:true,entryId:n.entry.id});
   ne().set('timer-signal',{sig,activityId:n.entry.activityId||null,label:n.entry.label,endTs,startedAt:at,state:'running',updatedAt:at});
   clockRunAt=Date.now();journal('action',`Started the clock for ${n.entry.label} until ${xe(n.entry.endMin)}, after ${Math.floor((Date.now()-n.since)/60000)} min without one`);dataVersion++;UI.signal();return true;}
+ /* ── since you last looked ──────────────────────────────────────────────────
+    Spirit keeps working while the app is closed or open on another device (calendars, rules,
+    dated to-dos, companions' results). When you come back after a few hours away (4 by default in
+    Settings, 0 turns it off), today's pill sums up what its journal recorded meanwhile, from every
+    device, in one card: the newest lines, with a count of the rest. Nothing new happens and
+    nothing is sent; the card is a doorway into Activity, and Got it closes it. The moment you last
+    looked (last touched the app) is kept on this device only: each device has its own time away. */
+ const AWAY_LINES=4;let lastInputAt=0;
+ for(const ev of ['pointerdown','keydown'])document.addEventListener(ev,()=>{lastInputAt=Date.now();},{capture:true,passive:true});
+ /* Looking means touching the app: a tab left open all night counts as away. */
+ function checkAway(){if(!mem||!ready())return;const now=Date.now(),seen=mem.awaySeenAt||0;
+  if(!seen){mem.awaySeenAt=now;remember();return;}
+  const hours=+(mem.settings.awayHours??4);
+  if(!mem.away&&hours>0&&now-seen>=hours*3600000&&document.visibilityState==='visible'){const since=new Date(seen).toISOString();if(journalItems().some(i=>i.kind==='action'&&(i.at||'')>since)){mem.away={since,at:now};dataVersion++;UI.signal();}}
+  if(lastInputAt>seen+60000){mem.awaySeenAt=lastInputAt;remember();}}
+ function awayNotice(){if(!mem?.away)return null;const me=Memory.device(),items=journalItems().filter(i=>i.kind==='action'&&(i.at||'')>mem.away.since);if(!items.length)return null;
+  const others=items.filter(i=>i.device!==me).length,since=new Date(mem.away.since),sameDay=since.toDateString()===new Date().toDateString();
+  const when=(sameDay?'':since.toLocaleDateString(undefined,{weekday:'short'})+' ')+since.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
+  return {kind:'away',count:items.length,since:mem.away.since,text:`Since you last looked (${when}): ${items.length===1?'one thing':items.length+' things'} in Spirit's journal${others?`, ${others} from another device`:''}.`,
+   lines:items.slice(0,AWAY_LINES).reverse().map(i=>i.text),more:Math.max(0,items.length-AWAY_LINES)};}
+ function awaySeen(){if(!mem)return;mem.away=null;mem.awaySeenAt=Date.now();remember();dataVersion++;UI.signal();}
  /* ── follow-ups and drafted tasks ───────────────────────────────────────────
     A finished entry whose companion says a concrete next step remains gets that step added to its
     plan at the next free time, running on its own, tagged as added by Spirit, and the owner is told
@@ -2091,6 +2112,9 @@ tailscale serve --bg 11434
    /* No clock running: after how many minutes Spirit asks (0 turns it off). */
    {const m=h('input',{type:'number',min:'0',max:'240',step:'5','aria-label':'Minutes without a clock before Spirit asks',onchange:e=>{const v=Math.round(+e.target.value);if(v>=0&&v<=240){save('clockIdleMinutes',v);checkClock();}}});m.value=String(st.clockIdleMinutes??15);
     wrap.append(h('section',{class:'sp-card'},h('h4',{text:'No clock running'}),h('p',{class:'sp-muted',text:'When no clock has run for this many minutes, the Spirit pill asks whether that is on purpose, and offers to start the clock for what is scheduled now. 0 turns it off.'}),h('label',{},h('span',{text:'Ask after '}),m,h('span',{text:' minutes'}))));}
+   /* Since you last looked: after how many hours away the pill sums up Spirit's journal (0 turns it off). */
+   {const m=h('input',{type:'number',min:'0',max:'72',step:'1','aria-label':'Hours away before the pill sums up what Spirit did',onchange:e=>{const v=Math.round(+e.target.value);if(v>=0&&v<=72){save('awayHours',v);checkAway();}}});m.value=String(st.awayHours??4);
+    wrap.append(h('section',{class:'sp-card'},h('h4',{text:'Since you last looked'}),h('p',{class:'sp-muted',text:'When you come back after this many hours away, the Spirit pill sums up what its journal recorded meanwhile, on every device: calendar events brought in, entries added from rules and to-dos, companions\' work. Got it closes it; Activity has the whole list. 0 turns it off.'}),h('label',{},h('span',{text:'After '}),m,h('span',{text:' hours away'}))));}
    /* Notes to be continued: when writing slots go in, how long, and under which activity. */
    {const tax=taxonomy(),on=h('input',{type:'checkbox','aria-label':'Add writing slots for notes to be continued',onchange:e=>{save('continueNotes',e.target.checked);}});on.checked=st.continueNotes!==false;
     const time=(k,d,l)=>{const i=h('input',{type:'time','aria-label':l,onchange:e=>{if(e.target.value)save(k,e.target.value);}});i.value=st[k]||d;return i;};
@@ -2130,7 +2154,8 @@ tailscale serve --bg 11434
   {id:'writing',label:'Writing slots',what:'Slots for notes marked [to be continued], and moving what you wrote.',every:10,run:()=>{settleWriting();scheduleWriting();}},
   {id:'judge',label:'Weigh "keep in mind" rules',what:'Today and tomorrow, with your local model.',every:10,model:true,visible:true,run:async()=>{if(!judgmentRules().length)return;if(Runtime.status.kind==='none')await Runtime.resolve().catch(()=>{});const d=today();for(const x of [d,addDays(d,1)])await judgeDay(x);}},
   {id:'brief',label:'Morning brief',what:'Once a day, with your local model.',every:10,model:true,run:()=>morningBrief()},
-  {id:'clock',label:'No clock running',what:'Asks whether it is on purpose.',every:1,all:true,run:()=>checkClock()}];
+  {id:'clock',label:'No clock running',what:'Asks whether it is on purpose.',every:1,all:true,run:()=>checkClock()},
+  {id:'away',label:'Since you last looked',what:'When you come back after a few hours away, the pill sums up what Spirit did meanwhile.',every:1,all:true,run:()=>checkAway()}];
  const Agenda={state:new Map(),lane:null,
   conf(){const a=(mem.settings.agenda??={});a.order=[...new Set([...(a.order||[]).filter(id=>JOBS.some(j=>j.id===id)),...JOBS.map(j=>j.id)])];a.off??={};a.every??={};return a;},
   jobs(){return this.conf().order.map(id=>JOBS.find(j=>j.id===id));},
@@ -2189,7 +2214,7 @@ tailscale serve --bg 11434
   catch(e){console.warn('Spirit could not start',e);}}
  start();
  return {analyze:(d)=>analyze(d),planDay,undoPlan,nudges,briefing,ask,runTool,graduationCandidates,graduate,open:v=>UI.open(v),Runtime,get memory(){return mem;},
-  rules:()=>rulesList(),takenAt,dayStartMin:()=>dayStartMin(),judgedAgainst,adjustEntry,addSuggested,suggestedAdd,redraftTask,workerGeneration,applyRunOutputs,draftTask,reviewDraft,companionSlot,companionClient,replyToRun,readRun,companionState:id=>companionQ.states.get(id)||null,startClock,clockOnPurpose,clockNotice,checkClock,startNow,idleOf,openNotes,scheduleWriting,settleWriting,writingIntent,writingInWindow,refreshQuestions,predraft,learnFrom,learnPending,stripMarks,keptShare:kept,openReview,draftAnswer,draftWaiting,answerQuestion,companionQuestions:()=>companionQ,evidence,resolveRuleConflict,linkRuleEntry,importRecurring,retireRecurring,autoAdd,exchanges:()=>mem.exchanges.slice(),refreshCalendars,acceptCalendarEvent,linkCalendarEvent,activities:()=>activityList().sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))),taxonomyTree:()=>repo().read('taxonomy')||[],layers:()=>[...taxonomy().values()].filter(r=>!r.gone).sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))).map(r=>({id:r.id,label:r.label,path:r.path})),choosable:id=>choosable(taxonomy(),id),autoAddCalendar,followCalendars,quickNotes,addQuickNote,setRuleActivity,allowLocked,settleHeldSession,applyCalendarChange,rejectCalendarEvent,calendarProposals:d=>calendarProposals(d,taxonomy()),reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
+  rules:()=>rulesList(),takenAt,dayStartMin:()=>dayStartMin(),judgedAgainst,adjustEntry,addSuggested,suggestedAdd,redraftTask,workerGeneration,applyRunOutputs,draftTask,reviewDraft,companionSlot,companionClient,replyToRun,readRun,companionState:id=>companionQ.states.get(id)||null,startClock,clockOnPurpose,clockNotice,checkClock,awayNotice,awaySeen,checkAway,startNow,idleOf,openNotes,scheduleWriting,settleWriting,writingIntent,writingInWindow,refreshQuestions,predraft,learnFrom,learnPending,stripMarks,keptShare:kept,openReview,draftAnswer,draftWaiting,answerQuestion,companionQuestions:()=>companionQ,evidence,resolveRuleConflict,linkRuleEntry,importRecurring,retireRecurring,autoAdd,exchanges:()=>mem.exchanges.slice(),refreshCalendars,acceptCalendarEvent,linkCalendarEvent,activities:()=>activityList().sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))),taxonomyTree:()=>repo().read('taxonomy')||[],layers:()=>[...taxonomy().values()].filter(r=>!r.gone).sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))).map(r=>({id:r.id,label:r.label,path:r.path})),choosable:id=>choosable(taxonomy(),id),autoAddCalendar,followCalendars,quickNotes,addQuickNote,setRuleActivity,allowLocked,settleHeldSession,applyCalendarChange,rejectCalendarEvent,calendarProposals:d=>calendarProposals(d,taxonomy()),reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
   putInOrder,leaveOrder,orderIssues,todos:Todos,newRule:text=>{UI.editing={kind:'schedule',days:[],start:'',minutes:null,text};UI.open('rules');},logSession,endSession,withSpiritId,get leader(){return leader;},ModelQueue,Agenda,JOBS,pump,tick,get session(){return session;},
   judgeDay,dismissNote,dismissNotice,dismissComment,now:()=>({...ModelQueue.list(),calendar:calendarReading}),openStrip:date=>{stripRequest=date;},takeStripRequest:date=>{if(stripRequest!==date)return false;stripRequest=null;return true;},
   discussNotice:(text)=>{mem.chat.push({role:'assistant',text,at:Date.now()});remember();UI.open('ask');}};
@@ -2328,10 +2353,13 @@ function Stage2SpiritDay({dateKey}){
     btn('Skip',()=>setAsked(null),{className:'sp-day-quiet'}))),
   info.notices.map((x,i)=>e('div',{key:'n'+i,className:'sp-day-item sp-day-notice','data-kind':x.kind},
    e('div',null,e('b',null,x.text),x.ruleText&&x.kind!=='rejected-often'&&x.kind!=='rule-activity'?e('small',null,'Rule: '+x.ruleText):null,
+    x.kind==='away'?e('ul',{className:'sp-away-lines'},x.lines.map((l,j)=>e('li',{key:j},l)),x.more?e('li',{key:'more',className:'sp-away-more'},'and '+x.more+' more in Activity'):null):null,
     x.kind==='rule-activity'?e(Stage2ActivityPicker,{taxonomy:S.taxonomyTree(),query:x.hint,label:'Activity for the rule '+x.ruleText,onPick:o=>{if(!o)return;const r=S.setRuleActivity(x.ruleId,o.id);setMessage(r.ok?'':r.reason);refresh();}}):null,
     x.kind==='judgment'&&x.add&&!x.add.activityId&&!x.add.existing?e(Stage2ActivityPicker,{taxonomy:S.taxonomyTree(),value:choice['j'+x.noteId]?.id||null,query:choice['j'+x.noteId]?'':x.add.hint||'',label:'Activity to add for: '+x.text,onPick:o=>setChoice({...choice,['j'+x.noteId]:o})}):null),
    e('div',{className:'sp-day-actions'},
     x.kind==='unreconciled'?btn('Review',()=>S.open('reconcile'),{className:'sp-day-accept'}):null,
+    x.kind==='away'?btn('Open Activity',()=>{S.awaySeen();S.open('activity');refresh();},{className:'sp-day-accept'}):null,
+    x.kind==='away'?btn('Got it',()=>{S.awaySeen();refresh();}):null,
     x.kind==='questions'?btn('Answer',()=>S.open('questions'),{className:'sp-day-accept'}):null,
     x.kind==='clock'&&x.entry?btn(x.entry.current?'Run current entry':'Run next entry now',()=>{S.startClock(x);refresh();},{className:'sp-day-accept','aria-label':(x.entry.current?'Run current entry: ':'Run next entry now: ')+x.entry.label+' until '+xe(x.entry.endMin),title:x.entry.label+' until '+xe(x.entry.endMin)}):null,
     x.kind==='clock'?btn('Yes, on purpose',()=>{S.clockOnPurpose(x);refresh();}):null,
@@ -2348,7 +2376,7 @@ function Stage2SpiritDay({dateKey}){
     x.kind==='judgment'&&x.add&&adjust?.key!=='j'+x.noteId?btn('✓ '+(x.add.existing?'Move ':'Add ')+(x.add.label||choice['j'+x.noteId]?.label||'')+(x.add.existing?' to ':' ')+x.add.startTime+'–'+x.add.endTime,()=>{const r=S.addSuggested(dateKey,x.noteId,{activityId:choice['j'+x.noteId]?.id||null});if(!r.ok)openAdjust('j'+x.noteId,{start:x.add.startTime,end:x.add.endTime,note:'',error:r.reason,overlapping:r.overlapping?.length?r.overlapping:null});else setMessage('');refresh();},{className:'sp-day-accept',...(x.add.activityId||x.add.existing||choice['j'+x.noteId]?{}:{disabled:true,title:'Choose the activity first'})}):null,
     x.kind==='judgment'&&x.add&&adjust?.key!=='j'+x.noteId?btn('Adjust',()=>openAdjust('j'+x.noteId,{start:x.add.startTime,end:x.add.endTime,note:''}),{'aria-expanded':String(adjust?.key==='j'+x.noteId)}):null,
     x.kind==='conflict'?btn('Not today',()=>{S.rejectProposal(dateKey,x.ruleId,'not-today');refresh();},{'aria-label':'Not today: '+x.label}):null,
-    x.kind==='judgment'?btn(x.add?'Not now':'OK',()=>{S.dismissNote(dateKey,x.noteId);refresh();}):x.kind==='unreconciled'||x.kind==='questions'||x.kind==='clock'||x.kind==='missed'||x.kind==='form'||x.kind==='order'||x.kind==='session-locked'||/^calendar-/.test(x.kind)?null:btn('Edit rule',()=>S.editRule(x.ruleId),x.kind==='conflict'?{className:'sp-day-quiet'}:{}),
+    x.kind==='judgment'?btn(x.add?'Not now':'OK',()=>{S.dismissNote(dateKey,x.noteId);refresh();}):x.kind==='unreconciled'||x.kind==='questions'||x.kind==='clock'||x.kind==='away'||x.kind==='missed'||x.kind==='form'||x.kind==='order'||x.kind==='session-locked'||/^calendar-/.test(x.kind)?null:btn('Edit rule',()=>S.editRule(x.ruleId),x.kind==='conflict'?{className:'sp-day-quiet'}:{}),
     x.kind==='rejected-often'?btn('Discuss',()=>S.discussNotice((x.kind==='judgment'?'About '+dateKey+': ':'')+x.text+(x.ruleText?' (your guidance: "'+x.ruleText+'")':''))):null,
     x.kind==='rejected-often'?btn('Dismiss',()=>{S.dismissNotice(dateKey,x.dismissKey,x.text);refresh();},{title:'Hide this until you turn the rule down again or change it'}):null),
    x.kind==='judgment'&&x.add?adjustForm('j'+x.noteId,null,a=>S.addSuggested(dateKey,x.noteId,{...a,activityId:choice['j'+x.noteId]?.id||null}),x.add.existing?'Move it here':'Add'):null,
