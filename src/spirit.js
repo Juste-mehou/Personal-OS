@@ -1041,7 +1041,7 @@ ${list}`;
  for(const ev of ['pointerdown','keydown'])document.addEventListener(ev,()=>{lastInputAt=Date.now();},{capture:true,passive:true});
  /* Looking means touching the app: a tab left open all night counts as away. */
  function checkAway(){if(!mem||!ready())return;const now=Date.now(),seen=mem.awaySeenAt||0;
-  if(!seen){mem.awaySeenAt=now;remember();return;}
+  if(!seen){mem.awaySeenAt=now;return;}/* saved with the next change of memory; no write just for this */
   const hours=+(mem.settings.awayHours??4);
   if(!mem.away&&hours>0&&now-seen>=hours*3600000&&document.visibilityState==='visible'){const since=new Date(seen).toISOString();if(journalItems().some(i=>i.kind==='action'&&(i.at||'')>since)){mem.away={since,at:now};dataVersion++;UI.signal();}}
   if(lastInputAt>seen+60000){mem.awaySeenAt=lastInputAt;remember();}}

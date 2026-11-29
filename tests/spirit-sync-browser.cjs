@@ -59,9 +59,12 @@ const seed=today=>{const repo=stage2Test.repository,pad=n=>String(n).padStart(2,
 
   // Upgrade: memory kept only in this device's localStorage by v0.9.21 and earlier moves into synced records on first start.
   const c=await browser.newPage();await ready(c);
-  const upgraded=await c.evaluate(async()=>{const repo=stage2Test.repository,key='pos:spirit:v1:'+repo.info().id;
-   localStorage.setItem(key,JSON.stringify({settings:{threshold:0.7},ledger:{'2026-11-01':{at:'2026-11-01T11:00:00Z',planned:[{id:'old-1',key:'gym|dow0|07',activityId:'gym',start:420,outcome:'dismissed'}]}},dismissed:{'gym|dow0|07':['2026-11-01']},unmuted:{'run|dow6|10':true},chat:[{role:'user',text:'private question',at:Date.now()}],briefs:{},sent:[]}));
-   return key;});
+  // The old memory is planted just before the next load starts (an init script), not while the first
+  // page is still running: its own timers (the to-do scan, the agenda) save Spirit's memory to the same
+  // key within seconds and would overwrite what was planted, which made this step racy on slow machines.
+  const upgraded=await c.evaluate(()=>'pos:spirit:v1:'+stage2Test.repository.info().id);
+  await c.addInitScript(({key,value})=>{if(!localStorage.getItem('pos:spirit:planted')){localStorage.setItem(key,value);localStorage.setItem('pos:spirit:planted','1');}},
+   {key:upgraded,value:JSON.stringify({settings:{threshold:0.7},ledger:{'2026-11-01':{at:'2026-11-01T11:00:00Z',planned:[{id:'old-1',key:'gym|dow0|07',activityId:'gym',start:420,outcome:'dismissed'}]}},dismissed:{'gym|dow0|07':['2026-11-01']},unmuted:{'run|dow6|10':true},chat:[{role:'user',text:'private question',at:Date.now()}],briefs:{},sent:[]})});
   await c.reload();await ready(c);
   // The move into synced records happens just after start; wait for it rather than racing it.
   await c.waitForFunction(()=>{const r=stage2Test.repository.read('spirit-v1');return !!r?.['dismissed:'+stage2Test.repository.deviceId];},null,{timeout:20000});
