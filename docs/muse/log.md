@@ -2,6 +2,21 @@
 
 Newest day first. A short copy of the running report kept in the Claude project "OS" (`claude/muse/log.md`, with `questions.md` and `backlog.md`). Muse is Meta's personal AI agent app (September 2026); it is a lens for ideas, never a template: Personal OS is local-first, owner-owned and calm.
 
+## 2026-11-30 — angle 5: conversation and voice
+
+**PR #119 still open, no review**: no second PR today. Merged `main` (v0.9.102) into the branch, re-recorded the v0.9.103 checksum, checked the card at laptop and phone widths (screenshots on the PR), and raised the journal lines to 13 px on the phone (the design-token minimum, §12.1).
+
+**Findings**
+- Voice calls with an expressive avatar (US, Nov 5): "You can even interrupt if you need to"; the avatar "reacts while you talk, so you can tell it's following along". https://about.fb.com/news/2026/11/introducing-muse-ai-voice-expressive-avatars
+- Before sensitive actions Muse asks for explicit permission ("Muse Waiting for permission", Allow / Deny); long tasks "come back when something changes or when it needs approval". https://the-decoder.com/muse-can-shop-write-emails-and-negotiate-prices-for-users-all-through-whatsapp/ ; https://www.chatprd.ai/how-i-ai/meta-muse-review-personal-ai-agent
+- The working indicator is the avatar itself (emoji acknowledgements, "typing away at his laptop"); a separate Activity Feed gives "a transparent, step-by-step lineage of every task, including tool calls". https://www.androidauthority.com/meta-muse-one-week-later-hands-on-3718233/ ; https://spyglass.org/metas-amusing-muse/
+- Corrections happen by sending another message; no documented edit of a misunderstood request (uncertain). Muse "remembers what matters" and will "forget" on request. https://about.fb.com/news/2026/09/introducing-muse-personal-ai-agent/
+- Last 7 days: Fortune/Reuters (Nov 23) on the proactive messages that unsettled Meta's own staff, blamed on re-engagement prompts that "bias towards the most uncomfortable topics"; an AutoZone order placed by Muse was cancelled after 17 hours (briefs.co, Nov 27). https://fortune.com/2026/11/23/meta-muse-ai-agent-unsettled-meta-own-employees/
+
+**Candidates** (category; impact − effort): phone header so content starts in the first fifth (1; 5−3=2); Spirit's state glyph on the pill (1; 3); "What Spirit has learned", listable and forgettable (3; 4−3=1); Activity lines open what they changed (3; 1); fold the no-clock question into the away card when both show (7; 1); dictation into Chat (5; backlog only).
+
+**Tomorrow** (angle 6, Spaces and devices): if #119 is merged, build the first category-1 candidate; if it has comments, address them.
+
 ## 2026-11-29 — angle 4: Spaces and devices
 
 **Findings**
