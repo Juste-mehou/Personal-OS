@@ -35,10 +35,22 @@ function stage2OpenSync(){
     for(const w of result.workspaces){const p=paragraph(w.label);if(w.seeded)button('Open '+w.label,async()=>{await stage2Sync.join(w.id);window.location.reload();});}
    }
   }else{
+   paragraph('This device syncs: '+stage2Repository.info().label+(stage2Sync.lastChangeAt?' · last change '+new Date(stage2Sync.lastChangeAt).toLocaleString():''));
    paragraph('Last successful check: '+(context.state.lastCheck?new Date(context.state.lastCheck).toLocaleString():'not yet completed'));
+   /* Another cloud workspace of yours changed more recently than this one: a device moved. Follow it here
+      once, or let this device always follow the most recently changed workspace. */
+   const following=await stage2Sync.following();
+   if(stage2Sync.elsewhere){const e=stage2Sync.elsewhere,notice=paragraph('Another device is working in "'+e.label+'" (last change '+new Date(e.lastChangeAt).toLocaleString()+'), more recently than this workspace.');notice.className='sync-elsewhere';notice.setAttribute('role','alert');
+    button('Open '+e.label+' on this device',async()=>{if(await stage2Sync.open(e.id))window.location.reload();});}
+   const follow=document.createElement('label'),followBox=document.createElement('input');followBox.type='checkbox';followBox.checked=following;followBox.setAttribute('aria-label','Always follow the most recently changed workspace on this device');follow.append(followBox,document.createTextNode(' Always follow the most recently changed cloud workspace on this device (switches by itself once local changes are uploaded)'));const followP=document.createElement('p');followP.append(follow);content.append(followP);
+   followBox.onchange=async()=>{try{await stage2Sync.setFollowing(followBox.checked);if(followBox.checked&&stage2Sync.elsewhere)await stage2Sync.followIfAsked();}catch(error){status.textContent=error.message;}};
    const pending=stage2Repository.differences(context.base).length;paragraph(pending+' local record changes pending.');
    if(pending>1000)paragraph('Automatic sync is paused because more than 1,000 records changed together. Downloading a backup preserves your data but does not clear this pause. To restore a trusted backup, open Data & migration → Upload backup. It opens a separate local copy; it does not overwrite this cloud workspace.');
    button('Sync now',()=>stage2Sync.sync());
+   const others=(await stage2Sync.list()).workspaces.filter(w=>w.seeded&&w.id!==context.state.remoteWorkspaceId);
+   if(others.length){const list=document.createElement('details'),summary=document.createElement('summary');summary.textContent='Other cloud workspaces ('+others.length+')';list.append(summary);const note=document.createElement('p');note.textContent='Opening one switches this device to it; the current local copy is kept and can be opened again the same way.';list.append(note);content.append(list);
+    for(const w of others.sort((a,b)=>String(b.lastChangeAt||'').localeCompare(String(a.lastChangeAt||'')))){const p=document.createElement('p');p.textContent=w.label+(w.lastChangeAt?' · last change '+new Date(w.lastChangeAt).toLocaleString():' · no change recorded yet');list.append(p);
+     const b=document.createElement('button');b.textContent='Open '+w.label;b.onclick=async()=>{if(busy)return;busy=true;status.textContent='Working…';try{if(await stage2Sync.open(w.id))window.location.reload();}catch(error){status.textContent=error.message;}finally{busy=false;}};list.append(b);}}
    for(const savedConflict of context.conflicts){
     const conflict={...savedConflict,local:stage2Repository.accountRows().get(savedConflict.identity)||null};
     const section=document.createElement('section');section.className='sync-conflict';content.append(section);const heading=document.createElement('h3');heading.textContent=JSON.parse(conflict.identity)[0]+' · '+JSON.parse(conflict.identity)[1];section.append(heading);

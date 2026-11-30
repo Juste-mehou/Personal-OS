@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.60, November 26, 2026 (the sync pass and the entry save scale with the change; automatic passes wait for a quiet moment; docs/PERFORMANCE.md)
+**Revision:** 6.61, November 29, 2026 (a device can follow the most recently changed cloud workspace; the timer's auto-start switch)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -503,6 +503,8 @@ The owner adds external calendars (school, work, family) and sometimes forgets t
   - **Yes, on purpose** is remembered for that stretch, until a clock runs again.
   - Both are written to the journal.
 
+**v0.9.102: the clock starts by itself.** The timer bar has a ⏳▶ switch (per device, `timer-auto`). With it on, saving an entry on today that is happening now, or starts within 10 minutes (its scheduled start to its end, as the ⏳ on the entry does), starts the clock for it; saving such an entry again moves the clock to it; a plan for later today, a past entry, another day, or a gap filler inserted before the saved entry leaves the clock alone.
+
 **v0.9.42: each companion's sign.** Spirit's check of the companions also gives each one a state, shown as a small sign in the Companions menu and in the companion's own header. Hovering it shows the reason. The states are:
 - **Working:** a run is queued or generating, with the entry or draft named;
 - **Active:** worked in the last 15 minutes, or an entry's window is open;
@@ -722,7 +724,11 @@ A commit compares and copies only the keys written and tells listeners which col
 
 **v0.9.100.** Applying what the server sends (a receipt for an upload, a downloaded transaction) projects only the collections whose rows changed (decoding is separable by collection), re-encodes only their layouts, writes only changed records, layouts and base envelopes, and tells listeners which collections changed; a pull that brings nothing newer only records its cursor; the working-versus-base comparison uses cached per-object strings. Automatic passes wait for 1.5 s without input (at most 10 s) and for idle time. The legacy schedule's day-collection save commits only the days that differ. `repository.ref(key)` is an opaque token that changes exactly when a key's value changes, for memoization without cloning.
 
-### 11.6 Since you last looked (v0.9.103)
+### 11.6 Several cloud workspaces, and following one (v0.9.102)
+
+Every restore or import that is then given cloud sync becomes its own cloud workspace: a restore is deliberately a new local workspace (so a bad import never overwrites the live data), and "Enable cloud sync for this copy" seeds a new cloud workspace from it rather than replacing an older one. There is no limit on how many a device or an account can hold; the owner's account held six on November 29, 2026 (the original, a recovery, the November 8 copy, a before-import copy, and the two after-update copies of November 24 and 25). Each device syncs the one its active local workspace is linked to, so two devices can each be "Up to date" with different workspaces. Migration 047 gives workspaces `last_change_at` and `last_device_id` (set on every accepted change) and devices `last_seen_at`; `status` returns `lastChangeAt` and, when another of the owner's workspaces changed more recently, `elsewhere` (its id, label and time); `list` carries each workspace's head and last change. The client shows "another device moved" in the status pill and, in the Cloud sync panel, a notice with a one-tap **Open … on this device**, the list of other cloud workspaces (openable from a synced device too; `SyncCoordinator.open` activates the local copy already linked to that workspace or joins it, never duplicating a copy), and a per-device switch **Always follow the most recently changed cloud workspace**: with it on, the device opens that workspace by itself at the end of a clean pass (nothing left to upload), at most once per workspace per page load.
+
+### 11.7 Since you last looked (v0.9.103)
 
 Spirit works while the app is closed or open on another device: calendars are read, rules and dated to-dos add entries, companions finish work. When the owner comes back after a few hours away (4 by default in Settings › Since you last looked; 0 turns it off), the first card in today's pill sums up what Spirit's journal recorded meanwhile, from every device: the newest four lines and a count of the rest, with **Open Activity** and **Got it**. "Looked" means touched the app (a pointer or key event): a tab left open all night counts as away. The moment is kept on the device only, so each device has its own time away; nothing is journaled, sent or changed by the card itself (principles 6, 14, 15: it is a doorway into the record, not a side channel). Inspired by how Meta's Muse "spaces" keep themselves up to date in the background so changes "show up without you having to ask" (docs/muse/log.md, 2026-11-29).
 

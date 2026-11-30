@@ -26,7 +26,7 @@ function stage2Status() {
   const repository=stage2Repository, status=document.getElementById('stage2-status');
   status.replaceChildren();
   const text=document.createElement('span');
-  text.textContent=repository.error ? 'Not saved · '+repository.error.message : repository.pending ? 'Saving locally… Keep this tab open.' : 'Saved locally · '+(stage2Sync?.status||'Not connected');
+  text.textContent=repository.error ? 'Not saved · '+repository.error.message : repository.pending ? 'Saving locally… Keep this tab open.' : 'Saved locally · '+(stage2Sync?.status||'Not connected')+(stage2Sync?.elsewhere&&stage2Sync.status==='Up to date'?' · another device moved':'');
   status.dataset.state=repository.error?'error':repository.pending?'pending':'saved'; status.append(text);
   stage2Session?.renderStatus(status);
   const root=document.getElementById('root'); root.inert=!!repository.error;

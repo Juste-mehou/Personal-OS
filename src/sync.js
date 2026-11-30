@@ -67,7 +67,7 @@ class SyncCoordinator{
  }
  async join(remoteWorkspaceId){
   if(this.running)throw Error('Wait for the current sync to finish.');await this.store.flush();
-  const current=await this.store.context();if(current.state?.remoteWorkspaceId)throw Error('This local workspace is already linked. Open a separate workspace to join another.');
+  const current=await this.store.context();if(current.state?.remoteWorkspaceId===remoteWorkspaceId)throw Error('This device already syncs that cloud workspace.');
   const registration=await this.rpc('register',{remoteWorkspaceId},{deviceLabel:'Personal OS browser'}),state={remoteWorkspaceId,epoch:registration.epoch,cursor:'0',mode:'joined',userId:this.transport.session.user.id};
   if(!registration.seeded)throw Error('Initialize this cloud workspace from its original device first.');
   const snapshot=await this.rpc('snapshot',state);
@@ -82,6 +82,25 @@ class SyncCoordinator{
   const data=GraphCodec.decode(rows),info=await this.store.createBootstrap(data,'Synced workspace',fingerprint,envelopes,{...state,cursor:snapshot.cursor});
   this.lastCheck=new Date().toISOString();this.status='Up to date';this.emit();return info;
  }
+ /* Opening a cloud workspace on this device: the local copy already linked to it is activated; otherwise
+    a new local copy is created from the cloud snapshot (join). The current local workspace is kept and
+    stays selectable. Resolves to true when the page must reload to show the opened workspace. */
+ async open(remoteWorkspaceId){
+  if(this.running)throw Error('Wait for the current sync to finish.');await this.store.flush();
+  if((await this.store.context()).state?.remoteWorkspaceId===remoteWorkspaceId)return false;
+  const linked=(await this.store.all('sync_state')).find(s=>s.remoteWorkspaceId===remoteWorkspaceId&&this.store.listWorkspaces().some(w=>w.id===s.key));
+  const copy=linked?.key??this.store.listWorkspaces().find(w=>w.importFingerprint==='server:'+remoteWorkspaceId)?.id;
+  if(copy){await this.store.activateWorkspace(copy);return true;}
+  await this.join(remoteWorkspaceId);return true;}
+ /* Follow mode, per device: when another of the owner's cloud workspaces changed more recently than
+    the one this device syncs, the device opens that one by itself, once everything local is uploaded
+    (only from Up to date). A workspace is followed at most once per page load, so two devices cannot
+    chase each other. */
+ async following(){return !!(await this.store.get('meta','follow-workspaces'))?.value;}
+ async setFollowing(on){if(on)await this.store.put('meta',{key:'follow-workspaces',value:true});else await this.store.remove('meta','follow-workspaces');this.emit();}
+ async followIfAsked(){const target=this.elsewhere;if(!target||this.stopped||!(await this.following()))return;this.followed??=new Set();if(this.followed.has(target.id))return;this.followed.add(target.id);
+  this.status='Following '+target.label;this.emit();
+  setTimeout(async()=>{try{if(await this.open(target.id))window.location.reload();}catch(error){this.error=error;this.status='Could not follow';this.emit();}},0);}
  blocked(context){const blocked=new Set(context.conflicts.map(c=>c.identity));if(!blocked.size)return blocked;let changed=true;while(changed){changed=false;for(const [identity,row] of this.store.accountRows())if(!blocked.has(identity)&&GraphCodec.links(row).some(id=>blocked.has(id))){blocked.add(identity);changed=true;}}return blocked;}
  async download(state,target){
   let cursor=state.cursor;do{
@@ -101,6 +120,7 @@ class SyncCoordinator{
   // Unknown-response retry comes BEFORE pulls or derivation of another command.
   if(context.operation){const receipt=await this.send(context.operation,state);await this.consume(receipt,state,context.operation);context=await this.store.context();state=context.state;}
   const status=await this.rpc('status',state);if(status.epoch!==state.epoch)throw new SyncProblem('The server history changed. Pending local work is retained; export and reconnect.',{fatal:true});
+  this.elsewhere=status.elsewhere||null;this.lastChangeAt=status.lastChangeAt||null;
   if(status.protocolVersion!==1)throw new SyncProblem('A compatible app update is required to sync.',{fatal:true});
   if(!status.seeded)throw new SyncProblem('Cloud workspace needs initial setup.',{fatal:true});
   state=await this.download(state,status.head);
@@ -124,6 +144,7 @@ class SyncCoordinator{
   await this.store.flush();context=await this.store.context();const pending=this.store.differences(context.base);
   if(!pending.length&&!context.conflicts.length&&!context.operation){await this.store.touch({...context.state,lastCheck:new Date().toISOString()},{clearJournals:true});this.status='Up to date';this.lastCheck=new Date().toISOString();}
   else this.status=context.conflicts.length?'Conflicts need review':'Changes pending';
+  if(this.status==='Up to date'&&this.elsewhere)await this.followIfAsked();
   this.attempt=0;this.emit();
  }
  async consume(receipt,state,record){
