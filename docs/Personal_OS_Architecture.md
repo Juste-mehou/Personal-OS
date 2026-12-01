@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.65, December 1, 2026 (the Calendar tab shows the days: Month and Week, v0.9.107)
+**Revision:** 6.66, December 1, 2026 (adding from the Calendar tab, v0.9.108)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -754,6 +754,10 @@ While Spirit's model is on a job (the morning brief, a to-do scan, reading a not
 The Daily schedule's Calendar tab coloured each day by how full it was (Fullness, Buckets) and showed nothing of what was in it. It now opens on **Month**, a desk calendar, Monday first: each day lists every entry at its effective time (the kernel's `plan`, as every screen does), in time order, as many as the cell holds (measured, so it follows the screen); the rest are behind **+N**, which unfolds the whole day over the cells below it (Escape or a click elsewhere folds it). **Week** places the seven days on a time axis from the day start, with a line at the current time, opening scrolled to the morning. An entry takes its activity's colour: solid once it happened, light while planned; what Spirit would add but has not (a rule's proposal, a calendar event not added yet, a keep-in-mind suggestion, a to-do at its own time: `pendingClaims`, §11.9) is hatched, like a tentative event. A calendar event or a to-do shows its own title (its note, less a leading tag such as `[Calendar · Work]`). A click on an entry or a day's number opens that day in Today. On a phone entries become colour bars and a tapped day unfolds across the grid. Fullness and Buckets are still there, with a Month and a Week button to come back.
 
 The choice is the synced `cal-color-mode` (`events`, `week`, `fullness`, `buckets`); new workspaces start on `events`, and `places`, which earlier workspaces were seeded with and no button sets, counts as never chosen, so it opens Month too. The legacy component (`pr` in `legacy/stage1-patched-before.js`) hands the two new modes to `Stage2Calendar` (`src/calendar-view.js`, `src/calendar-view.css`) after all its hooks have run. Nothing in the view writes. Test: `tests/calendar-view-browser.cjs`.
+
+### 11.12 Adding from the Calendar tab (v0.9.108)
+
+Month: a **+** on a day (shown when pointing at it), a double click on the day, or **+ Add** in an unfolded day (on a phone, tapping a day unfolds it, empty or not) opens a small form in place: the activity (the same search as everywhere, which takes the keyboard), start, end (moving the start keeps the length), an optional note. Week: a click on empty time opens it for an hour from that quarter hour; a drag chooses the length, drawn while dragging. The default time is the next quarter hour today, 9:00 another day. **Add** writes through `PersonalOSSpirit.addEntry` (`spirit.js`): your own entry (no `spiritAdded`, no journal line), planned, or happened when its whole time has passed, placed by `placeEntry`, so a taken time says what is there and offers **Replace it**, **Move it after** or **Add then**, as Spirit's pill does. Locked entries are protected the same way. No activity, or an end before the start, is said in the form; Escape, Cancel or a click elsewhere closes it without writing. Test: `tests/calendar-add-browser.cjs`.
 
 ## 12. Interface
 
