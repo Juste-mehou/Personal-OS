@@ -2256,8 +2256,13 @@ function Stage2SpiritDay({dateKey}){
  g.useEffect(()=>{if(!lockAsk)return;const box=document.querySelector('section.sp-day .sp-day-lock');box?.scrollIntoView?.({block:'nearest'});box?.querySelector('.sp-day-quiet')?.focus({preventScroll:true});},[lockAsk]);
  /* Runs an action; if it would change a locked entry, asks first (Yes retries it with permission for exactly those entries). */
  const guarded=(fn,done)=>{const r=fn();if(r&&r.locked){setLockAsk({...r.locked,retry:fn,done});setMessage('');}else{setLockAsk(null);done?done(r):setMessage(r&&r.ok===false?r.reason||'':'');}refresh();return r;};
- g.useEffect(()=>{const bump=()=>setVersion(v=>v+1),off=stage2Repository?.subscribe?.((store,change)=>{if(Array.isArray(change?.changed)&&!change.changed.length)return;bump();}),t=setInterval(bump,60000);addEventListener('pos-spirit-change',bump);return ()=>{off?.();clearInterval(t);removeEventListener('pos-spirit-change',bump);};},[]);
+ g.useEffect(()=>{const bump=()=>setVersion(v=>v+1),off=stage2Repository?.subscribe?.((store,change)=>{if(Array.isArray(change?.changed)&&!change.changed.length)return;bump();}),t=setInterval(bump,60000);addEventListener('pos-spirit-change',bump);addEventListener('pos-spirit-work',bump);return ()=>{off?.();clearInterval(t);removeEventListener('pos-spirit-change',bump);removeEventListener('pos-spirit-work',bump);};},[]);
  const self=g.useRef(null);
+ /* What Spirit is doing right now (v0.9.105): the model job under way or a calendar being read. The
+    ✦ breathes while it works and names the job for the screen reader and the tooltip; the facts come
+    from the queue itself, the same ones the Spirit window's live view shows. Jobs waiting their turn
+    do not count: nothing is happening yet. */
+ const working=(()=>{try{const w=window.PersonalOSSpirit?.now?.();const j=w?.running||w?.calendar;return j?j.label:null;}catch{return null;}})();
  /* ✎ Quick note (v0.9.88): one tap, write, Save; the draft survives closing the box. */
  const [noting,setNoting]=g.useState(false),[note,setNoteText]=g.useState(()=>{try{return localStorage.getItem('pos-spirit-quick-note')||'';}catch{return '';}}),[noted,setNoted]=g.useState(false),[seeNotes,setSeeNotes]=g.useState(false),[noteError,setNoteError]=g.useState('');
  const setNote=v=>{setNoteText(v);setNoteError('');try{v?localStorage.setItem('pos-spirit-quick-note',v):localStorage.removeItem('pos-spirit-quick-note');}catch{}};
@@ -2470,8 +2475,9 @@ function Stage2SpiritDay({dateKey}){
     e('button',{type:'button',className:'sp-day-quick-save',disabled:!note.trim(),onClick:saveNote},'Save')),
    seeNotes?(all.length?e('ol',{className:'sp-day-quick-list'},all.map((n,i)=>e('li',{key:i},e('small',null,fmt(n)),e('div',null,n.text)))):e('p',{className:'sp-muted'},'No notes yet.')):null);};
  return e('section',{ref:self,className:'sp-day','data-open':String(open),'aria-label':'Spirit for this day'},
-  e('button',{type:'button',className:'sp-day-toggle','aria-expanded':String(open),title:'Click to open · drag to move',onClick:()=>{if(wasDrag.current())return;const next=!open;setOpen(next);if(next)S.seeComments(dateKey);}},
-   e('span',{className:'sp-day-mark','aria-hidden':'true'},'✦'),e('span',{className:'sp-day-name'},'Spirit'),empty?e('span',{className:'sp-day-summary sp-day-clear'},'all clear'):null,
+  e('button',{type:'button',className:'sp-day-toggle','aria-expanded':String(open),title:(working?'Working on: '+working+'\n':'')+'Click to open · drag to move',onClick:()=>{if(wasDrag.current())return;const next=!open;setOpen(next);if(next)S.seeComments(dateKey);}},
+   e('span',{className:'sp-day-mark','aria-hidden':'true','data-state':working?'working':'resting'},'✦'),e('span',{className:'sp-day-name'},'Spirit'),
+   working?e('span',{className:'sp-sr'},'working on: '+working+','):null,empty?e('span',{className:'sp-day-summary sp-day-clear'},'all clear'):null,
    info.count?e('span',{className:'sp-day-count'},String(info.count)):null,e('span',{className:'sp-day-summary'},summary),e('span',{className:'sp-day-chevron','aria-hidden':'true'},open?'▴':'▾')),
   e('button',{type:'button',className:'sp-day-note','aria-label':'Quick note','aria-expanded':String(noting),title:'Quick note to Spirit',onClick:()=>{setOpen(false);setNoting(!noting);}},noted?'✓':'✎'),
   noting?quickBox():null,

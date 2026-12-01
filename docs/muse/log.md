@@ -2,6 +2,23 @@
 
 Newest day first. A short copy of the running report kept in the Claude project "OS" (`claude/muse/log.md`, with `questions.md` and `backlog.md`). Muse is Meta's personal AI agent app (September 2026); it is a lens for ideas, never a template: Personal OS is local-first, owner-owned and calm.
 
+## 2026-12-01 — angle 6: Spaces, devices and everyday jobs
+
+**State**: PR #119 merged this morning (accepted). Main's v0.9.104 checksum fixture is wrong (Juste's PR #121 fixes it); this branch is v0.9.105 with its own fixture, so `npm run check` passes here.
+
+**Findings**
+- Muse Charm (Sept 24-25): "personifies the chatbot on the screen as a fuzzy, rotund beige mascot"; a 2-inch OLED with the avatar, "always available to talk to". No public source describes how the avatar shows working, listening or idle states (uncertain). https://www.fastcompany.com/91612532/with-metas-muse-charm-ai-enters-its-kawaii-era ; https://www.androidcentral.com/apps-software/meta/muse-charm-is-the-ai-tamagotchi-everyone-seems-to-be-in-love-with
+- Everyday jobs (Tom's Guide, Oct 7, 10 tasks): morning briefing, end-of-day check-in with top 3 priorities, reminder follow-through ("checked in 30 minutes before to let me know it was time to wrap up"), habit streaks, leave-time alerts. Progress on a job is reported only as messages; no working indicator described. https://www.tomsguide.com/ai/i-used-meta-muse-to-automate-10-tasks-from-reminders-to-trip-alerts-and-i-cant-believe-how-well-metas-ai-handled-everything
+- Last 7 days: Reuters' $200 holiday test (Nov 9-20, published Nov 30): 11 checkout dead ends, 2 of 5 gifts on time; Ulta failed three times and Muse bought from Sephora instead, with no record of that switch being disclosed; it "asked for approval before completing purchases". https://finance.yahoo.com/technology/ai/articles/metas-ai-agent-muse-hit-194500856.html . Muse placed 53% of agent orders in the week to Nov 28 (Forter); UK launch Nov 28. https://aiagentsdirectory.com/news/ai-agents-news-brief-november-29-2026
+
+**Candidates** (category; impact − effort): the pill shows when Spirit is working (1; 4−1=3) → built; phone header in the first fifth (1; 2, waits for Q3); grip bar without words (1/7; 1); a substitution is a proposal, never silent (3; from the Ulta→Sephora lesson: already the OS's rule, principle 11; nothing to build); end-of-day card with tomorrow's three (4; 3−3=0, backlog).
+
+**Built**: v0.9.105, branch `muse/2026-12-01-spirit-working-glyph`. The ✦ on the pill wears a soft swelling halo while Spirit's model is on a job or a calendar is being read; tooltip and screen-reader line name the job; still halo under reduced motion; unused orb keyframe removed. Test `tests/spirit-working-glyph-browser.cjs` (both motion modes). Nothing for Juste to run.
+
+**Answers integrated**: none (Q1, Q2, Q3, P1 still open). **Questions**: 1 new (Q4, see the project doc).
+
+**Tomorrow** (angle 0, visual design and first-run): if this PR has comments, address them; else the next category-1 candidate (grip bar without words, or the phone header if Q3 is answered).
+
 ## 2026-11-30 — angle 5: conversation and voice
 
 **PR #119 still open, no review**: no second PR today. Merged `main` (v0.9.102) into the branch, re-recorded the v0.9.103 checksum, checked the card at laptop and phone widths (screenshots on the PR), and raised the journal lines to 13 px on the phone (the design-token minimum, §12.1).
