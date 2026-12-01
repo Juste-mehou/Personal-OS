@@ -16,7 +16,7 @@ No owner Brief: a companion's Brief holds permissions, objectives and duties. Fo
 
 ## 1. Capture
 
-A line starting with `[]` (or `[ ]`, `- [ ]`) in any writing place is a to-do. One per line; indented `[]` lines under a to-do are its parts.
+A line starting with `[]` (or `[ ]`, `- [ ]`) in any writing place is a to-do. One per line; indented `[]` lines under a to-do are its parts. In the rich editors (Activity notes, Review writing) the mark shows as a square that a click cycles: empty → half filled (`[~]`, in progress) → full with the line crossed (`[x]`, done) → empty (v0.9.104, `src/todo-boxes.js`).
 
 Writing places: everything the review index covers (entry notes short and long, reflections, daily focus, goal writing and timelines, the Compass, activity and category writing, place, stay, visit and metric notes, budget commentary), relationship notes, and Spirit chat (`todo: ...`).
 
@@ -39,6 +39,7 @@ Everything after `[]` is optional and in any order.
 | Person | `@Sam` |
 | Goal | `#niw` |
 | Shape | `whole` / `split` |
+| In progress | `[~]` (the half-filled square in the rich editors; still open for planning) |
 | Done | `[x]` |
 
 Repeating lines (`every sun`) are rules, not to-dos: Spirit offers to make a rule.

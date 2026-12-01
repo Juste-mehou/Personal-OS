@@ -140,9 +140,13 @@ export function readTodoText(input, today) {
   return out;
 }
 
-const LINE_RE = /^([ \t]*)(?:[-*+]\s+)?\[([ xX✓]?)\]\s?(.*)$/;
-/** Whether a line is a to-do line, and its parts. */
-export function todoLine(line) { const m = String(line).match(LINE_RE); return m ? { indent: m[1].replace(/\t/g, '    ').length, done: /[xX✓]/.test(m[2]), text: m[3] } : null; }
+const LINE_RE = /^([ \t]*)(?:[-*+]\s+)?\[([ xX✓~/]?)\]\s?(.*)$/;
+/** The three marks of a to-do line: `[]` open, `[~]` in progress (a half-filled square), `[x]` done. */
+export const TODO_MARKS = { open: '[]', doing: '[~]', done: '[x]' };
+/** The state a mark character stands for. */
+export function todoMarkState(mark) { return /[xX✓]/.test(mark || '') ? 'done' : /[~/]/.test(mark || '') ? 'doing' : 'open'; }
+/** Whether a line is a to-do line, and its parts: indent, state (open, doing, done), done (state === 'done') and text. */
+export function todoLine(line) { const m = String(line).match(LINE_RE); if (!m) return null; const state = todoMarkState(m[2]); return { indent: m[1].replace(/\t/g, '    ').length, state, done: state === 'done', text: m[3] }; }
 
 /** A fingerprint of a line's content (not its done mark), stable across devices. */
 export function todoFingerprint(text) {
@@ -161,17 +165,19 @@ export function readTodoLines(writing, today) {
   String(writing || '').split('\n').forEach((line, index) => {
     const t = todoLine(line); if (!t || !t.text.trim()) return;
     while (stack.length && stack.at(-1).indent >= t.indent) stack.pop();
-    const item = { line: index, indent: t.indent, done: t.done, text: t.text.trim(), fingerprint: todoFingerprint(t.text), parent: stack.length ? stack.at(-1).at : null, ...readTodoText(t.text, today) };
+    const item = { line: index, indent: t.indent, state: t.state, done: t.done, text: t.text.trim(), fingerprint: todoFingerprint(t.text), parent: stack.length ? stack.at(-1).at : null, ...readTodoText(t.text, today) };
     out.push(item); stack.push({ indent: t.indent, at: out.length - 1 });
   });
   return out;
 }
 
-/** The writing with the to-do line at `line` ticked (or unticked); every other character unchanged. */
-export function setTodoDone(writing, line, done) {
+/** The writing with the to-do line at `line` set to a state (open, doing, done); every other character unchanged. */
+export function setTodoState(writing, line, state) {
   const lines = String(writing).split('\n'); if (!todoLine(lines[line] ?? '')) return null;
-  lines[line] = lines[line].replace(/\[([ xX✓]?)\]/, done ? '[x]' : '[]'); return lines.join('\n');
+  lines[line] = lines[line].replace(/\[([ xX✓~/]?)\]/, TODO_MARKS[state] || TODO_MARKS.open); return lines.join('\n');
 }
+/** The writing with the to-do line at `line` ticked (or unticked); every other character unchanged. */
+export function setTodoDone(writing, line, done) { return setTodoState(writing, line, done ? 'done' : 'open'); }
 
 /** Finds the line of a to-do in writing: same fingerprint first, else the most similar to-do line. */
 export function findTodoLine(writing, fingerprint, title) {
