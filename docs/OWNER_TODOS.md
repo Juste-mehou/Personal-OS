@@ -56,6 +56,10 @@ Repeating lines (`every sun`) are rules, not to-dos: Spirit offers to make a rul
 
 Every block needs an activity. Spirit tries, in order: activities chosen before for similar lines, an activity named in the line, a person's usual activity, the model's guess if it names an existing activity. If none: the read-back line asks to pick one or create one (name prefilled, parent guessed). Until then the to-do is tracked but not placed. The choice is remembered for similar lines.
 
+### With everything else Spirit adds (v0.9.105)
+
+A to-do with its day keeps clear of times already claimed: a rule's proposal, a calendar event not added yet, a keep-in-mind note's suggestion, another to-do written with its own time. When one of those is all that is left, the to-do is proposed and says what is in the way. A calendar event or a rule added without asking takes the place of a to-do block Spirit added by itself and you have not touched: the block moves to the next free time that day, or comes off and is proposed when there is none. Blocks you moved, edited, confirmed or accepted never move. When several want the same day, one in progress (`[~]`) goes first. See the architecture document, §11.9.
+
 ## 2. Flexibility: three layers
 
 Most specific wins: what the owner typed or changed in a suggestion, then settings (Spirit › To-dos, global or per root), then what Spirit learned, then built-in defaults.

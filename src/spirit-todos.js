@@ -162,25 +162,47 @@ function SpiritTodos(ctx){
  /* ── to-dos on a given day (v0.9.91) ───────────────────────────────────── */
  /* Where it goes that day: free time, or inside an entry that can give the time; a locked entry, one
     anchored to a calendar or a rule, or another to-do in the way makes it a proposal instead. */
- function daySlot(t){const date=t.day,ds=dayStartMin(),rows=planOf(log(date)).filter(r=>r.entry.todoId!==t.id).map(r=>({id:r.entry.id,start:r.startMin,end:r.endMin,locked:!!r.entry.locked,anchored:!!(r.entry.calendarKey||r.entry.spiritRule),todo:!!r.entry.todoId}));
-  const lm=m=>m<ds?m+1440:m,w=WIN[t.window],win=w?[lm(w[0]),Math.max(lm(w[1]),lm(w[0]))]:null;
-  return {rows,...K.todoDaySlot({rows,minutes:total(t),at:t.at!=null?lm(t.at):null,win,after:date===today()?nowMin()+5:-Infinity,dayStart:ds,dayEnd:ds+1440})};}
+ /* Times claimed but not written yet (a rule's proposal, a calendar event, a keep-in-mind suggestion, a to-do
+    at its own time: spirit.js pendingClaims) are fixed rows too, so a to-do does not take them (v0.9.105). */
+ const rowsOf=(rows,skip=null)=>planOf(rows).filter(r=>!skip||r.entry.todoId!==skip).map(r=>({id:r.entry.id,start:r.startMin,end:r.endMin,locked:!!r.entry.locked,anchored:!!(r.entry.calendarKey||r.entry.spiritRule),todo:!!r.entry.todoId}));
+ const claimRows=claims=>(claims||[]).map(c=>({id:c.id,start:c.start,end:c.end,anchored:true,claim:c}));
+ const windowOf=t=>{const ds=dayStartMin(),lm=m=>m<ds?m+1440:m,w=WIN[t.window];return w?[lm(w[0]),Math.max(lm(w[1]),lm(w[0]))]:null;};
+ function daySlot(t){const date=t.day,ds=dayStartMin(),lm=m=>m<ds?m+1440:m,rows=[...rowsOf(log(date),t.id),...claimRows(ctx.claims?.(date,{except:'todo:'+t.id}))];
+  return {rows,...K.todoDaySlot({rows,minutes:total(t),at:t.at!=null?lm(t.at):null,win:windowOf(t),after:date===today()?nowMin()+5:-Infinity,dayStart:ds,dayEnd:ds+1440})};}
+ /* To-dos written with their own time, on a day, not on the calendar yet: claimed times for the others. */
+ function fixedClaims(date){const ds=dayStartMin(),lm=m=>m<ds?m+1440:m;return all().filter(t=>t.status==='open'&&!t.missing&&t.day===date&&t.at!=null&&usable(t.activityId)&&!t.skip?.[date]&&!onCalendar(t)).map(t=>({todoId:t.id,title:t.title,start:lm(t.at),minutes:total(t)}));}
+ /* Only a to-do without a time of its own can be moved aside for a fixed time. */
+ const flexible=todoId=>{const t=get(todoId);return !!t&&t.status==='open'&&t.at==null;};
+ /* What Spirit wrote, so it can tell later whether you changed the block. */
+ const madeOf=e=>({startTime:e.startTime??null,durationMin:e.durationMin??null,activityId:e.activityId??null,locked:!!e.locked,note:e.note??null});
+ /* A block Spirit added without asking, moved aside for a fixed time (spirit.js withRoom): to where it would
+    have put it in the first place that day, in the day as it will be, claimed times kept clear. */
+ function moveBlock(date,e,rows,claims){const t=get(e.todoId);if(!t)return null;const ds=dayStartMin(),m=e.durationMin;
+  const x=K.todoDaySlot({rows:[...rowsOf(rows),...claimRows(claims)],minutes:m,win:windowOf(t),after:date===today()?nowMin()+5:-Infinity,dayStart:ds,dayEnd:ds+1440});
+  if(x.blocked||x.start==null||!['add','inside'].includes(x.mode))return null;
+  const moved={...e,startTime:toTime(x.start)};moved.spiritMade=madeOf(moved);
+  if(x.mode==='inside'){const r=K.splitInsert(rows,toTime(ds),x.hostId,x.offset,moved,()=>crypto.randomUUID());return r.error?null:{entries:r.entries,start:x.start};}
+  const f=K.fitEntry(rows,toTime(ds),moved,x.start);return f.ok?{entries:f.entries,start:x.start}:null;}
+ /* After a move: its history; taken off, the day is free again for placeDays, which proposes it when there is no room. */
+ function afterMove(todoId,date,to){const t=get(todoId);if(!t)return;if(to==null&&t.placed?.day===date)delete t.placed;save(t,to==null?'taken off '+date+' for a fixed time':'moved on '+date+' for a fixed time');}
  const onCalendar=t=>{const p=progress(t);return p.done+p.committed>0;};
  /* Every open to-do with its day, today to six months ahead, that is not on the calendar yet and was not
     taken off it by the owner: added directly when nothing fixed is in the way. */
+ /* When several want the same day, a to-do in progress ([~]) goes first, then a hard deadline, the nearest deadline, the oldest. */
+ const firstOrder=(a,b)=>(b.doing?1:0)-(a.doing?1:0)||(b.hard?1:0)-(a.hard?1:0)||(a.deadline||'9999').localeCompare(b.deadline||'9999')||(a.createdAt||'').localeCompare(b.createdAt||'');
  function placeDays(){if(!mem()?.todoBaselined)return 0;const t0=today(),last=addDays(t0,AHEAD);let n=0;
-  for(const t of all()){if(t.status!=='open'||t.missing||!t.day||t.day<t0||t.day>last||!usable(t.activityId))continue;
+  for(const t of all().slice().sort(firstOrder)){if(t.status!=='open'||t.missing||!t.day||t.day<t0||t.day>last||!usable(t.activityId))continue;
    if(onCalendar(t)||t.placed?.day===t.day||t.skip?.[t.day])continue;
    const x=daySlot(t);if(x.blocked)continue;const r=putOnDay(t,x);
    if(r.ok){t.placed={day:t.day,at:now()};save(t,'added on '+t.day+' without asking');ctx.journal('action',`Added without asking: "${t.title}" ${dayName(t.day)} at ${toTime(x.start)}`);n++;}}
   return n;}
  function putOnDay(t,x){const date=t.day,m=total(t);
   if(x.mode==='inside'){const id=ctx.uuidFrom('todo|'+t.id+'|'+date+'|'+x.start),with_=t.kind==='with';
-   const entry={id,activityId:t.activityId,durationMin:m,requestedDurationMin:m,startTime:toTime(x.start),locked:false,pending:true,note:with_?`[to confirm with ${(t.people||[]).join(', ')}] ${t.title}`:t.title,cost:null,loggedAt:now(),todoId:t.id,spiritAdded:true,...(with_?{todoWith:true}:{})};
+   const entry={id,activityId:t.activityId,durationMin:m,requestedDurationMin:m,startTime:toTime(x.start),locked:false,pending:true,note:with_?`[to confirm with ${(t.people||[]).join(', ')}] ${t.title}`:t.title,cost:null,loggedAt:now(),todoId:t.id,spiritAdded:true,todoAuto:true,...(with_?{todoWith:true}:{})};entry.spiritMade=madeOf(entry);
    const before=log(date),r=K.splitInsert(before,toTime(dayStartMin()),x.hostId,x.offset,entry,()=>crypto.randomUUID());if(r.error)return {ok:false,reason:r.error};
    if(K.lockedChanges(before,r.entries,toTime(dayStartMin())).length)return {ok:false,reason:'locked'};repo().commit({['log:'+date]:r.entries});return {ok:true,id,date,start:x.start};}
-  return accept(date,t.id,x.start,m,{mode:x.mode==='split'?'split':'add',quiet:true});}
- function blockedWhy(t,x){const tax=taxonomy(),names=(x.blocked||[]).map(id=>x.rows.find(r=>r.id===id)).filter(Boolean).map(r=>{const e=log(t.day).find(y=>y.id===r.id);return (e?label(tax,e.activityId):'An entry')+' '+toTime(r.start)+'–'+toTime(r.end)+(r.locked?' (locked)':r.anchored?' (anchored)':r.todo?' (another to-do)':'');});
+  return accept(date,t.id,x.start,m,{mode:x.mode==='split'?'split':'add',quiet:true,auto:true});}
+ function blockedWhy(t,x){const tax=taxonomy(),names=(x.blocked||[]).map(id=>x.rows.find(r=>r.id===id)).filter(Boolean).map(r=>{if(r.claim)return r.claim.what+' '+toTime(r.start)+'–'+toTime(r.end)+' ('+r.claim.why+')';const e=log(t.day).find(y=>y.id===r.id);return (e?label(tax,e.activityId):'An entry')+' '+toTime(r.start)+'–'+toTime(r.end)+(r.locked?' (locked)':r.anchored?' (anchored)':r.todo?' (another to-do)':'');});
   return x.past?'its time has passed':names.length?'in the way: '+names.join(', '):'no room that day';}
 
  /* ── suggestions and notices for a day ─────────────────────────────────── */
@@ -220,9 +242,10 @@ function SpiritTodos(ctx){
   return out;}
 
  /* ── acting on suggestions ─────────────────────────────────────────────── */
- function accept(date,todoId,start,minutes,{note=null,adjusted=false,mode=null,quiet=false}={}){const t=get(todoId);if(!t)return {ok:false,reason:'That to-do is gone.'};if(!usable(t.activityId))return {ok:false,reason:'Choose its activity first (one at the last level).'};
+ function accept(date,todoId,start,minutes,{note=null,adjusted=false,mode=null,quiet=false,auto=false}={}){const t=get(todoId);if(!t)return {ok:false,reason:'That to-do is gone.'};if(!usable(t.activityId))return {ok:false,reason:'Choose its activity first (one at the last level).'};
   const id=ctx.uuidFrom('todo|'+todoId+'|'+date+'|'+start),with_=t.kind==='with';
   const entry={id,activityId:t.activityId,durationMin:minutes,requestedDurationMin:minutes,startTime:toTime(start),locked:false,pending:true,note:note??(with_?`[to confirm with ${(t.people||[]).join(', ')}] ${t.title}`:t.title),cost:null,loggedAt:now(),todoId,spiritAdded:true,...(with_?{todoWith:true}:{}),...(adjusted?{todoAdjusted:true}:{})};
+  if(auto){entry.todoAuto=true;entry.spiritMade=madeOf(entry);}
   const r=ctx.placeEntry(date,entry,start,[],{mode:mode||'add'});if(!r.ok)return r;delete t.skip?.[date];if(!quiet){save(t,'block added '+date+' '+toTime(start));ctx.journal('action',`Added ${fmt(minutes)} for "${t.title}" ${dayName(date)} at ${toTime(start)}`);}return {ok:true,id,date,start};}
  function notNow(date,todoId){const t=get(todoId);if(!t)return;t.skip={...(t.skip||{}),[date]:true};save(t,'not now on '+date);}
  function adjust(date,todoId,a){const t=get(todoId);if(!t)return {ok:false,reason:'That to-do is gone.'};
@@ -390,5 +413,5 @@ function SpiritTodos(ctx){
   if(/^goals|^node-notes|^compass|^reflections/.test(src.key)&&typeof stage2OpenGoals==='function'){stage2OpenGoals();return;}
   if(src.key==='review'&&window.PersonalOSReview?.open)window.PersonalOSReview.open();}
 
- return {today,scan,create,plan,state,day,placeDays,daySlot,accept,notNow,adjust,confirmWith,didntWork,setActivity,createActivity,guessParent,done,reopen,drop,keep,more,onTrack,answerFor,twins,setDeadline,answerRepeat,acceptSwap,declineSwap,answerProtect,setSettings,settings,command,installChip,view,list:all,get,progress,describe,openNote,readBack,calibration,STATE};
+ return {today,scan,create,plan,state,day,placeDays,daySlot,fixedClaims,flexible,moveBlock,afterMove,accept,notNow,adjust,confirmWith,didntWork,setActivity,createActivity,guessParent,done,reopen,drop,keep,more,onTrack,answerFor,twins,setDeadline,answerRepeat,acceptSwap,declineSwap,answerProtect,setSettings,settings,command,installChip,view,list:all,get,progress,describe,openNote,readBack,calibration,STATE};
 }
