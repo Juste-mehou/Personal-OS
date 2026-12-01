@@ -13,7 +13,7 @@ Newest day first. A short copy of the running report kept in the Claude project 
 
 **Candidates** (category; impact − effort): the pill shows when Spirit is working (1; 4−1=3) → built; phone header in the first fifth (1; 2, waits for Q3); grip bar without words (1/7; 1); a substitution is a proposal, never silent (3; from the Ulta→Sephora lesson: already the OS's rule, principle 11; nothing to build); end-of-day card with tomorrow's three (4; 3−3=0, backlog).
 
-**Built**: v0.9.105, branch `muse/2026-12-01-spirit-working-glyph`. The ✦ on the pill wears a soft swelling halo while Spirit's model is on a job or a calendar is being read; tooltip and screen-reader line name the job; still halo under reduced motion; unused orb keyframe removed. Test `tests/spirit-working-glyph-browser.cjs` (both motion modes). Nothing for Juste to run.
+**Built**: v0.9.106 (first v0.9.105; renumbered when main took v0.9.105 with PR #122 and this branch was brought up to date with main), branch `muse/2026-12-01-spirit-working-glyph`. The ✦ on the pill wears a soft swelling halo while Spirit's model is on a job or a calendar is being read; tooltip and screen-reader line name the job; still halo under reduced motion; unused orb keyframe removed. Test `tests/spirit-working-glyph-browser.cjs` (both motion modes). Nothing for Juste to run.
 
 **Answers integrated**: none (Q1, Q2, Q3, P1 still open). **Questions**: 1 new (Q4, see the project doc).
 

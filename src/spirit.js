@@ -385,10 +385,16 @@ const PersonalOSSpirit=(()=>{
   return {date,proposals,confirms,notices,comments,basis,todos,count:proposals.length+confirms.length+notices.length+comments.filter(c=>!c.seen).length+todos.suggestions.filter(x=>!x.candidate||x.candidate===1).length+todos.notices.length};}
  function dismissComment(date){const b=mem.briefs[date];if(b){b.dismissed=true;remember();journal('action',`Comment dismissed for ${date}`);}}
  function seeComments(date){const b=mem.briefs[date];if(b&&!b.seen){b.seen=true;remember();UI.signal();}}
- function acceptProposal(date,ruleId,{auto=false}={}){const p=evaluate(date).proposals.find(x=>x.ruleId===ruleId);if(!p)return {ok:false,reason:'This proposal is no longer open.'};if(!choosable(taxonomy(),p.activityId))return {ok:false,reason:'Choose an activity at the last level for this rule first.'};
+ function acceptProposal(date,ruleId,{auto=false}={}){const ev=evaluate(date);let p=ev.proposals.find(x=>x.ruleId===ruleId);
+  /* Added without asking, a rule whose time is taken (a conflict, not a proposal) may still go in when only Spirit's own untouched blocks are there (withRoom). */
+  if(!p&&auto&&ev.notices.some(n=>n.kind==='conflict'&&n.ruleId===ruleId)){const c=ruleConflict(date,ruleId);if(c)p={ruleId,activityId:c.rule.activityId,start:c.start,minutes:c.rule.minutes,startTime:toTime(c.start),rule:c.rule};}
+  if(!p)return {ok:false,reason:'This proposal is no longer open.'};if(!choosable(taxonomy(),p.activityId))return {ok:false,reason:'Choose an activity at the last level for this rule first.'};const what=`${label(taxonomy(),p.activityId)} (your rule "${p.rule.text}")`;
   const entry={id:uuidFrom('rule|'+ruleId+'|'+date),activityId:p.activityId,durationMin:p.minutes,requestedDurationMin:p.minutes,startTime:p.startTime,locked:!!p.rule.lock,pending:true,note:null,cost:null,loggedAt:new Date().toISOString(),spiritRule:ruleId,spiritAdded:true,...(auto?{spiritAuto:true}:{})};if(auto)entry.spiritMade=madeOf(entry);
-  const fit=PersonalOSKernel.fitEntry(log(date),dayStart(),entry,p.start);if(!fit.ok||PersonalOSKernel.lockedChanges(log(date),fit.entries,dayStart()).length)return {ok:false,reason:orderReason(date)||'It no longer fits without moving something.'};
-  repo().commit({['log:'+date]:fit.entries});journal('action',`${auto?'Added without asking':'Added'} ${label(taxonomy(),p.activityId)} ${whenOf(date,p.start)} for ${fmtDur(p.minutes)}, from your rule "${p.rule.text}"`);return {ok:true,entry};}
+  const fit=PersonalOSKernel.fitEntry(log(date),dayStart(),entry,p.start);let entries=fit.ok&&!PersonalOSKernel.lockedChanges(log(date),fit.entries,dayStart()).length?fit.entries:null,moved=[];
+  /* Added without asking: a fixed time wins over Spirit's own untouched flexible blocks (withRoom). */
+  if(!entries&&auto){const w=withRoom(date,entry,p.start);if(w){entries=w.entries;moved=w.moved;}}
+  if(!entries)return {ok:false,reason:orderReason(date)||'It no longer fits without moving something.'};
+  repo().commit({['log:'+date]:entries});journal('action',`${auto?'Added without asking':'Added'} ${label(taxonomy(),p.activityId)} ${whenOf(date,p.start)} for ${fmtDur(p.minutes)}, from your rule "${p.rule.text}"`);madeRoom(date,moved,what,p.start,p.minutes);return {ok:true,entry};}
  /* Rules tagged "add without asking" are written into the next six months directly (v0.9.87; 7 days
     before), once per day and version of the rule: an entry deleted afterwards is not put back until
     the rule changes (the rule then shows as an ordinary proposal), and one that would not fit without
@@ -418,8 +424,8 @@ const PersonalOSSpirit=(()=>{
   let pruned=false;for(const d of Object.keys(mem.decisions.auto||{}))if(d<addDays(t,-14)){delete mem.decisions.auto[d];pruned=true;}
   if(pruned)remember();if(!autos.length)return 0;
   for(let i=0;i<AHEAD;i++){const date=addDays(t,i);if(!autos.some(r=>PersonalOSKernel.ruleApplies(r,date)&&!autoAdded(date,r.id)))continue;
-   for(const p of evaluate(date).proposals){if(!mem.rules[p.ruleId]?.auto||autoAdded(date,p.ruleId))continue;
-   const r=acceptProposal(date,p.ruleId,{auto:true});if(r.ok){(mem.decisions.auto[date]??={})[p.ruleId]=Date.now();n++;}}}
+   const ev=evaluate(date);for(const ruleId of [...ev.proposals.map(p=>p.ruleId),...ev.notices.filter(x=>x.kind==='conflict').map(x=>x.ruleId)]){if(!mem.rules[ruleId]?.auto||autoAdded(date,ruleId))continue;
+   const r=acceptProposal(date,ruleId,{auto:true});if(r.ok){(mem.decisions.auto[date]??={})[ruleId]=Date.now();n++;}}}
   if(n){dataVersion++;remember();UI.signal();}return n;}
  /* When a rule's time is taken: the entry there is the rule's (link), replace it, move it after, or another time. */
  function ruleEntry(date,rule,start){return {id:uuidFrom('rule|'+rule.id+'|'+date),activityId:rule.activityId,durationMin:rule.minutes,requestedDurationMin:rule.minutes,startTime:toTime(start),locked:!!rule.lock,pending:true,note:null,cost:null,loggedAt:new Date().toISOString(),spiritRule:rule.id};}
@@ -436,6 +442,51 @@ const PersonalOSSpirit=(()=>{
  function rejectProposal(date,ruleId,reason=null){(mem.decisions.rejected[date]??={})[ruleId]={reason,at:new Date().toISOString()};dataVersion++;remember();const r=mem.rules[ruleId];
   journal('action',reason==='ignored'?`Notice ignored for ${date}: "${r?.text||''}"`:`Proposal turned down for ${date}: "${r?.text||''}"${reason?' ('+REASONS[reason]+')':''}`);}
  function reasonFor(date,ruleId,reason){const d=mem.decisions.rejected[date]?.[ruleId];if(d){d.reason=reason;remember();journal('action',`Reason given for ${date}: ${REASONS[reason]||reason} ("${mem.rules[ruleId]?.text||''}")`);}}
+
+ /* ── one plan for adding (v0.9.105) ──────────────────────────────────────
+    What Spirit adds without asking comes from four places (calendars, rules, dated to-dos, writing
+    slots), each on its own schedule. They see each other through two things:
+     - Claimed times: a rule's proposal, a calendar event not added yet, a keep-in-mind note's
+       suggestion and a to-do written with its own time ("at 14:00") count as taken for what can go
+       anywhere (dated to-dos, writing slots). Turning one down for the day frees its time.
+     - Fixed time wins: a calendar event or a rule added without asking may take the place of Spirit's
+       own flexible blocks that nobody has touched since; they move to the next free time that day, or
+       come off when there is none (a to-do is then proposed on its day, a writing slot finds another
+       day). Whatever you added, edited, confirmed or locked is never moved: the event stays a proposal. */
+ function pendingClaims(date,{except=null}={}){if(!mem||!ready()||date<today())return [];const tax=taxonomy(),nm=date===today()?nowMin():-Infinity,out=[];
+  const push=(id,kind,start,minutes,what,why)=>{if(id===except||!(minutes>0)||start==null||start+minutes<=nm)return;out.push({id:'claim:'+id,kind,start,end:start+minutes,what,why});};
+  try{for(const p of evaluate(date).proposals)push('rule:'+p.ruleId,'rule',p.start,p.minutes,label(tax,p.activityId),'your rule, not added yet');}catch(e){console.warn('Spirit claims (rules)',e);}
+  try{for(const p of calendarProposals(date,tax))push('cal:'+p.key,'calendar',p.start,p.minutes,p.title||'A calendar event','calendar, not added yet');}catch(e){console.warn('Spirit claims (calendars)',e);}
+  const all=[mem.decisions,...Object.values(mem.peerDecisions||{})],judged=all.map(d=>d?.judged?.[date]).filter(Boolean).sort((a,b)=>(b.at||'').localeCompare(a.at||''))[0],dismissed=new Set(all.flatMap(d=>Object.keys(d?.dismissed?.[date]||{})));
+  for(const j of judged?.notes||[])if(j.add&&!dismissed.has(j.id)&&judgedAgainst(j))push('note:'+j.id,'note',j.add.start,j.add.minutes,j.add.activityId?label(tax,j.add.activityId):'An entry','suggested by a keep-in-mind note');
+  for(const c of Todos.fixedClaims(date))push('todo:'+c.todoId,'todo',c.start,c.minutes,'"'+c.title+'"','a to-do at its own time');
+  return out;}
+ /* Spirit's own flexible block that nobody touched since it wrote it: a writing slot still empty, or a
+    dated to-do's block added without asking (whose to-do has no time of its own). Older writing slots
+    are recognised by their identity, which holds the time they were written at; older to-do blocks
+    cannot be told from ones you accepted, so they never move. */
+ function yields(date,e){if(!e||e.pending===false||e.locked)return false;
+  if(e.continues){if(String(e.note||'').trim())return false;if(e.spiritMade)return asWritten(e);if(!e.startTime)return false;return e.id===uuidFrom('continue|'+e.continues.id+'|'+date+'|'+PersonalOSKernel.minuteOfLogicalDay(e.startTime,dayStartMin()));}
+  return !!(e.todoAuto&&e.spiritMade&&asWritten(e)&&(e.note??null)===(e.spiritMade.note??null)&&Todos.flexible(e.todoId));}
+ /* Adds a fixed-time entry when only such blocks are in its way: it goes in, then each block goes to the
+    next free time that day (claimed times kept clear), else comes off. Null when anything else is in the way. */
+ function withRoom(date,entry,start){const ds=dayStart(),rows=log(date),end=start+entry.durationMin,over=planOf(rows).filter(r=>r.endMin>r.startMin&&r.startMin<end&&r.endMin>start);
+  if(!over.length||!over.every(r=>yields(date,r.entry)))return null;
+  const gone=new Set(over.map(r=>r.entry.id)),fit=PersonalOSKernel.fitEntry(rows.filter(e=>!gone.has(e.id)),ds,entry,start);if(!fit.ok)return null;
+  let next=fit.entries;const moved=[];
+  for(const r of over){const e=r.entry,x=e.continues?moveSlot(date,e,next):Todos.moveBlock(date,e,next,pendingClaims(date,{except:'todo:'+e.todoId}));
+   if(x)next=x.entries;moved.push({e,from:r.startMin,to:x?x.start:null});}
+  if(PersonalOSKernel.lockedChanges(rows,next,ds).length)return null;
+  return {entries:next,moved};}
+ /* A writing slot moved aside: the first free time in the writing hours that day. */
+ function moveSlot(date,e,rows){const s=mem.settings,m=e.durationMin,g=freeGaps(date,s.writingFrom||'08:00',s.writingTo||'22:00',{claims:true,rows}).find(([a,b])=>b-a>=m);if(!g)return null;
+  const moved={...e,startTime:toTime(g[0])};moved.spiritMade=madeOf(moved);const f=PersonalOSKernel.fitEntry(rows,dayStart(),moved,g[0]);return f.ok?{entries:f.entries,start:g[0]}:null;}
+ /* What moved, in the journal (and on the to-do's history). */
+ function madeRoom(date,moved,what,start,minutes){if(!moved?.length)return;const span=`${xe(start)}–${xe(start+minutes)}`;
+  for(const {e,from,to} of moved){const name=e.continues?`the writing slot for your note from ${e.continues.date}`:`"${Todos.get(e.todoId)?.title||label(taxonomy(),e.activityId)}"`;
+   if(e.todoId)Todos.afterMove(e.todoId,date,to);
+   journal('action',to!=null?`Moved ${name} on ${date} from ${xe(from)} to ${xe(to)}, to make room for ${what} at ${span}`
+    :`Took ${name} off ${date}: ${what} needs ${span} and there is no other free time that day; ${e.continues?'another day will be found':'it is proposed on its day instead'}`);}}
 
  /* ── other calendars: events become proposals ─────────────────────────────
     A calendar is a Spirit rule of kind "calendar": its private iCal address, the activity its
@@ -584,8 +635,10 @@ const PersonalOSSpirit=(()=>{
     const entry={id:uuidFrom('cal|'+p.key),activityId:p.activityId,startTime:p.startTime,durationMin:p.minutes,requestedDurationMin:p.minutes,locked:p.locked,pending:true,
      note:`[Calendar · ${p.rule.name||'calendar'}] ${p.title}`,cost:null,loggedAt:new Date().toISOString(),calendarKey:p.key,calendarId:p.rule.id,calendarAt:{start:p.start,minutes:p.minutes},spiritAdded:true,spiritAuto:true};
     entry.spiritMade=madeOf(entry);
-    const fit=PersonalOSKernel.fitEntry(log(date),ds,entry,p.start);if(!fit.ok||PersonalOSKernel.lockedChanges(log(date),fit.entries,ds).length)continue;
-    repo().commit({['log:'+date]:fit.entries});(mem.decisions.auto[date]??={})[calMark(p)]=Date.now();n++;}}
+    const fit=PersonalOSKernel.fitEntry(log(date),ds,entry,p.start);let entries=fit.ok&&!PersonalOSKernel.lockedChanges(log(date),fit.entries,ds).length?fit.entries:null,moved=[];
+    if(!entries){const w=withRoom(date,entry,p.start);if(w){entries=w.entries;moved=w.moved;}}
+    if(!entries)continue;
+    repo().commit({['log:'+date]:entries});(mem.decisions.auto[date]??={})[calMark(p)]=Date.now();n++;madeRoom(date,moved,`${p.title} (calendar "${p.rule.name||'calendar'}")`,p.start,p.minutes);}}
   if(n){journal('action',`Added ${n} calendar ${n===1?'event':'events'} without asking, over the next 6 months`);dataVersion++;remember();UI.signal();}return n;}
  /* Calendar entries Spirit added by itself and you have not touched follow the calendar, locked ones
     too: moved or cancelled after a good read, they are taken out, and a moved one is added again at
@@ -1279,18 +1332,21 @@ ${list}`;
  function slotsFor(origId){const out=[];for(const k of logKeys()){const rows=repo().read(k);for(const e of rows||[])if(e?.continues?.id===origId)out.push({date:k.slice(4),e});}return out;}
  const hm=t=>{const [h,m]=String(t).split(':').map(Number);return h*60+m;};
  /* Free gaps of a day, in the day's minutes (from the day start, past midnight counting on), inside [from,to] and after now for today. */
- function freeGaps(date,fromT,toT){const ds=dayStartMin(),lm=t=>{const v=hm(t);return v<ds?v+1440:v;};let lo=lm(fromT),hi=lm(toT);if(hi<=lo)hi+=1440;hi=Math.min(hi,ds+1440);
-  if(date===today())lo=Math.max(lo,nowMin()+5);const busy=planOf(PersonalOSKernel.timeOrder(log(date),dayStart())).filter(r=>r.endMin>r.startMin).map(r=>[r.startMin,r.endMin]).sort((a,b)=>a[0]-b[0]);
+ /* Free time of a day between two clock times. claims: times claimed but not written yet count as taken
+    (pendingClaims); rows: the day as it would be, instead of as it is. */
+ function freeGaps(date,fromT,toT,{claims=false,rows=null}={}){const ds=dayStartMin(),lm=t=>{const v=hm(t);return v<ds?v+1440:v;};let lo=lm(fromT),hi=lm(toT);if(hi<=lo)hi+=1440;hi=Math.min(hi,ds+1440);
+  if(date===today())lo=Math.max(lo,nowMin()+5);const busy=[...planOf(PersonalOSKernel.timeOrder(rows||log(date),dayStart())).filter(r=>r.endMin>r.startMin).map(r=>[r.startMin,r.endMin]),...(claims?pendingClaims(date).map(c=>[c.start,c.end]):[])].sort((a,b)=>a[0]-b[0]);
   const gaps=[];let t=lo;for(const [s,e] of busy){if(e<=t)continue;if(s>=hi)break;if(s-t>0)gaps.push([t,Math.min(s,hi)]);t=Math.max(t,e);}if(hi>t)gaps.push([t,hi]);return gaps;}
- function placeSlot(date,note,start,minutes){const s=mem.settings,activityId=choosable(taxonomy(),s.writingActivity)?s.writingActivity:note.activityId;
+ function placeSlot(date,note,start,minutes,{auto=false}={}){const s=mem.settings,activityId=choosable(taxonomy(),s.writingActivity)?s.writingActivity:note.activityId;
   const entry={id:uuidFrom('continue|'+note.id+'|'+date+'|'+start),activityId,durationMin:minutes,requestedDurationMin:minutes,startTime:toTime(start),locked:false,pending:true,note:'',cost:null,loggedAt:new Date().toISOString(),spiritAdded:true,continues:{id:note.id,date:note.date}};
+  if(auto)entry.spiritMade=madeOf(entry);
   const r=placeEntry(date,entry,start,[],{});if(!r.ok)return false;
   journal('action',`Added without asking: ${fmtDur(minutes)} ${whenOf(date,start)} to finish your note on ${note.label} from ${note.date}`);return true;}
  /* Each open note without a planned slot gets one, at most two new slots a day. */
  function scheduleWriting(){if(!mem||!ready()||mem.settings.continueNotes===false)return 0;const s=mem.settings,len=s.writingMinutes||15,from=s.writingFrom||'08:00',to=s.writingTo||'22:00',perDay={};let n=0;
   for(const note of openNotes()){if(slotsFor(note.id).some(x=>x.e.pending))continue;
-   for(let i=0;i<HORIZON;i++){const date=addDays(today(),i);if((perDay[date]||0)>=2)continue;const g=freeGaps(date,from,to).find(([a,b])=>b-a>=Math.max(15,len));
-    if(g&&placeSlot(date,note,g[0],len)){perDay[date]=(perDay[date]||0)+1;n++;break;}}}
+   for(let i=0;i<HORIZON;i++){const date=addDays(today(),i);if((perDay[date]||0)>=2)continue;const g=freeGaps(date,from,to,{claims:true}).find(([a,b])=>b-a>=Math.max(15,len));
+    if(g&&placeSlot(date,note,g[0],len,{auto:true})){perDay[date]=(perDay[date]||0)+1;n++;break;}}}
   if(n){dataVersion++;UI.signal();}return n;}
  /* "Add 3 of my writing between 7pm and 9pm, 20 minutes each" (today, or tomorrow when said). */
  function writingIntent(q){const s=String(q||'').toLowerCase();if(!/\bwrit|\bnotes?\b|to be continued/.test(s)||!/\bbetween\b/.test(s))return null;
@@ -2148,9 +2204,9 @@ tailscale serve --bg 11434
  const JOBS=[
   {id:'companions',label:'Check the companions',what:'Questions, plans to review, idle companions, finished work, follow-ups and drafted tasks.',every:10,run:()=>refreshQuestions({force:true})},
   {id:'answers',label:'Draft answers to companion questions',what:'With your local model, 3 per turn; nothing is sent until you Share.',every:10,model:true,visible:true,run:()=>draftWaiting(3)},
-  {id:'calendars',label:'Read calendars',what:'Six months ahead: events whose activity is known are added, moved and cancelled ones followed; the others become proposals.',every:10,visible:true,run:()=>refreshCalendars().then(()=>{followCalendars();autoAddCalendar();})},
+  {id:'calendars',label:'Read calendars',what:'Six months ahead: events whose activity is known are added (moving Spirit\'s own untouched to-do blocks and writing slots aside), moved and cancelled ones followed; the others become proposals.',every:10,visible:true,run:()=>refreshCalendars().then(()=>{followCalendars();autoAddCalendar();})},
   {id:'rules',label:'Apply rules',what:'Recurring events, and rules that add entries without asking.',every:10,run:()=>{importRecurring();retireRecurring();autoAdd();}},
-  {id:'todos',label:'Put dated to-dos on the calendar',what:'A to-do with its day goes on that day, up to six months ahead; one with something locked or anchored in the way is proposed instead.',every:10,run:()=>Todos.placeDays()},
+  {id:'todos',label:'Put dated to-dos on the calendar',what:'A to-do with its day goes on that day, up to six months ahead, in time no rule, calendar event or keep-in-mind suggestion has claimed, in progress ([~]) first; one with something locked or anchored in the way is proposed instead.',every:10,run:()=>Todos.placeDays()},
   {id:'writing',label:'Writing slots',what:'Slots for notes marked [to be continued], and moving what you wrote.',every:10,run:()=>{settleWriting();scheduleWriting();}},
   {id:'judge',label:'Weigh "keep in mind" rules',what:'Today and tomorrow, with your local model.',every:10,model:true,visible:true,run:async()=>{if(!judgmentRules().length)return;if(Runtime.status.kind==='none')await Runtime.resolve().catch(()=>{});const d=today();for(const x of [d,addDays(d,1)])await judgeDay(x);}},
   {id:'brief',label:'Morning brief',what:'Once a day, with your local model.',every:10,model:true,run:()=>morningBrief()},
@@ -2194,7 +2250,7 @@ tailscale serve --bg 11434
  let todoChanged=false;
  const Todos=SpiritTodos({repo,mem:()=>mem,today,nowMin,dayStartMin,log,planOf,taxonomy,label,toTime,xe,addDays,uuidFrom,journal,version:()=>dataVersion,
   changed:()=>{dataVersion++;if(todoChanged)return;todoChanged=true;queueMicrotask(()=>{todoChanged=false;remember();UI.signal();if(stage2Workspaces.isActive('spirit')&&UI.view==='todos')UI.render();});},
-  freeGaps:d=>{const ds=toTime(dayStartMin());return freeGaps(d,ds,ds);},patterns:d=>{try{return analyze(d)||[];}catch{return [];}},placeEntry,
+  freeGaps:d=>{const ds=toTime(dayStartMin());return freeGaps(d,ds,ds);},claims:(d,o)=>pendingClaims(d,o),patterns:d=>{try{return analyze(d)||[];}catch{return [];}},placeEntry,
   openEntry:(date,id,field)=>{if(field==='longNote'&&typeof stage2OpenActivityNotes==='function'){stage2OpenActivityNotes(id);return;}const row=document.getElementById('entryrow-'+id);if(row){row.scrollIntoView({block:'center'});(row.matches('[aria-label="Edit entry"]')?row:row.querySelector('[aria-label="Edit entry"]'))?.click();}else if(typeof stage2OpenActivityNotes==='function')stage2OpenActivityNotes(id);}});
  /* Lines are read 3 seconds after the last change (so after a save, never mid-word), and only when writing changed. */
  let todoTimer=null,todoRefs=null;
@@ -2214,7 +2270,7 @@ tailscale serve --bg 11434
   catch(e){console.warn('Spirit could not start',e);}}
  start();
  return {analyze:(d)=>analyze(d),planDay,undoPlan,nudges,briefing,ask,runTool,graduationCandidates,graduate,open:v=>UI.open(v),Runtime,get memory(){return mem;},
-  rules:()=>rulesList(),takenAt,dayStartMin:()=>dayStartMin(),judgedAgainst,adjustEntry,addSuggested,suggestedAdd,redraftTask,workerGeneration,applyRunOutputs,draftTask,reviewDraft,companionSlot,companionClient,replyToRun,readRun,companionState:id=>companionQ.states.get(id)||null,startClock,clockOnPurpose,clockNotice,checkClock,awayNotice,awaySeen,checkAway,startNow,idleOf,openNotes,scheduleWriting,settleWriting,writingIntent,writingInWindow,refreshQuestions,predraft,learnFrom,learnPending,stripMarks,keptShare:kept,openReview,draftAnswer,draftWaiting,answerQuestion,companionQuestions:()=>companionQ,evidence,resolveRuleConflict,linkRuleEntry,importRecurring,retireRecurring,autoAdd,exchanges:()=>mem.exchanges.slice(),refreshCalendars,acceptCalendarEvent,linkCalendarEvent,activities:()=>activityList().sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))),taxonomyTree:()=>repo().read('taxonomy')||[],layers:()=>[...taxonomy().values()].filter(r=>!r.gone).sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))).map(r=>({id:r.id,label:r.label,path:r.path})),choosable:id=>choosable(taxonomy(),id),autoAddCalendar,followCalendars,quickNotes,addQuickNote,setRuleActivity,allowLocked,settleHeldSession,applyCalendarChange,rejectCalendarEvent,calendarProposals:d=>calendarProposals(d,taxonomy()),reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
+  rules:()=>rulesList(),takenAt,pendingClaims,dayStartMin:()=>dayStartMin(),judgedAgainst,adjustEntry,addSuggested,suggestedAdd,redraftTask,workerGeneration,applyRunOutputs,draftTask,reviewDraft,companionSlot,companionClient,replyToRun,readRun,companionState:id=>companionQ.states.get(id)||null,startClock,clockOnPurpose,clockNotice,checkClock,awayNotice,awaySeen,checkAway,startNow,idleOf,openNotes,scheduleWriting,settleWriting,writingIntent,writingInWindow,refreshQuestions,predraft,learnFrom,learnPending,stripMarks,keptShare:kept,openReview,draftAnswer,draftWaiting,answerQuestion,companionQuestions:()=>companionQ,evidence,resolveRuleConflict,linkRuleEntry,importRecurring,retireRecurring,autoAdd,exchanges:()=>mem.exchanges.slice(),refreshCalendars,acceptCalendarEvent,linkCalendarEvent,activities:()=>activityList().sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))),taxonomyTree:()=>repo().read('taxonomy')||[],layers:()=>[...taxonomy().values()].filter(r=>!r.gone).sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))).map(r=>({id:r.id,label:r.label,path:r.path})),choosable:id=>choosable(taxonomy(),id),autoAddCalendar,followCalendars,quickNotes,addQuickNote,setRuleActivity,allowLocked,settleHeldSession,applyCalendarChange,rejectCalendarEvent,calendarProposals:d=>calendarProposals(d,taxonomy()),reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
   putInOrder,leaveOrder,orderIssues,todos:Todos,newRule:text=>{UI.editing={kind:'schedule',days:[],start:'',minutes:null,text};UI.open('rules');},logSession,endSession,withSpiritId,get leader(){return leader;},ModelQueue,Agenda,JOBS,pump,tick,get session(){return session;},
   judgeDay,dismissNote,dismissNotice,dismissComment,now:()=>({...ModelQueue.list(),calendar:calendarReading}),openStrip:date=>{stripRequest=date;},takeStripRequest:date=>{if(stripRequest!==date)return false;stripRequest=null;return true;},
   discussNotice:(text)=>{mem.chat.push({role:'assistant',text,at:Date.now()});remember();UI.open('ask');}};
@@ -2258,7 +2314,7 @@ function Stage2SpiritDay({dateKey}){
  const guarded=(fn,done)=>{const r=fn();if(r&&r.locked){setLockAsk({...r.locked,retry:fn,done});setMessage('');}else{setLockAsk(null);done?done(r):setMessage(r&&r.ok===false?r.reason||'':'');}refresh();return r;};
  g.useEffect(()=>{const bump=()=>setVersion(v=>v+1),off=stage2Repository?.subscribe?.((store,change)=>{if(Array.isArray(change?.changed)&&!change.changed.length)return;bump();}),t=setInterval(bump,60000);addEventListener('pos-spirit-change',bump);addEventListener('pos-spirit-work',bump);return ()=>{off?.();clearInterval(t);removeEventListener('pos-spirit-change',bump);removeEventListener('pos-spirit-work',bump);};},[]);
  const self=g.useRef(null);
- /* What Spirit is doing right now (v0.9.105): the model job under way or a calendar being read. The
+ /* What Spirit is doing right now (v0.9.106): the model job under way or a calendar being read. The
     ✦ breathes while it works and names the job for the screen reader and the tooltip; the facts come
     from the queue itself, the same ones the Spirit window's live view shows. Jobs waiting their turn
     do not count: nothing is happening yet. */

@@ -1,4 +1,4 @@
-// Spirit's pill shows when Spirit is working (v0.9.105), in the built app: while a model job runs,
+// Spirit's pill shows when Spirit is working (v0.9.106), in the built app: while a model job runs,
 // the ✦ on the pill is marked working, the tooltip and a screen-reader line name the job; when the
 // job ends the mark rests again. Jobs waiting their turn do not count. With reduced motion the mark
 // has no animation but a still ring.
