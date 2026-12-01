@@ -1,6 +1,6 @@
 // Owner to-dos (src/kernel/todos.js): reading `[]` lines without a model, and planning them.
 import {timeOrder,orderProblems} from '../src/kernel/schedule.js';
-import {todoDaySlot,readTodoText,readTodoLines,todoLine,setTodoDone,findTodoLine,todoFingerprint,todoKind,planTodos,swapCandidates,todoCalibration,guessEffort} from '../src/kernel/todos.js';
+import {todoDaySlot,readTodoText,readTodoLines,todoLine,setTodoDone,setTodoState,todoMarkState,findTodoLine,todoFingerprint,todoKind,planTodos,swapCandidates,todoCalibration,guessEffort} from '../src/kernel/todos.js';
 const results=[];const check=(name,ok,detail='')=>{results.push(!!ok);if(!ok||process.env.VERBOSE)console.log((ok?'PASS ':'FAIL ')+name+(ok?'':'\n  '+detail));};
 const T='2026-11-12';// a Thursday
 
@@ -100,6 +100,13 @@ check('reads every to-do line of a note, with parts',lines.length===4&&lines[1].
 check('fingerprint ignores the done mark and spacing',todoFingerprint('outline  30m')===todoFingerprint('Outline 30m'));
 const ticked=setTodoDone(w,1,true);check('ticking changes only the brackets',ticked===w.replace('[] NIW','[x] NIW'));
 check('unticking',setTodoDone(ticked,1,false)===w);
+// The third mark: [~] is in progress (the half-filled square); it is still open for planning.
+check('[~] is a to-do line in progress',(()=>{const l=todoLine('[~] draft 2h');return l&&l.state==='doing'&&!l.done&&l.text==='draft 2h';})());
+check('states of the marks',['','x','X','✓','~','/'].map(todoMarkState).join()==='open,done,done,done,doing,doing');
+check('readTodoLines carries the state',readTodoLines('[] a\n[~] b\n[x] c',T).map(l=>l.state).join()==='open,doing,done');
+const doing=setTodoState(w,1,'doing');check('setting in progress changes only the brackets',doing===w.replace('[] NIW','[~] NIW'));
+check('done from in progress, and back to open',setTodoState(doing,1,'done')===ticked&&setTodoState(doing,1,'open')===w);
+check('the fingerprint ignores the mark',todoFingerprint(todoLine('[~] x 2h').text)===todoFingerprint(todoLine('[] x 2h').text));
 check('finds a line by fingerprint, then by similar title',findTodoLine(w,todoFingerprint('NIW cover letter 6h nov30!'),'x')===1&&findTodoLine(w.replace('6h','8h'),'nope','NIW cover letter')===1&&findTodoLine(w,'nope','something else')===null);
 
 // 4. Kinds.

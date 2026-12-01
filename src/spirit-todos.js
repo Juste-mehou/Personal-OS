@@ -10,7 +10,7 @@ function SpiritTodos(ctx){
  const LEVEL={compass:6,annual:5,yearly:5,year:5,quarterly:4,quarter:4,monthly:3,month:3,weekly:2,week:2,daily:1,day:1};
  /* Keys that are copies (versions, imports, exports) or not writing: never scanned, so a line is not counted twice. */
  const SKIP=/^(spirit-v1|settings|log-index|timer-live|reference-calendars|recur-rules|reviewed|review-version-|review-import-|personal-os-browser-export|seen:|idle:|due:|run:|recur:)/;
- const ANY=/(^|\n)[ \t]*(?:[-*+]\s+)?\[[ xX✓]?\]/;
+ const ANY=/(^|\n)[ \t]*(?:[-*+]\s+)?\[[ xX✓~/]?\]/;
  const settings=()=>({...DEFAULTS,...(mem().todoSettings||{})});
  const now=()=>new Date().toISOString();
  const words=t=>new Set(String(t||'').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w=>w.length>2));
@@ -73,7 +73,7 @@ function SpiritTodos(ctx){
 
  /* ── capture ────────────────────────────────────────────────────────────── */
  function fromLine(L,src,date){const t={id:crypto.randomUUID(),title:L.title||L.text,text:L.text,source:src,kind:null,shape:L.shape,activityId:null,activityBy:null,effort:{minutes:L.effort,given:L.effort!=null},extra:0,
-  day:L.day||null,week:!!L.week,deadline:L.deadline,hard:L.hard,notBefore:L.notBefore,window:L.window,at:L.at,people:L.people,goalTag:L.goalTag,goalId:null,goalBy:null,parentId:null,who:'me',status:L.done?'done':'open',createdAt:now(),writtenOn:date,skip:{},notFor:{},checked:{},swapsDeclined:[],notes:L.notes};
+  day:L.day||null,week:!!L.week,deadline:L.deadline,hard:L.hard,notBefore:L.notBefore,window:L.window,at:L.at,people:L.people,goalTag:L.goalTag,goalId:null,goalBy:null,parentId:null,who:'me',status:L.done?'done':'open',...(L.state==='doing'?{doing:true}:{}),createdAt:now(),writtenOn:date,skip:{},notFor:{},checked:{},swapsDeclined:[],notes:L.notes};
   fill(t);return t;}
  /* Activity, goal, effort guess and calibration factor, when not set by the owner. */
  function fill(t){if(!usable(t.activityId)){const a=resolveActivity(t.title,t.people);if(a){t.activityId=a.id;t.activityBy=a.by;}}
@@ -100,15 +100,17 @@ function SpiritTodos(ctx){
    for(const L of lines){const src={key:w.key,path:w.path,label:w.label,fp:L.fingerprint,line:L.line};
     let t=mine.find(x=>x.source.fp===L.fingerprint);
     if(t){present.add(t.id);if(t.missing){delete t.missing;save(t);}ids[lines.indexOf(L)]=t.id;
-     if(L.done&&t.status==='open'){t.status='done';t.doneAt=now();save(t,'ticked in the note');changes++;}
+     if(L.done&&t.status==='open'){t.status='done';t.doneAt=now();delete t.doing;save(t,'ticked in the note');changes++;}
      else if(!L.done&&t.status==='done'){t.status='open';delete t.doneAt;save(t,'unticked in the note');changes++;}
+     /* The half-filled square ([~]) means in progress: shown on the to-do, nothing else changes. */
+     if(t.status==='open'&&!!t.doing!==(L.state==='doing')){if(L.state==='doing')t.doing=true;else delete t.doing;save(t,L.state==='doing'?'in progress in the note':'no longer in progress in the note');changes++;}
      if(t.source.line!==L.line){t.source={...t.source,line:L.line,label:w.label};save(t);}continue;}
     if(m.todoSeen[L.fingerprint]&&!mine.some(x=>!present.has(x.id)&&x.source.line===L.line)){ids[lines.indexOf(L)]=null;continue;}
     m.todoSeen[L.fingerprint]=1;
     if(L.repeat){m.todoRepeats??={};m.todoRepeats[L.fingerprint]={text:L.text,label:w.label,at:now()};ctx.changed();continue;}
     /* An edit: the to-do of this place whose line is gone, at the same line or most similar. */
     t=mine.find(x=>!present.has(x.id)&&!lines.some(y=>y.fingerprint===x.source.fp)&&(x.source.line===L.line||similar(x.title,L.title)>=0.5));
-    if(t){present.add(t.id);update(t,L);t.source=src;delete t.missing;save(t,'edited in the note');ids[lines.indexOf(L)]=t.id;changes++;continue;}
+    if(t){present.add(t.id);update(t,L);t.source=src;delete t.missing;if(L.state==='doing')t.doing=true;else delete t.doing;save(t,'edited in the note');ids[lines.indexOf(L)]=t.id;changes++;continue;}
     /* The same line already tracked in another place: ask once whether it is one to-do or two. */
     const twin=all().find(x=>x.status==='open'&&x.source?.fp===L.fingerprint);
     if(twin){twin.twins=[...(twin.twins||[]).filter(s=>pathKey(s.key,s.path)!==pathKey(w.key,w.path)),src];save(twin,'found again in '+w.label);present.add(twin.id);ids[lines.indexOf(L)]=twin.id;continue;}
@@ -246,16 +248,23 @@ function SpiritTodos(ctx){
  function guessParent(t){const tax=taxonomy(),roots=[...tax.values()].filter(r=>!r.parentId&&!r.archived);const rel=roots.find(r=>/relation|other|people/i.test(r.label)),work=roots.find(r=>/^work/i.test(r.label));return t.people?.length?rel?.id||null:work?.id||roots[0]?.id||null;}
 
  /* ── done, dropped, write-back ─────────────────────────────────────────── */
- /* Ticks (or unticks) the to-do's line where it was written: in an open editor first, so its next save keeps it, then in the stored note. */
- function tick(t,done){let ok=true;for(const src of [t.source,...(t.twins||[])]){if(!src?.key||src.key==='chat')continue;
+ /* Ticks (or unticks) the to-do's line where it was written: in an open editor first, so its next save keeps it, then in the stored note.
+    Rich writing keeps html next to its text: the square in the html is set too (todo-boxes.js), else the editor's next save would undo the tick. */
+ function tick(t,done){let ok=true;const state=done?'done':'open';for(const src of [t.source,...(t.twins||[])]){if(!src?.key||src.key==='chat')continue;
+   /* This writing open in a rich editor: the square is set there and the editor's own save (2 s later) writes it; writing the store too would make the editor refuse to save. */
+   let open=false;for(const el of document.querySelectorAll('.pr-editor[data-todo-place]'))if(pathKey(src.key,src.path).startsWith(el.dataset.todoPlace+'/')&&PersonalOSTodoBoxes.setState(el,src.fp,state)){el.dispatchEvent(new Event('input',{bubbles:true}));open=true;}
+   if(open)continue;
    for(const el of document.querySelectorAll('textarea')){const lines=el.value.split('\n'),i=lines.findIndex(l=>{const x=K.todoLine(l);return x&&K.todoFingerprint(x.text)===src.fp;});if(i<0)continue;const next=K.setTodoDone(el.value,i,done);if(next&&next!==el.value){const set=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set;set.call(el,next);el.dispatchEvent(new Event('input',{bubbles:true}));}}
    const root=repo().read(src.key),text=at(root,src.path);if(typeof text!=='string'){ok=false;continue;}const i=K.findTodoLine(text,src.fp,t.title);if(i==null){ok=false;continue;}
-   const next=K.setTodoDone(text,i,done);if(next&&next!==text){const r=put(root,src.path,next);if(r){mem().todoSeen[K.todoFingerprint(K.todoLine(next.split('\n')[i]).text)]=1;repo().commit({[src.key]:r});}}}
+   const next=K.setTodoDone(text,i,done);if(next&&next!==text){let r=put(root,src.path,next);
+    const holder=src.path.at(-1)==='text'?at(root,src.path.slice(0,-1)):null,html=typeof holder?.html==='string'?PersonalOSTodoBoxes.setStateInHTML(holder.html,src.fp,state):null;
+    if(r&&html!=null)r=put(r,[...src.path.slice(0,-1),'html'],reviewSafeHTML(html))||r;
+    if(r){mem().todoSeen[K.todoFingerprint(K.todoLine(next.split('\n')[i]).text)]=1;repo().commit({[src.key]:r});}}}
   return ok;}
- function done(todoId,{tickLine=true}={}){const t=get(todoId);if(!t)return {ok:false};t.status='done';t.doneAt=now();delete t.missing;const ok=tickLine?tick(t,true):true;
+ function done(todoId,{tickLine=true}={}){const t=get(todoId);if(!t)return {ok:false};t.status='done';t.doneAt=now();delete t.missing;delete t.doing;const ok=tickLine?tick(t,true):true;
   for(const p of all().filter(x=>x.parentId===t.id&&x.status==='open')){p.status='done';p.doneAt=t.doneAt;tick(p,true);save(p,'done with its parent');}
   save(t,'done');ctx.journal('action',`To-do done: "${t.title}"`);return {ok:true,ticked:ok,place:t.source?.label};}
- function reopen(todoId){const t=get(todoId);if(!t)return {ok:false};t.status='open';delete t.doneAt;tick(t,false);save(t,'reopened');return {ok:true};}
+ function reopen(todoId){const t=get(todoId);if(!t)return {ok:false};t.status='open';delete t.doneAt;delete t.doing;tick(t,false);save(t,'reopened');return {ok:true};}
  function drop(todoId){const t=get(todoId);if(!t)return {ok:false};t.status='dropped';t.doneAt=now();save(t,'dropped');ctx.journal('action',`To-do dropped: "${t.title}"`);return {ok:true};}
  function keep(todoId){const t=get(todoId);if(!t)return;delete t.missing;t.source={key:'chat',path:[],label:'kept after its note was removed',fp:t.source?.fp};save(t,'kept without its note');}
  function more(todoId,minutes){const t=get(todoId);if(!t)return;t.extra=(t.extra||0)+minutes;save(t,'needs '+fmt(minutes)+' more');}
@@ -305,7 +314,7 @@ function SpiritTodos(ctx){
    const week=addDays(today(),7),list=/week/i.test(q)?open.filter(t=>t.deadline&&t.deadline<=week):open;if(!list.length)return {text:/week/i.test(q)?'Nothing is due this week.':'You have no open to-dos.'};
    return {text:list.slice(0,15).map(t=>`• ${describe(t)} — ${STATE[state(t)]}`).join('\n')};}
   return null;}
- function describe(t){const pr=progress(t);return [t.title,t.day?'on '+dayName(t.day)+(t.at!=null?' at '+toTime(t.at):''):null,t.notBefore&&!t.day?'from '+dayName(t.notBefore):null,t.deadline?'due '+dayName(t.deadline)+(t.hard?' (hard)':''):null,t.activityId?label(taxonomy(),t.activityId):'no activity yet',t.day?fmt(total(t))+(t.effort?.given?'':' (no length given)'):fmt(pr.left)+' left'+(t.effort?.given?'':' (rough)'),t.people?.length?'with '+t.people.map(p=>'@'+p).join(', '):null].filter(Boolean).join(' · ');}
+ function describe(t){const pr=progress(t);return [t.title,t.doing?'in progress':null,t.day?'on '+dayName(t.day)+(t.at!=null?' at '+toTime(t.at):''):null,t.notBefore&&!t.day?'from '+dayName(t.notBefore):null,t.deadline?'due '+dayName(t.deadline)+(t.hard?' (hard)':''):null,t.activityId?label(taxonomy(),t.activityId):'no activity yet',t.day?fmt(total(t))+(t.effort?.given?'':' (no length given)'):fmt(pr.left)+' left'+(t.effort?.given?'':' (rough)'),t.people?.length?'with '+t.people.map(p=>'@'+p).join(', '):null].filter(Boolean).join(' · ');}
 
  /* ── the read-back chip under what is being written ─────────────────────── */
  let chip=null,chipFor=null,chipTimer=null;
@@ -344,7 +353,7 @@ function SpiritTodos(ctx){
   if(!list.length)wrap.append(h('p',{class:'sp-muted',text:filter==='closed'?'Nothing closed yet.':'No open to-dos.'}));
   for(const [g,ts] of groups){if(g)wrap.append(h('h4',{text:g}));for(const t of ts){const st=state(t),pr=progress(t),parts=all().filter(x=>x.parentId===t.id);
    const row=h('div',{class:'sp-todo','data-state':st},
-    h('div',null,h('b',{text:(t.parentId?'↳ ':'')+t.title}),h('small',{text:[t.day?'on '+dayName(t.day):t.deadline?'due '+dayName(t.deadline)+(t.hard?' (hard)':''):'no deadline',t.activityId?label(tax,t.activityId):'no activity',fmt(pr.left)+' left'+(t.effort?.given?'':' (rough)'),parts.length?parts.filter(x=>x.status==='done').length+' of '+parts.length+' parts done':null,STATE[st],'from '+(t.source?.label||'chat')].filter(Boolean).join(' · ')})),
+    h('div',null,h('b',{text:(t.parentId?'↳ ':'')+t.title}),h('small',{text:[t.day?'on '+dayName(t.day):t.deadline?'due '+dayName(t.deadline)+(t.hard?' (hard)':''):'no deadline',t.activityId?label(tax,t.activityId):'no activity',fmt(pr.left)+' left'+(t.effort?.given?'':' (rough)'),t.doing?'in progress':null,parts.length?parts.filter(x=>x.status==='done').length+' of '+parts.length+' parts done':null,STATE[st],'from '+(t.source?.label||'chat')].filter(Boolean).join(' · ')})),
     h('div',{class:'sp-actions'},
      t.status==='open'?h('button',{type:'button',class:'sp-mini',onclick:()=>{const r=done(t.id);toast(r.ticked===false?'Done. Its line was not found to tick.':'Done.');rerender();}},'Done'):h('button',{type:'button',class:'sp-mini',onclick:()=>{reopen(t.id);rerender();}},'Reopen'),
      t.status==='open'?h('button',{type:'button',class:'sp-mini',onclick:()=>{view.editing=view.editing===t.id?null:t.id;rerender();}},'Edit'):null,

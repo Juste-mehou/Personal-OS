@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.61, November 29, 2026 (a device can follow the most recently changed cloud workspace; the timer's auto-start switch)
+**Revision:** 6.62, December 1, 2026 (to-do squares in the rich editors: empty, half filled, full; the `[~]` mark)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -731,6 +731,10 @@ Every restore or import that is then given cloud sync becomes its own cloud work
 ### 11.7 Since you last looked (v0.9.103)
 
 Spirit works while the app is closed or open on another device: calendars are read, rules and dated to-dos add entries, companions finish work. When the owner comes back after a few hours away (4 by default in Settings › Since you last looked; 0 turns it off), the first card in today's pill sums up what Spirit's journal recorded meanwhile, from every device: the newest four lines and a count of the rest, with **Open Activity** and **Got it**. "Looked" means touched the app (a pointer or key event): a tab left open all night counts as away. The moment is kept on the device only, so each device has its own time away; nothing is journaled, sent or changed by the card itself (principles 6, 14, 15: it is a doorway into the record, not a side channel). Inspired by how Meta's Muse "spaces" keep themselves up to date in the background so changes "show up without you having to ask" (docs/muse/log.md, 2026-11-29).
+
+### 11.8 To-do squares in the rich editors (v0.9.104)
+
+A line that starts with `[]` in Activity notes or in Review writing (reflections, the Compass, goal writing: every `.pr-editor`) shows a square before its text instead of the brackets. A click on the square cycles it: empty (to do) → half filled (in progress) → full, with the line crossed (done) → empty again. Typing `[] ` at the start of a line makes a square; Enter at the end of a to-do line starts another; Enter on an empty square leaves the list. The square is only a `<span>` around the mark (`src/todo-boxes.js`), so the saved HTML still reads `[]`, `[~]` or `[x]`, the plain text Spirit reads is the same line it always read, and the sanitizer keeps it without knowing about it: every attribute is put back by `decorate()` each time the writing is shown (the editors, the past-notes panel). `[~]` is the new mark for in progress; the kernel reads it (`todoLine(...).state`, `setTodoState`), Spirit shows the to-do as "in progress" and plans it as open. When Spirit ticks a to-do done or reopens it, the square in the note's stored HTML is set along with the text (before, only the text changed, and the editor's next save undid the tick); when that writing is open in an editor, the square is set there and the editor's own save writes it. Quick notes and other plain textareas keep the marks as text. Test: `tests/todo-boxes-browser.cjs`.
 
 ## 12. Interface
 

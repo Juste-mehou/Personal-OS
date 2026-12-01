@@ -46,3 +46,10 @@
 .an-history-entry{padding:8px 0;border-bottom:1px solid var(--border2)}
 .an-history-entry h3{font-size:12px;margin:2px 0 5px}
 .an-history-entry .pr-source-text{overflow-wrap:anywhere}
+/* To-do squares (todo-boxes.js): the span holds the mark text at size 0; the square is drawn by ::before. */
+.pr-box{display:inline-block;position:relative;width:22px;height:22px;margin:0 2px 0 -3px;vertical-align:middle;font-size:0;line-height:0;color:transparent;cursor:pointer;user-select:none;-webkit-user-select:none}
+.pr-box::before{content:'';position:absolute;inset:4px;box-sizing:border-box;border:1.5px solid var(--text);border-radius:3px;background:transparent}
+.pr-box[data-state=doing]::before{background:linear-gradient(to top,var(--text) 50%,transparent 50%)}
+.pr-box[data-state=done]::before{background:var(--text)}
+.period-review :is(p,li,div,h1,h2,h3,td,th):has(>.pr-box[data-state=done]){text-decoration:line-through;color:var(--text2)}
+.period-review :is(p,li,div,h1,h2,h3,td,th):has(>.pr-box[data-state=done]) .pr-box::before{opacity:.55}
