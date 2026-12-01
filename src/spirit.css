@@ -60,12 +60,13 @@ section.sp-day[data-open=false] .sp-day-summary{display:none}
 .sp-day-item>div:first-child{display:grid;gap:1px;min-width:0}.sp-day-item small{color:var(--text2);font-size:11.5px}
 .sp-day-proposal{border-style:dashed;border-color:#7b4fbd}
 .sp-day-notice{border-left:3px solid var(--warn-tc)}
+.sp-day-item[data-kind=away]{border-left-color:#7b4fbd}.sp-away-lines{margin:3px 0 0;padding-left:16px;display:grid;gap:2px;font-size:12px;color:var(--text2)}.sp-away-lines li{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}.sp-away-more{list-style:none;margin-left:-16px;font-style:italic}
 .sp-day-actions{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end}
 .sp-day-actions button{font:12px var(--font);padding:4px 9px;border-radius:var(--rad);border:1px solid var(--border2);background:var(--bg);color:var(--text);cursor:pointer;white-space:nowrap}
 .sp-day-actions button:hover{background:var(--bg2)}.sp-day-actions .sp-day-accept{background:#7b4fbd;border-color:#7b4fbd;color:#fff}
 .sp-day-actions .sp-day-quiet{border-color:transparent;color:var(--text3)}
 .sp-day-message{margin:0;color:var(--warn-tc);font-size:12px}
-@media (max-width:600px){.sp-day-item{flex-direction:column;align-items:stretch}.sp-day-actions{justify-content:flex-start}.sp-day-actions button{padding:7px 11px}}
+@media (max-width:600px){.sp-day-item{flex-direction:column;align-items:stretch}.sp-day-actions{justify-content:flex-start}.sp-day-actions button{padding:7px 11px}.sp-away-lines{font-size:13px}}
 /* Marks on days (Calendar, Upcoming) and Spirit-session entries */
 .sp-mark{font:600 10px/1 var(--font);color:#7b4fbd;letter-spacing:0}
 button.sp-mark{all:unset;font:600 11px/1 var(--font);color:#fff;background:#7b4fbd;border-radius:999px;padding:3px 7px;cursor:pointer;letter-spacing:0}
