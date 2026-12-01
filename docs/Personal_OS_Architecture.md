@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.63, December 1, 2026 (one plan for adding: claimed times, fixed time wins over Spirit's own untouched blocks, in progress first)
+**Revision:** 6.64, December 1, 2026 (the pill shows when Spirit is working, v0.9.106; one plan for adding, v0.9.105)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -744,6 +744,10 @@ What Spirit adds without asking comes from four places, each on its own 10-minut
 - **Fixed time wins over Spirit's own untouched blocks.** A calendar event or a rule added without asking may take the place of a dated to-do's block or a writing slot that Spirit added without asking and nobody touched since (`spiritMade` records what it wrote; a writing slot must also still be empty; older to-do blocks cannot be told from accepted ones and never move). The event goes in; each block goes to the next free time that day, claimed times kept clear (a to-do where `daySlot` would have put it, a writing slot inside the writing hours), or comes off when there is none: the to-do is then proposed on its day, a writing slot finds another day. A rule whose time is taken (a conflict, not a proposal) goes through the same path. Each move is journaled. Whatever the owner added, edited, confirmed or locked is never moved: the event stays a proposal, as before.
 
 When several dated to-dos want the same day, one in progress (`[~]`, §11.8) is placed first, then a hard deadline, the nearest deadline, the oldest. Not changed: the suggestions for to-dos without a day (the plan, §3 of `docs/OWNER_TODOS.md`), adding from Chat, and what the owner adds by hand. Test: `tests/spirit-one-plan-browser.cjs`.
+
+### 11.10 The pill shows when Spirit is working (v0.9.106)
+
+While Spirit's model is on a job (the morning brief, a to-do scan, reading a note, drafting for a companion) or a calendar is being read, the ✦ on the day's pill wears a soft halo that swells and settles; it is still the rest of the time. The pill's tooltip and a screen-reader line name the job ("Working on: Reading calendar \"Family\""), the same label the Spirit window's live view shows (v0.9.31), from the same queue: the halo is a fact about what is running now, never a mood. Jobs waiting their turn do not light it. With reduced motion the halo is still. The old orb's unused ripple keyframe was removed with it. Inspired by Meta's Muse, whose avatar is the working indicator (it "reacts while you talk", docs/muse/log.md, 2026-11-30), translated to the OS's one accent and one glyph (principle 13). Test: `tests/spirit-working-glyph-browser.cjs`.
 
 ## 12. Interface
 
