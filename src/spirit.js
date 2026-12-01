@@ -2548,7 +2548,7 @@ function Stage2SpiritMark({dateKey,corner,onOpen}){
  let info=null;try{info=window.PersonalOSSpirit?.dayInfo?.(dateKey);}catch{}
  if(!info?.count)return null;
  const label='Spirit: '+info.count+' to see on this day',e=g.createElement;
- if(onOpen)return e('button',{type:'button',className:'sp-mark','aria-label':label,title:label,onClick:ev=>{ev.stopPropagation();window.PersonalOSSpirit.openStrip(dateKey);onOpen();}},'✦ '+info.count);
+ if(onOpen)return e('button',{type:'button',className:'sp-mark'+(corner?' sp-mark-corner':''),'aria-label':label,title:label,onClick:ev=>{ev.stopPropagation();window.PersonalOSSpirit.openStrip(dateKey);onOpen();}},'✦ '+info.count);
  return e('span',{className:'sp-mark'+(corner?' sp-mark-corner':''),title:label,'aria-label':label},'✦'+(info.count>1?info.count:''));
 }
 
