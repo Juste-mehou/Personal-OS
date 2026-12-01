@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.64, December 1, 2026 (the pill shows when Spirit is working, v0.9.106; one plan for adding, v0.9.105)
+**Revision:** 6.65, December 1, 2026 (the Calendar tab shows the days: Month and Week, v0.9.107)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -748,6 +748,12 @@ When several dated to-dos want the same day, one in progress (`[~]`, §11.8) is 
 ### 11.10 The pill shows when Spirit is working (v0.9.106)
 
 While Spirit's model is on a job (the morning brief, a to-do scan, reading a note, drafting for a companion) or a calendar is being read, the ✦ on the day's pill wears a soft halo that swells and settles; it is still the rest of the time. The pill's tooltip and a screen-reader line name the job ("Working on: Reading calendar \"Family\""), the same label the Spirit window's live view shows (v0.9.31), from the same queue: the halo is a fact about what is running now, never a mood. Jobs waiting their turn do not light it. With reduced motion the halo is still. The old orb's unused ripple keyframe was removed with it. Inspired by Meta's Muse, whose avatar is the working indicator (it "reacts while you talk", docs/muse/log.md, 2026-11-30), translated to the OS's one accent and one glyph (principle 13). Test: `tests/spirit-working-glyph-browser.cjs`.
+
+### 11.11 The Calendar tab shows the days: Month and Week (v0.9.107)
+
+The Daily schedule's Calendar tab coloured each day by how full it was (Fullness, Buckets) and showed nothing of what was in it. It now opens on **Month**, a desk calendar, Monday first: each day lists every entry at its effective time (the kernel's `plan`, as every screen does), in time order, as many as the cell holds (measured, so it follows the screen); the rest are behind **+N**, which unfolds the whole day over the cells below it (Escape or a click elsewhere folds it). **Week** places the seven days on a time axis from the day start, with a line at the current time, opening scrolled to the morning. An entry takes its activity's colour: solid once it happened, light while planned; what Spirit would add but has not (a rule's proposal, a calendar event not added yet, a keep-in-mind suggestion, a to-do at its own time: `pendingClaims`, §11.9) is hatched, like a tentative event. A calendar event or a to-do shows its own title (its note, less a leading tag such as `[Calendar · Work]`). A click on an entry or a day's number opens that day in Today. On a phone entries become colour bars and a tapped day unfolds across the grid. Fullness and Buckets are still there, with a Month and a Week button to come back.
+
+The choice is the synced `cal-color-mode` (`events`, `week`, `fullness`, `buckets`); new workspaces start on `events`, and `places`, which earlier workspaces were seeded with and no button sets, counts as never chosen, so it opens Month too. The legacy component (`pr` in `legacy/stage1-patched-before.js`) hands the two new modes to `Stage2Calendar` (`src/calendar-view.js`, `src/calendar-view.css`) after all its hooks have run. Nothing in the view writes. Test: `tests/calendar-view-browser.cjs`.
 
 ## 12. Interface
 
