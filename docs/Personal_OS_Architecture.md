@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.62, December 1, 2026 (to-do squares in the rich editors: empty, half filled, full; the `[~]` mark)
+**Revision:** 6.63, December 1, 2026 (one plan for adding: claimed times, fixed time wins over Spirit's own untouched blocks, in progress first)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -735,6 +735,15 @@ Spirit works while the app is closed or open on another device: calendars are re
 ### 11.8 To-do squares in the rich editors (v0.9.104)
 
 A line that starts with `[]` in Activity notes or in Review writing (reflections, the Compass, goal writing: every `.pr-editor`) shows a square before its text instead of the brackets. A click on the square cycles it: empty (to do) → half filled (in progress) → full, with the line crossed (done) → empty again. Typing `[] ` at the start of a line makes a square; Enter at the end of a to-do line starts another; Enter on an empty square leaves the list. The square is only a `<span>` around the mark (`src/todo-boxes.js`), so the saved HTML still reads `[]`, `[~]` or `[x]`, the plain text Spirit reads is the same line it always read, and the sanitizer keeps it without knowing about it: every attribute is put back by `decorate()` each time the writing is shown (the editors, the past-notes panel). `[~]` is the new mark for in progress; the kernel reads it (`todoLine(...).state`, `setTodoState`), Spirit shows the to-do as "in progress" and plans it as open. When Spirit ticks a to-do done or reopens it, the square in the note's stored HTML is set along with the text (before, only the text changed, and the editor's next save undid the tick); when that writing is open in an editor, the square is set there and the editor's own save writes it. Quick notes and other plain textareas keep the marks as text. Test: `tests/todo-boxes-browser.cjs`.
+
+### 11.9 One plan for adding (v0.9.105)
+
+What Spirit adds without asking comes from four places, each on its own 10-minute job: calendar events whose activity is known, rules marked "add without asking", to-dos written with a day, and writing slots for notes to be continued. Until now each saw only the entries already written, first come first served: a dated to-do could take 17:00 before the gym rule's proposal was accepted, and a to-do placed at 9:00 left a calendar event read later at 9:00 as a proposal. Two things now join them (`pendingClaims`, `withRoom` in `spirit.js`):
+
+- **Claimed times.** A rule's proposal, a calendar event not added yet, a keep-in-mind note's suggested entry and a to-do written with its own time ("at 14:00") count as taken for what can go anywhere: dated to-dos (`daySlot`, which names the claim when it is what blocks: "Gym 17:00–18:00 (your rule, not added yet)") and writing slots (`scheduleWriting`). Turning a proposal down for the day frees its time.
+- **Fixed time wins over Spirit's own untouched blocks.** A calendar event or a rule added without asking may take the place of a dated to-do's block or a writing slot that Spirit added without asking and nobody touched since (`spiritMade` records what it wrote; a writing slot must also still be empty; older to-do blocks cannot be told from accepted ones and never move). The event goes in; each block goes to the next free time that day, claimed times kept clear (a to-do where `daySlot` would have put it, a writing slot inside the writing hours), or comes off when there is none: the to-do is then proposed on its day, a writing slot finds another day. A rule whose time is taken (a conflict, not a proposal) goes through the same path. Each move is journaled. Whatever the owner added, edited, confirmed or locked is never moved: the event stays a proposal, as before.
+
+When several dated to-dos want the same day, one in progress (`[~]`, §11.8) is placed first, then a hard deadline, the nearest deadline, the oldest. Not changed: the suggestions for to-dos without a day (the plan, §3 of `docs/OWNER_TODOS.md`), adding from Chat, and what the owner adds by hand. Test: `tests/spirit-one-plan-browser.cjs`.
 
 ## 12. Interface
 
