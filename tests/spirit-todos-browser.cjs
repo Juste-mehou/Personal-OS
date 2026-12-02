@@ -5,6 +5,8 @@
 // line in the note (and in an open editor); chat commands; edits, hand ticks and removed lines; the read-back chip;
 // the To-dos view; everything syncs as one record per to-do.
 const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');
+/* A card's actions: its buttons, less the ⠿ grip that drags it into the day (v0.9.110). */
+const actions=list=>list.filter(t=>t!=='⠿');
 const node=(id,label,bucket,...children)=>({id,label,bucket,color:'#3a7d44',archived:false,children});
 const taxonomy=[node('work','Work','work',node('writing','Writing','work'),node('admin','Admin','work')),node('rel','Relationships','rel',node('friends','Friends','rel')),node('self','Self','self',node('gym','Gym','self'),node('tv','TV','self'))];
 const entry=(id,activityId,startTime,durationMin,extra={})=>({id,activityId,startTime,durationMin,requestedDurationMin:durationMin,locked:false,pending:false,note:null,cost:null,loggedAt:'2026-11-12T12:00:00.000Z',...extra});
@@ -70,7 +72,7 @@ const T='2026-11-12';
   const gsug=(await S(()=>PersonalOSSpirit.dayInfo('2026-11-12'))).todos.suggestions.find(x=>x.title==='gather letters');
   if(gsug){await strip.getByRole('button',{name:'Adjust gather letters at '}).first().click();
    await strip.getByLabel('Start').fill('16:00');await strip.getByLabel('End').fill('16:45');await strip.getByLabel('Effort in all').fill('3h');
-   assert.deepEqual(await strip.locator('.sp-day-todo').filter({has:page.locator('.sp-day-adjust')}).getByRole('button').allTextContents(),['Add on Today at 16:00','Cancel'],'one Add while adjusting, saying where the block goes');
+   assert.deepEqual(await strip.locator('.sp-day-todo').filter({has:page.locator('.sp-day-adjust')}).getByRole('button').allTextContents().then(actions),['Add on Today at 16:00','Cancel'],'one Add while adjusting, saying where the block goes');
    await strip.locator('.sp-day-adjust').getByRole('button',{name:'Add on Today at 16:00'}).click();
    await page.waitForFunction(id=>stage2Test.repository.read('log:2026-11-12').some(e=>e.todoId===id&&e.startTime==='16:00'&&e.durationMin===45&&e.todoAdjusted),parts.id);
    assert.equal((await byTitle('gather letters')).effort.minutes,180);
@@ -174,13 +176,13 @@ const T='2026-11-12';
   await page.getByRole('tab',{name:'Daily schedule'}).click().catch(()=>{});await strip.waitFor();if(await toggle.getAttribute('aria-expanded')!=='true')await toggle.click();
   await page.evaluate(()=>PersonalOSSpirit.todos.create('slides writing 1h within 5d'));await reopen();
   const slides=strip.locator('.sp-day-todo').filter({hasText:'slides writing'}).first();await slides.waitFor();
-  assert.deepEqual(await slides.getByRole('button').allTextContents(),['✓ Add','Adjust','Not now']);
+  assert.deepEqual(await slides.getByRole('button').allTextContents().then(actions),['✓ Add','Adjust','Not now']);
   await slides.getByRole('button',{name:/^Adjust/}).click();await slides.getByRole('button',{name:'Cancel'}).click();
-  assert.deepEqual(await slides.getByRole('button').allTextContents(),['✓ Add','Adjust','Not now'],'Cancel brings the row back');
+  assert.deepEqual(await slides.getByRole('button').allTextContents().then(actions),['✓ Add','Adjust','Not now'],'Cancel brings the row back');
   await slides.getByRole('button',{name:/^Adjust/}).click();
   await slides.getByLabel('Activity',{exact:true}).fill('admin');await slides.getByRole('option',{name:/^Admin/}).click();await slides.getByLabel('Deadline',{exact:true}).fill('2026-11-19');await slides.getByLabel('Hard deadline').check();
-  await slides.getByLabel('Day').selectOption('2026-11-13');await slides.getByLabel('Start').fill('14:00');await slides.getByLabel('End').fill('14:45');
-  assert.deepEqual(await slides.getByRole('button').allTextContents(),['Add on Tomorrow at 14:00','Cancel']);
+  await slides.getByLabel('Day',{exact:true}).selectOption('2026-11-13');await slides.getByLabel('Start').fill('14:00');await slides.getByLabel('End').fill('14:45');
+  assert.deepEqual(await slides.getByRole('button').allTextContents().then(actions),['Add on Tomorrow at 14:00','Cancel']);
   await slides.getByRole('button',{name:'Add on Tomorrow at 14:00'}).click();
   await strip.locator('.sp-day-message').filter({hasText:'Added on Tomorrow at 14:00.'}).waitFor();
   assert.ok(await S(()=>stage2Test.repository.read('log:2026-11-13').some(e=>e.startTime==='14:00'&&e.durationMin===45&&e.note==='slides writing'&&e.todoId)),'created on the next day');

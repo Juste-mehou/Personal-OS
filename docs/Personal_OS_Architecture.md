@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.67, December 2, 2026 (a click on a calendar entry lands on it in its day, v0.9.109)
+**Revision:** 6.68, December 2, 2026 (dragging Spirit's suggestions into the day, and the pin switch, v0.9.110)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -762,6 +762,14 @@ Month: a **+** on a day (shown when pointing at it), a double click on the day, 
 ### 11.13 Landing on an entry from the calendar (v0.9.109)
 
 A click on an entry in the Calendar tab (a chip in Month, in an unfolded day, or a block in Week) opens its day in Today and lands on it (`stage2LandOnEntry`, `src/calendar-view.js`): once its row (`#entryrow-<id>`) renders, it is scrolled to the middle of the screen, ringed for a moment (`.pc-landed`; a steady ring with reduced motion) and focused, so the keyboard starts there; if something rendered after it pushed it out of view, it is put back once. A click on a day's number still opens the day without landing. A click on a proposal (hatched) opens the day with Spirit's strip open (`PersonalOSSpirit.openStrip`), where proposals are. Test: `tests/calendar-land-browser.cjs`.
+
+### 11.14 Dragging Spirit's suggestions into the day, and the pin switch (v0.9.110)
+
+Every suggestion in a day's pill that would add an entry has a ⠿ grip: a rule's proposal, a rule whose time is taken, a calendar event not added yet, a keep-in-mind note's entry (or the move of one already in the day), a to-do's block, the times to offer for one, a swap for a hard to-do. Dragged into the Today list, it lands by the rules for dragging an entry (v0.9.82, v0.9.93): released on an entry, or in the gap above it, it goes above that entry and starts where the entry above ends; below the last entry, or anywhere on an empty day, it goes at the end; held on an entry for a moment, it goes inside it and the entry is cut around it (`Stage2Split`; a locked entry too, since the owner picked it, as when an entry is dragged onto it). It never pushes a pinned or locked entry later; before a locked entry it is shortened to fit, never to nothing; a locked suggestion (a calendar event) may not run into another locked entry. Wherever it lands it is pinned at that time and keeps its own lock (the owner's choice, December 2: Spirit's follow-ups, such as a to-do block's "how is it going?", read an entry's time). The rest is what ✓ Add does for that suggestion: the rule, calendar or to-do link, the ledger, the dismissed note, and the journal line, which says where it was dropped. One function decides and writes (`dropEntry` in `spirit.js`, reached through `placeEntry`'s `drop` option by every accept path); its dry run (`previewDrop`) feeds the drag.
+
+While a suggestion is carried (`src/spirit-drop.js`, pointer events: mouse, touch and pen alike), the pill's panel fades out so the day shows (on a phone it covers the list), a chip under the pointer (above a finger) says where it would land or why it cannot, a green line marks the place, and the day scrolls near the edges of its pane. A release anywhere else, or Escape, changes nothing and brings the panel back; a refusal shows its reason in the pill; a drop closes the pill and a note says what went where. A suggestion whose activity is not chosen yet cannot be dragged and says so; a click on a grip says how to drag.
+
+The 📌 beside an entry's time is now a switch (`Stage2PinToggle` in `reorder.js`): faint while the entry is not pinned. A click pins it at the time it shows, or unpins it so it follows the entry above, which can only move it earlier; the note that follows says where it is now, with Undo while the day is unchanged. A locked entry keeps its time anyway: its pin is shown, not a switch. Test: `tests/spirit-drop-browser.cjs`.
 
 ## 12. Interface
 
