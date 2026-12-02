@@ -17,7 +17,7 @@ Newest day first. A short copy of the running report kept in the Claude project 
 
 **Candidates** (category; impact − effort): the app opens without a jump (1; 4−2=2) → built; the status line does not flicker through states under a moment (1; 3−1=2, tomorrow); hold the pill's place too (1; 1); phone header in the first fifth (1; waits for Q3); grip bar without words (1/7; 1).
 
-**Built**: v0.9.109, branch `muse/2026-12-02-opens-without-a-jump`. The header takes its place from its first build (name at once; buttons keep their space and show once they work); while the shell's header is still empty, CSS holds the built header's and the fold toggle's exact place at each width; a folded header is folded from the first paint via the session's device mirror. CLS at open 0.147 → 0.007 (phone), no edit to `legacy/`. Test `tests/first-paint-browser.cjs` (laptop, tablet, phone, folded). Nothing for Juste to run.
+**Built**: v0.9.110 (first numbered 0.9.109; renumbered after main took 0.9.109 with #126), [PR #128](https://github.com/Juste-mehou/Personal-OS/pull/128), branch `muse/2026-12-02-opens-without-a-jump`. The header takes its place from its first build (name at once; buttons keep their space and show once they work); while the shell's header is still empty, CSS holds the built header's and the fold toggle's exact place at each width; a folded header is folded from the first paint via the session's device mirror. CLS at open 0.147 → 0.007 (phone), no edit to `legacy/`. Test `tests/first-paint-browser.cjs` (laptop, tablet, phone, folded). Nothing for Juste to run.
 
 **Answers integrated**: none. **Questions**: 1 new (Q5, see the project doc).
 

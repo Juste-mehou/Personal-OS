@@ -1,4 +1,4 @@
-// The app opens without a jump (v0.9.109), in the built app: the page paints before the script that
+// The app opens without a jump (v0.9.110), in the built app: the page paints before the script that
 // builds the header runs, so the empty header holds the built header's place (and its fold toggle's)
 // at laptop, tablet and phone widths. Checks: the reserved height equals the built header's height at
 // each width; the header is on screen before the workspace is ready, its buttons holding their place

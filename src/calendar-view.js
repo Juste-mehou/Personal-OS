@@ -6,7 +6,9 @@
    Every entry is shown at its effective time (the kernel's plan, the same one every screen uses): solid
    once it happened, light while planned. What Spirit would add but has not (a rule's proposal, a calendar
    event not added yet, a keep-in-mind suggestion, a to-do at its own time) is hatched, like a tentative
-   event. A click on an entry or on a day's number opens that day in Today.
+   event. A click on a day's number opens that day in Today; a click on an entry lands on that entry in its
+   day (v0.9.109: scrolled to the middle, highlighted, focused); on a proposal, the day opens with Spirit's
+   strip, where proposals are.
    Adding (v0.9.108): + on a day of the month (or a double click on it, or Add in an unfolded day), a click
    or a drag on the week opens a small form (activity, start, end, note), written as your own entry through
    PersonalOSSpirit.addEntry; a time that is taken offers Replace it, Move it after or Add then. */
@@ -50,8 +52,9 @@ function Stage2Calendar({span,setSpan,allEntries,taxonomy,selectedDate,openDay})
  /* "Dec 7 – 13, 2026", "Nov 30 – Dec 6, 2026", "Dec 28, 2026 – Jan 3, 2027". */
  const title=isMonth?fmt(anchor,{month:'long',year:'numeric'}):(()=>{const last=K.addDays(first,6),md=d=>fmt(d,{month:'short',day:'numeric'}),y=d=>d.slice(0,4);
   return first.slice(0,4)!==last.slice(0,4)?md(first)+', '+y(first)+' – '+md(last)+', '+y(last):first.slice(0,7)===last.slice(0,7)?md(first)+' – '+(+last.slice(8))+', '+y(last):md(first)+' – '+md(last)+', '+y(last);})();
+ const go=it=>{if(it.kind==='proposed'){try{window.PersonalOSSpirit?.openStrip?.(it.date);}catch{}openDay(it.date);return;}openDay(it.date);stage2LandOnEntry(it.key);};
  const chip=(it,{full=false}={})=>el('button',{key:it.key,type:'button',className:'pc-chip pc-'+it.kind+(full?' pc-chip-full':''),style:{'--c':it.color},title:it.tip,'aria-label':`${it.title}, ${it.tip}`,
-   onClick:e=>{e.stopPropagation();openDay(it.date);}},el('span',{className:'pc-time'},clock(it.start)),el('span',{className:'pc-title'},it.title));
+   onClick:e=>{e.stopPropagation();go(it);}},el('span',{className:'pc-time'},clock(it.start)),el('span',{className:'pc-title'},it.title));
  const segment=(id,label)=>el('button',{type:'button',className:'pc-seg'+(span===id?' pc-on':''),'aria-pressed':span===id,onClick:()=>setSpan(id)},label);
  const header=el('div',{className:'pc-head'},
   el('div',{className:'pc-nav'},el('button',{type:'button',className:'pc-arrow','aria-label':isMonth?'Previous month':'Previous week',onClick:()=>shift(-1)},'‹'),el('button',{type:'button',className:'pc-arrow','aria-label':isMonth?'Next month':'Next week',onClick:()=>shift(1)},'›'),
@@ -84,10 +87,10 @@ function Stage2Calendar({span,setSpan,allEntries,taxonomy,selectedDate,openDay})
  return el('div',{className:'pc-cal pc-week'},header,
   el('div',{className:'pc-week-head'},el('div',{className:'pc-gutter'}),days.map(({date})=>el('button',{key:date,type:'button',className:'pc-week-day'+(date===today?' pc-is-today':''),onClick:()=>openDay(date),'aria-label':'Open '+fmt(date,{weekday:'long',month:'long',day:'numeric'})},
    el('span',{className:'pc-wd'},fmt(date,{weekday:'short'})),el('span',{className:'pc-wn'},String(+date.slice(8)))))),
-  el(Stage2CalendarWeekBody,{days,dsMin,PX,clock,today,nowMin,openDay,weekKey:first,adding,onAdd:(date,start,end,col)=>openAdd(date,start,end,col),form:addForm}));
+  el(Stage2CalendarWeekBody,{days,dsMin,PX,clock,today,nowMin,openDay,go,weekKey:first,adding,onAdd:(date,start,end,col)=>openAdd(date,start,end,col),form:addForm}));
 }
 /* The scrolling part of the week, apart so it can scroll to the morning when the week changes. */
-function Stage2CalendarWeekBody({days,dsMin,PX,clock,today,nowMin,openDay,weekKey,adding,onAdd,form}){
+function Stage2CalendarWeekBody({days,dsMin,PX,clock,today,nowMin,openDay,go,weekKey,adding,onAdd,form}){
  const el=g.createElement,ref=g.useRef(null),[drag,setDrag]=g.useState(null);
  /* A click on empty time adds an hour from that quarter hour; a drag chooses the length. */
  const minuteAt=(col,y)=>{const r=col.getBoundingClientRect();return dsMin+Math.max(0,Math.min(1440-15,Math.floor((y-r.top)/PX/15)*15));};
@@ -104,7 +107,7 @@ function Stage2CalendarWeekBody({days,dsMin,PX,clock,today,nowMin,openDay,weekKe
    return el('div',{key:date,className:'pc-col'+(date===today?' pc-is-today':''),onPointerDown:down(date,col),onPointerMove:move(date),onPointerUp:up(date),onPointerCancel:()=>setDrag(null)},
     hours.map(h=>el('i',{key:h,className:'pc-line',style:{top:(h-dsMin)*PX+'px'}})),
     items.map(it=>{const top=(it.start-dsMin)*PX,height=Math.max(16,(it.end-it.start)*PX-2),over=it.kind==='proposed'&&entries.some(e=>e.start<it.end&&e.end>it.start);
-     return el('button',{key:it.key,type:'button',className:'pc-block pc-'+it.kind+(height<34?' pc-short':height<50?' pc-mid':'')+(over?' pc-aside':''),style:{'--c':it.color,top:top+'px',height:height+'px'},title:it.tip,'aria-label':`${it.title}, ${it.tip}`,onClick:()=>openDay(it.date)},
+     return el('button',{key:it.key,type:'button',className:'pc-block pc-'+it.kind+(height<34?' pc-short':height<50?' pc-mid':'')+(over?' pc-aside':''),style:{'--c':it.color,top:top+'px',height:height+'px'},title:it.tip,'aria-label':`${it.title}, ${it.tip}`,onClick:()=>go(it)},
       el('span',{className:'pc-title'},it.title),el('span',{className:'pc-time'},clock(it.start)+'–'+clock(it.end)));}),
     drag?.date===date&&drag.moved?ghost(Math.min(drag.a,drag.b),Math.max(drag.a,drag.b)+15):adding?.date===date?ghost(adding.start,adding.end):null,
     date===today&&nowMin>=dsMin&&nowMin<dsMin+1440?el('i',{className:'pc-now',style:{top:(nowMin-dsMin)*PX+'px'}}):null);}),
@@ -145,3 +148,15 @@ function Stage2CalendarAdd({date,start,end,taxonomy,dsMin,dateLabel,className,st
     choice('Replace it','replace','Remove what is there and put this in its place'),choice('Move it after','move','Push what is there to after this'),choice('Add then','split','Cut what is there around this')):
    el('div',{className:'pc-add-actions'},el('button',{type:'button',className:'pc-add-cancel',onClick:onClose},'Cancel'),el('button',{type:'submit',className:'pc-add-go'},'Add')));
 }
+/* Lands on an entry once its day shows in Today (v0.9.109): its row is scrolled to the middle of the screen,
+   highlighted for a moment and focused, so the keyboard starts there too. The row appears a frame or two
+   after the day is chosen; past two seconds (the entry was removed meanwhile) it gives up quietly. */
+function stage2LandOnEntry(id){const t0=performance.now(),calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+ const look=()=>{const row=document.getElementById('entryrow-'+id);
+  if(!row||!row.offsetParent){if(performance.now()-t0<2000)requestAnimationFrame(look);return;}
+  row.scrollIntoView({block:'center',behavior:calm?'auto':'smooth'});
+  row.classList.remove('pc-landed');void row.offsetWidth;row.classList.add('pc-landed');setTimeout(()=>row.classList.remove('pc-landed'),2600);
+  if(!row.matches('button,a,input,textarea,select,[tabindex]'))row.setAttribute('tabindex','-1');row.focus({preventScroll:true});
+  /* What renders after it (Spirit's strip above the list) can push it; once settled, it is put back in view. */
+  setTimeout(()=>{const r=row.getBoundingClientRect();if(row.isConnected&&(r.bottom<0||r.top>innerHeight))row.scrollIntoView({block:'center'});},450);};
+ requestAnimationFrame(look);}

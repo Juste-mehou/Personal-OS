@@ -12,7 +12,7 @@ html,body{height:100%;min-height:0;overflow:hidden}body{display:flex;flex-direct
 
 .pos-expense-row{display:flex;gap:4px;align-items:center;flex-wrap:nowrap;margin-bottom:10px;min-width:0}.pos-expense-row input,.pos-expense-row select,.pos-expense-row button{min-width:0;padding:6px 4px;border:1px solid var(--border);border-radius:var(--rad);background:var(--bg);color:var(--text);font-size:11px;height:31px;box-sizing:border-box}.pos-expense-row input,.pos-expense-row select{flex:1;width:0}.pos-expense-row button{flex:0 0 26px}.pos-expense-row select:first-child{flex:0 0 65px}
 
-/* The first paint (v0.9.109): the page paints before the script that fills the header runs, so the
+/* The first paint (v0.9.110): the page paints before the script that fills the header runs, so the
  * empty header holds the place of the built header (120, 154 and 132 px by width) and, as a margin, of
  * the fold toggle inserted above it (22 px); tests/first-paint-browser.cjs checks the numbers against
  * the built header. The schedule then paints where it
