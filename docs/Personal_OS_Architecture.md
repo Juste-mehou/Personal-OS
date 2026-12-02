@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.66, December 1, 2026 (adding from the Calendar tab, v0.9.108)
+**Revision:** 6.67, December 2, 2026 (a click on a calendar entry lands on it in its day, v0.9.109)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -758,6 +758,10 @@ The choice is the synced `cal-color-mode` (`events`, `week`, `fullness`, `bucket
 ### 11.12 Adding from the Calendar tab (v0.9.108)
 
 Month: a **+** on a day (shown when pointing at it), a double click on the day, or **+ Add** in an unfolded day (on a phone, tapping a day unfolds it, empty or not) opens a small form in place: the activity (the same search as everywhere, which takes the keyboard), start, end (moving the start keeps the length), an optional note. Week: a click on empty time opens it for an hour from that quarter hour; a drag chooses the length, drawn while dragging. The default time is the next quarter hour today, 9:00 another day. **Add** writes through `PersonalOSSpirit.addEntry` (`spirit.js`): your own entry (no `spiritAdded`, no journal line), planned, or happened when its whole time has passed, placed by `placeEntry`, so a taken time says what is there and offers **Replace it**, **Move it after** or **Add then**, as Spirit's pill does. Locked entries are protected the same way. No activity, or an end before the start, is said in the form; Escape, Cancel or a click elsewhere closes it without writing. Test: `tests/calendar-add-browser.cjs`.
+
+### 11.13 Landing on an entry from the calendar (v0.9.109)
+
+A click on an entry in the Calendar tab (a chip in Month, in an unfolded day, or a block in Week) opens its day in Today and lands on it (`stage2LandOnEntry`, `src/calendar-view.js`): once its row (`#entryrow-<id>`) renders, it is scrolled to the middle of the screen, ringed for a moment (`.pc-landed`; a steady ring with reduced motion) and focused, so the keyboard starts there; if something rendered after it pushed it out of view, it is put back once. A click on a day's number still opens the day without landing. A click on a proposal (hatched) opens the day with Spirit's strip open (`PersonalOSSpirit.openStrip`), where proposals are. Test: `tests/calendar-land-browser.cjs`.
 
 ## 12. Interface
 

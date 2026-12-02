@@ -140,3 +140,9 @@
 .pc-add-choice{border:1px solid var(--border2);background:var(--bg);color:var(--text);font:500 12.5px var(--font);padding:5px 12px;border-radius:99px;cursor:pointer}
 .pc-add-choice:hover{background:var(--bg2)}
 .pc-add-pop .pos-activity-picker .pos-activity-results{max-height:220px;overflow:auto}
+
+/* Landing on an entry from the calendar (v0.9.109): a ring that settles, on the row in Today. */
+@keyframes pc-landed{0%{box-shadow:0 0 0 2px var(--blue),0 0 0 8px color-mix(in srgb,var(--blue) 28%,transparent)}60%{box-shadow:0 0 0 2px var(--blue),0 0 0 3px color-mix(in srgb,var(--blue) 10%,transparent)}100%{box-shadow:0 0 0 2px transparent,0 0 0 3px transparent}}
+.pc-landed{animation:pc-landed 2.4s ease-out;border-radius:8px;scroll-margin:80px}
+.pc-landed:focus{outline:none}
+@media (prefers-reduced-motion:reduce){.pc-landed{animation:none;box-shadow:0 0 0 2px var(--blue)}}
