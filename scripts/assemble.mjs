@@ -9,13 +9,13 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 
 export const MODULES = ['storage.js', 'writing.js', 'graph.js', 'sync-store.js', 'sync.js', 'sync-ui.js', 'audio.js', 'reorder.js',
   'review-model.js', 'review-ui.js', 'todo-boxes.js', 'review-import.js', 'activity-notes.js', 'relationship-notes.js',
-  'duplicate-entry.js', 'notifications.js', 'session.js', 'entry-forms.js', 'activity-search.js', 'split-insert.js', 'day-nav.js', 'goals-workspace.js', 'update-backups.js',
+  'duplicate-entry.js', 'notifications.js', 'session.js', 'entry-forms.js', 'activity-search.js', 'split-insert.js', 'time-stub.js', 'day-nav.js', 'goals-workspace.js', 'update-backups.js',
   'expenses.js', 'schedule.js', 'calendar-view.js', 'workspaces.js', 'companion-life.js', 'companion-brief.js', 'document-reader.js',
   'markdown-reader.js', 'pdf-text.js', 'companion-plan.js', 'companion.js', 'integration.js', 'spirit-todos.js', 'spirit.js', 'spirit-drop.js', 'anki.js'];
 // The kernel: shared rules written as real ES modules (tests import them directly). For the
 // browser they are wrapped, in this order, into one frozen object, PersonalOSKernel.
 export const KERNEL = ['time.js', 'schedule.js', 'rules.js', 'sessions.js', 'ics.js', 'ruleparse.js', 'todos.js', 'anki.js', 'ankiimport.js'];
-export const STYLES = ['review.css', 'companion.css', 'spirit.css', 'anki.css', 'stage2-base.css', 'workspaces.css', 'calendar-view.css'];
+export const STYLES = ['review.css', 'companion.css', 'spirit.css', 'anki.css', 'stage2-base.css', 'workspaces.css', 'calendar-view.css', 'time-stub.css'];
 // Files the dev server watches; a change to any of them rebuilds the page.
 export const WATCH = ['src', 'legacy', 'config', 'VERSION'];
 
