@@ -2,7 +2,7 @@
 let stage2Workspaces=null;
 class PersonalOSWorkspaces {
  constructor(){
-  /* The header takes its place from the first paint (v0.9.110): its shape needs no data. Until the
+  /* The header takes its place from the first paint (v0.9.111): its shape needs no data. Until the
    * workspace is ready only the name shows; the buttons keep their space but stay invisible (CSS on
    * data-opening), so a visible button is one that works. Hiding the whole header until then made the
    * schedule paint first and jump down when the header arrived. */
