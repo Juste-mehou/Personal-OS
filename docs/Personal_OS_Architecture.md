@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.72, December 3, 2026 (the Anki tab scrolls, v0.9.114)
+**Revision:** 6.73, December 3, 2026 (notes beside the writing in the activity notes editor, v0.9.115)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -792,6 +792,10 @@ Fixed with it: an entry happening after midnight but before the day start (4:40 
 ### 11.18 Removing an entry can be undone from the note that follows (v0.9.113)
 
 Since the Undo/Redo bar went (v0.9.28), the day list's 🗑 removed an entry at once and could only be taken back with Ctrl+Z: nothing on a phone, and nothing said. Now a note at the bottom follows: "Removed Gym, 7 AM – 8 AM.", with **Undo** (§12.4: undo instead of confirm), which puts the day back exactly as it was while it has not changed since (otherwise the note says so and nothing changes). The button is in the compiled bundle and untouched: `src/day-undo.js` watches from outside. The owner's press on 🗑 arms it for that entry; when the store then reports that the entry left its day, the note shows. Spirit's removals keep their own undo in Activity, and sync applies show nothing. Ctrl+Z still works. 📅 (move to another day) is unchanged: it is two deliberate steps, already says where the entry went, and can be moved back by hand. The note (`.pos-split-note`, also the pin's and a split's) now takes its own width instead of wrapping at half the screen, and on a phone sits above the Timer bar. Test: `tests/day-undo-browser.cjs` (laptop and phone by touch).
+
+### 11.19 Notes beside the writing (v0.9.115)
+
+The activity notes editor (a day row's "Open editor") has a **Notes** button in its header that opens a side panel: a right column on a laptop, a sheet over the editor on a phone. It is closed at first and closes again with the same button or Escape, so the writing space holds only the writing; the "Past notes for this activity" fold that sat under the editor moved into it. An empty search lists this activity's past notes; words (all of them, any order) search every writing that Review reads (entry and long notes, people notes, reflections, goals, places, budget notes), any date, most recent first, without the entry being written; a result opens in place to be read, a long note with its formatting. The list of writing is built when the panel opens and the first word is typed, never on a keystroke in the editor. Open or closed is remembered on a laptop (`pos:activity-notes-panel` in the device's storage); on a phone it always starts closed, since it would cover the writing. Choices (the owner's, 2026-12-03): this editor only; read, no quote or jump; all writing. Test: `tests/activity-notes-search-browser.cjs` (laptop and phone).
 
 ## 12. Interface
 

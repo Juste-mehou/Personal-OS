@@ -45,7 +45,7 @@ class ActivityNoteEditor {
     window.dispatchEvent(new CustomEvent('pos:remote-applied'));
     const node=PeriodReview.taxonomy(this.repository.snapshot()).map.get(row.activityId),label=node?.path.join(' › ')||row.activityId;
     this.dialog=reviewElement('dialog',{class:'period-review activity-note-editor','aria-label':'Activity notes editor'});
-    const header=reviewElement('div',{class:'pr-title'},reviewElement('div',{},reviewElement('h2',{text:'Activity notes'}),reviewElement('p',{text:label+' · '+key.slice(4)+(row.startTime?' · '+row.startTime:'')})),this.button('Close',()=>this.close(),{'aria-label':'Close activity editor'}));
+    const header=reviewElement('div',{class:'pr-title'},reviewElement('div',{},reviewElement('h2',{text:'Activity notes'}),reviewElement('p',{text:label+' · '+key.slice(4)+(row.startTime?' · '+row.startTime:'')})),reviewElement('div',{class:'an-head-actions'},this.notesButton=this.button('Notes',()=>this.toggleNotes(),{'aria-expanded':'false',title:'Search your notes beside this writing'}),this.button('Close',()=>this.close(),{'aria-label':'Close activity editor'})));
     this.notice=reviewElement('p',{class:'pr-notice',role:'status'});this.saveState=reviewElement('span',{class:'pr-save',role:'status'});
     this.retry=this.button('Retry local save',async()=>{await this.repository.retry();this.save();await this.repository.flush();this.notice.textContent='';this.status();},{hidden:true});
     this.loadSaved=this.button('Load saved version',()=>{if(this.dirty&&!confirm('Replace this editor draft with the saved long notes? Download the draft first if you want to keep it.'))return;this.sameWorkspace();this.load(ActivityNotes.locate(this.repository,this.id).row.longNote||null);this.notice.textContent='';},{hidden:true});
@@ -57,42 +57,46 @@ class ActivityNoteEditor {
     this.load(this.expected);PersonalOSTodoBoxes.attach(this.editor,()=>this.changed());this.editor.oninput=()=>this.changed();this.editor.onblur=()=>{if(this.dirty)this.attempt(()=>this.save());};
     this.editor.onpaste=event=>{event.preventDefault();const html=event.clipboardData?.getData('text/html'),text=event.clipboardData?.getData('text/plain')||'';this.exec('insertHTML',html?reviewSafeHTML(html):text.split(/\r?\n/).map(line=>'<p>'+reviewEscape(line||' ')+'</p>').join(''));};
     this.editor.onkeydown=event=>{if(event.key==='Tab'){event.preventDefault();this.exec(event.shiftKey?'outdent':'indent');}if((event.ctrlKey||event.metaKey)&&event.key==='s'){event.preventDefault();this.attempt(()=>this.save());}};
-    body.append(this.editor,this.historyPanel());this.dialog.append(header,this.notice,this.saveState,actions,reviewWritingToolbar(this),body);document.body.append(this.dialog);this.dialog.showModal();
+    body.append(this.editor);this.dialog.append(header,this.notice,this.saveState,actions,reviewWritingToolbar(this),reviewElement('div',{class:'an-split'},body,this.notesPanel()));document.body.append(this.dialog);this.dialog.showModal();
+    if(!matchMedia('(max-width:650px)').matches&&(()=>{try{return localStorage.getItem('pos:activity-notes-panel')==='1';}catch{return false;}})())this.toggleNotes(true,false);
     this.dialog.oncancel=event=>{event.preventDefault();this.attempt(()=>this.close());};
     this.selectListener=()=>{const selection=window.getSelection();if(selection?.rangeCount&&this.editor.contains(selection.anchorNode)&&this.editor.contains(selection.focusNode))this.range=selection.getRangeAt(0).cloneRange();};document.addEventListener('selectionchange',this.selectListener);
     this.unloadListener=event=>{this.attempt(()=>this.save());if(this.dirty||this.repository.pending){event.preventDefault();event.returnValue='';}};window.addEventListener('beforeunload',this.unloadListener);
     this.visibilityListener=()=>{if(document.visibilityState==='hidden')this.attempt(()=>this.save());};document.addEventListener('visibilitychange',this.visibilityListener);
     this.unsubscribe=this.repository.subscribe((store,change)=>this.status(!Array.isArray(change?.changed)||change.changed.includes(this.key)));this.unsubscribeSync=stage2Sync?.subscribe(()=>this.status(false));this.status();this.editor.focus();
   }
-  historyPanel(){
-    const list=reviewElement('div',{class:'an-history-list'});
-    const panel=reviewElement('details',{class:'an-history'},reviewElement('summary',{text:'Past notes for this activity'}),list);
-    panel.addEventListener('toggle',()=>{
-      if(!panel.open)return;
-      this.attempt(()=>{
-        this.sameWorkspace();const rows=ActivityNotes.history(this.repository,ActivityNotes.locate(this.repository,this.id,this.key));
-        list.replaceChildren();
-        if(!rows.length){list.append(reviewElement('p',{text:'No earlier notes for this activity.'}));return;}
-        let index=0;
-        const more=this.button('Show more past notes',()=>append());
-        const append=()=>{
-          more.remove();
-          for(const {key,row} of rows.slice(index,index+15)){
-            const item=reviewElement('article',{class:'an-history-entry'},reviewElement('h3',{text:key.slice(4)+(row.startTime?' · '+row.startTime:'')}));
-            if(row.note?.trim())item.append(reviewElement('p',{class:'pr-source-text',text:row.note}));
-            if(row.longNote){
-              const writing=reviewElement('div',{class:'pr-source-text'});
-              if(row.longNote.html){writing.innerHTML=reviewSafeHTML(row.longNote.html);PersonalOSTodoBoxes.decorate(writing);}else writing.textContent=row.longNote.text||'';
-              item.append(writing);
-            }
-            list.append(item);
-          }
-          index+=15;if(index<rows.length)list.append(more);
-        };
-        append();
-      });
-    });
-    return panel;
+  // Notes beside the writing (v0.9.115): a side panel, closed by default and opened from the header (a
+  // sheet over the editor on a phone). An empty search lists this activity's past notes; words search
+  // every writing Review reads (any date), to read in place. Built when opened, never on a keystroke
+  // in the editor. Escape in the panel closes it. Open or closed is remembered on a laptop.
+  notesPanel(){
+    const search=reviewElement('input',{type:'search',placeholder:'Search all notes','aria-label':'Search all notes'}),list=reviewElement('div',{class:'an-notes-list'});
+    this.notes=reviewElement('aside',{class:'an-notes','aria-label':'Notes',hidden:true},search,list);
+    const page=(items,draw)=>{let index=0;const more=this.button('Show more',()=>next());const next=()=>{more.remove();for(const item of items.slice(index,index+15))list.append(draw(item));index+=15;if(index<items.length)list.append(more);};next();};
+    const writing=(html,text)=>{const node=reviewElement('div',{class:'pr-source-text'});if(html){node.innerHTML=reviewSafeHTML(html);PersonalOSTodoBoxes.decorate(node);}else node.textContent=text||'';return node;};
+    const past=()=>{
+      const rows=ActivityNotes.history(this.repository,ActivityNotes.locate(this.repository,this.id,this.key));
+      list.append(reviewElement('h3',{text:'Past notes for this activity'}));
+      if(!rows.length){list.append(reviewElement('p',{text:'No earlier notes for this activity.'}));return;}
+      page(rows,({key,row})=>{const item=reviewElement('article',{class:'an-history-entry'},reviewElement('h3',{text:key.slice(4)+(row.startTime?' · '+row.startTime:'')}));
+        if(row.note?.trim())item.append(reviewElement('p',{class:'pr-source-text',text:row.note}));if(row.longNote)item.append(writing(row.longNote.html,row.longNote.text));return item;});
+    };
+    const found=words=>{
+      if(!this.index){const data=this.repository.snapshot();this.index=PeriodReview.writing(data,stage2Hooks.records(data,this.repository.info().id),this.id).map(row=>({row,haystack:(row.text+' '+row.label).toLowerCase()})).sort((a,b)=>(b.row.date||'').localeCompare(a.row.date||''));}
+      const rows=this.index.filter(({haystack})=>words.every(word=>haystack.includes(word))).map(({row})=>row);
+      list.append(reviewElement('p',{class:'pr-help',text:rows.length?rows.length+' note'+(rows.length===1?'':'s'):'No note matches.'}));
+      page(rows,row=>reviewElement('details',{class:'pr-passage'},reviewElement('summary',{},reviewElement('small',{text:[row.date||'Undated',row.source,row.label].join(' · ')}),reviewElement('span',{text:row.text.slice(0,170)+(row.text.length>170?'…':'')})),
+        row.field==='longNote'?writing(row.original?.html,row.text):writing(null,row.text)));
+    };
+    this.drawNotes=()=>this.attempt(()=>{this.sameWorkspace();list.replaceChildren();const words=search.value.toLowerCase().split(/\s+/).filter(Boolean);if(words.length)found(words);else past();});
+    search.oninput=()=>this.drawNotes();
+    this.notes.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();this.toggleNotes(false);}});
+    return this.notes;
+  }
+  toggleNotes(open=this.notes.hidden,focus=true){
+    this.notes.hidden=!open;this.dialog.dataset.notes=open?'open':'';this.notesButton.setAttribute('aria-expanded',String(open));
+    if(!matchMedia('(max-width:650px)').matches)try{localStorage.setItem('pos:activity-notes-panel',open?'1':'0');}catch{}
+    if(open){this.index=null;this.drawNotes();if(focus)this.notes.querySelector('input').focus();}else if(focus)this.editor.focus({preventScroll:true});
   }
   load(doc){this.expected=structuredClone(doc);this.editor.innerHTML=reviewSafeHTML(doc?.html||(doc?.text?'<p>'+reviewEscape(doc.text).replace(/\n/g,'<br>')+'</p>':'<p><br></p>'));PersonalOSTodoBoxes.decorate(this.editor,{editable:true});this.dirty=false;this.range=null;clearTimeout(this.timer);}
   // A save runs 2 s after typing pauses (and on blur, hide and close), in idle time, so no keystroke waits on it.
