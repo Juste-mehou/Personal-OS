@@ -21,7 +21,16 @@ class PersonalOSWorkspaces {
   /* Until the editing session opens, the folded-or-not state comes from its mirror on this device
    * (the newest workspace's), so a folded header is folded in the first paint too; ready() applies the
    * session's own value, which only differs when the mirror was cleared or another workspace is active. */
-  let collapsed=stage2Session?!!stage2Session.state.headerCollapsed:PersonalOSWorkspaces.mirroredHeaderCollapsed();const apply=()=>{this.chrome.classList.toggle('pos-header-collapsed',collapsed);toggle.textContent=collapsed?'⌄':'⌃';toggle.setAttribute('aria-label',collapsed?'Show Personal OS header':'Hide Personal OS header');toggle.setAttribute('aria-expanded',String(!collapsed));};toggle.onclick=()=>{collapsed=!collapsed;stage2Session?.set('headerCollapsed',collapsed);apply();};this.chrome.before(toggle);this.restoreHeader=()=>{collapsed=!!stage2Session?.state.headerCollapsed;apply();};apply();
+  let collapsed=stage2Session?!!stage2Session.state.headerCollapsed:PersonalOSWorkspaces.mirroredHeaderCollapsed(),peekTimer=0;const apply=()=>{clearTimeout(peekTimer);delete this.chrome.dataset.peek;this.chrome.classList.toggle('pos-header-collapsed',collapsed);toggle.textContent=collapsed?'⌄':'⌃';toggle.setAttribute('aria-label',collapsed?'Show Personal OS header':'Hide Personal OS header');toggle.setAttribute('aria-expanded',String(!collapsed));};toggle.onclick=()=>{collapsed=!collapsed;stage2Session?.set('headerCollapsed',collapsed);apply();};this.chrome.before(toggle);this.restoreHeader=()=>{collapsed=!!stage2Session?.state.headerCollapsed;apply();};apply();
+  /* Hover (v0.9.118): with a mouse, a folded header slides over the schedule once the pointer rests on
+   * the ⌄ tab for 150 ms (crossing it on the way to the browser's tabs does nothing), stays while the
+   * pointer is on the tab or the header, and folds back 400 ms after it leaves both; nothing under it
+   * moves, and nothing is saved. A click still keeps it open or folded. Touch keeps the tap only.
+   * data-peek: open, then closing for the fade (src/workspaces.css). */
+  const peek=state=>{if(state)this.chrome.dataset.peek=state;else delete this.chrome.dataset.peek;},later=(ms,fn)=>{clearTimeout(peekTimer);peekTimer=setTimeout(fn,ms);};
+  const enter=e=>{if(e.pointerType!=='mouse'||!collapsed)return;if(this.chrome.dataset.peek){clearTimeout(peekTimer);peek('open');}else if(e.currentTarget===toggle)later(150,()=>peek('open'));};
+  const leave=e=>{if(e.pointerType!=='mouse')return;const state=this.chrome.dataset.peek;if(!state)clearTimeout(peekTimer);else if(state==='open')later(400,()=>{peek('closing');document.getElementById('pos-companion-menu')?.remove();later(180,()=>peek(null));});};
+  for(const el of [toggle,this.chrome]){el.addEventListener('pointerenter',enter);el.addEventListener('pointerleave',leave);}
   this.register('daily',{panel:document.getElementById('pos-panel-daily'),label:'Daily schedule',state:()=>({busy:stage2Repository?.pending,error:!!stage2Repository?.error})});
   this.tabs.addEventListener('keydown',e=>{if(e.target.getAttribute('role')!=='tab')return;const ids=[...this.entries.keys()],at=ids.indexOf(e.target.dataset.workspace);let next;if(e.key==='ArrowRight')next=(at+1)%ids.length;else if(e.key==='ArrowLeft')next=(at-1+ids.length)%ids.length;else if(e.key==='Home')next=0;else if(e.key==='End')next=ids.length-1;else return;e.preventDefault();this.select(ids[next],{focus:false});this.entries.get(ids[next]).tab.focus({preventScroll:true});});
   this.update();

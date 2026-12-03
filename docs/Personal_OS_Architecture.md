@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.75, December 3, 2026 (a goal's editor opens again, v0.9.117)
+**Revision:** 6.76, December 3, 2026 (a folded header peeks on hover, v0.9.118)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -822,6 +822,7 @@ Components, used everywhere (personal, companion, Spirit, review): **Button** (p
 
 - **One top bar**: current workspace (personal or a companion), a Needs you count, the command bar, and one menu holding sync, backup, sound and settings.
 - **Workspaces** keep their state when switched (exists).
+- **A folded header peeks on hover** (v0.9.118): with a mouse, resting on the ⌄ tab for 150 ms slides the folded header over the schedule, under the tab, so nothing below it moves; it stays while the pointer is on the tab, the header or a menu the header opened, and folds back 400 ms after the pointer leaves, with a short fade. Crossing the tab on the way to the browser's tabs does nothing. Peeking is not saved: a click on the tab still keeps the header open or folded. Touch keeps the tap only (no hover on a phone). Choices (the owner's, 2026-12-03): over the schedule, not pushing it down; the phone unchanged. `src/workspaces.js` (`data-peek`), `src/workspaces.css`. Test: `tests/header-peek-browser.cjs`.
 - **Phone**: the bar collapses to icons; content starts within the first fifth of the screen.
 - **Recovery** (drafts, version history, conflicts, backups) lives in one Recovery screen, reachable from the menu and from any error, not scattered through daily screens.
 
