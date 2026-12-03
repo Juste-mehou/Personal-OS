@@ -1,4 +1,5 @@
 /* Anki tab (src/anki.js). Same tokens as the rest of the app; the card itself is the only large type. */
+#pos-panel-anki{overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 .ak-shell{font:14px/1.5 var(--font);color:var(--text);background:var(--bg);max-width:850px;margin:0 auto;padding:0 24px 48px;box-sizing:border-box;min-height:100%}
 .ak-head{position:sticky;top:0;z-index:2;background:var(--bg);padding:16px 0 10px;border-bottom:1px solid var(--border)}
 .ak-title{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.ak-title svg{width:20px;height:20px;color:#2d7ff9}.ak-title strong{font-size:18px}
