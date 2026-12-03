@@ -1,4 +1,4 @@
-// Anki tab (v0.9.95): import a package, study, answer, go back, edit mid-review, Browse, add a card,
+// Anki tab (v0.9.95): import a package, scroll, study, answer, go back, edit mid-review, Browse, add a card,
 // on desktop and phone. A small Anki collection is built here with sql.js (legacy schema, plain
 // SQLite in the zip); set ANKI_COLPKG to also run the same flow on a real export. The page is served
 // over http because sql.js fetches its wasm, which file:// forbids.
@@ -58,6 +58,10 @@ async function syntheticPackage(){
   assert.match(result,/3 notes, 5 cards, 20 reviews, 3 decks/,result);assert.match(result,/3 cloze notes and 0 image occlusion/);
   const stored=await page.evaluate(()=>stage2Test.repository.read('anki-v1'));
   assert.equal(Object.keys(stored).filter(k=>k.startsWith('card:')).length,5,'cards are records');assert.equal(stored['card:7001'].history.length,8);assert.equal(stored['note:5003'].text,'{{c1::clairsemé}}<br>{{c2::sparse}}','reversed pair');
+  // The tab scrolls by wheel when its content is taller than the window (v0.9.114: the panel was overflow hidden).
+  {await tab.evaluate(p=>{const d=document.createElement('div');d.id='ak-tall';d.style.height='3000px';p.append(d);});const box=await tab.boundingBox();
+   await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.wheel(0,600);
+   await page.waitForFunction(()=>document.getElementById('pos-panel-anki').scrollTop>0);await tab.evaluate(p=>{p.querySelector('#ak-tall').remove();p.scrollTop=0;});}
   assert.equal(stored['card:7003'].ord,1);assert.equal(stored['card:7004'].ord,2,'front-to-back is c2');assert.equal(stored['card:7005'].ord,1);
   assert.deepEqual(stored['preset:1'].learnSteps,[1,10]);assert.equal(stored.meta.rollover,4);
   // 2. Deck list with counts: Stats shows 1 new (c2) + 2 reviews (c1 and the basic card), SEM 1 new 1 review, Default nothing.
