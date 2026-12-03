@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.68, December 2, 2026 (dragging Spirit's suggestions into the day, and the pin switch, v0.9.110)
+**Revision:** 6.69, December 2, 2026 (the app opens without a jump, v0.9.111)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -770,6 +770,10 @@ Every suggestion in a day's pill that would add an entry has a ⠿ grip: a rule'
 While a suggestion is carried (`src/spirit-drop.js`, pointer events: mouse, touch and pen alike), the pill's panel fades out so the day shows (on a phone it covers the list), a chip under the pointer (above a finger) says where it would land or why it cannot, a green line marks the place, and the day scrolls near the edges of its pane. A release anywhere else, or Escape, changes nothing and brings the panel back; a refusal shows its reason in the pill; a drop closes the pill and a note says what went where. A suggestion whose activity is not chosen yet cannot be dragged and says so; a click on a grip says how to drag.
 
 The 📌 beside an entry's time is now a switch (`Stage2PinToggle` in `reorder.js`): faint while the entry is not pinned. A click pins it at the time it shows, or unpins it so it follows the entry above, which can only move it earlier; the note that follows says where it is now, with Undo while the day is unchanged. A locked entry keeps its time anyway: its pin is shown, not a switch. Test: `tests/spirit-drop-browser.cjs`.
+
+### 11.15 The app opens without a jump (v0.9.111)
+
+The page paints before the script that builds the header runs, and the header used to stay hidden until the workspace was open (database, sync, backup check): the schedule painted first, then dropped about 130 px when the header arrived (a layout shift of 0.15 on a phone; 0.1 is the usual limit for "good"). Now the header takes its place from its first build (its shape needs no data): the name shows at once, the buttons keep their space but stay invisible until the workspace is ready, so a visible button is one that works; and while the shell's header is still empty, CSS holds exactly the built header's place and the fold toggle's at each width (`src/workspaces.css`; the numbers are checked against the built header by the test). A header folded on this device is folded from its first build, read from the editing session's mirror on the device (`src/session.js`), and `ready()` applies the session's own value. Nothing in `legacy/` changed. Remaining at open: the Spirit pill arriving a second later moves the empty state by one line (shift 0.007). Inspired by Meta's Muse opening on its avatar at once (docs/muse/log.md, 2026-12-02); here the point is that the first frame is the frame that stays. Test: `tests/first-paint-browser.cjs`.
 
 ## 12. Interface
 
