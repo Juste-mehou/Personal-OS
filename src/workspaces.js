@@ -2,7 +2,11 @@
 let stage2Workspaces=null;
 class PersonalOSWorkspaces {
  constructor(){
-  this.active='daily';this.entries=new Map();this.host=document.getElementById('pos-workspace-panels');this.chrome=document.getElementById('pos-workspace-chrome');this.chrome.hidden=true;
+  /* The header takes its place from the first paint (v0.9.110): its shape needs no data. Until the
+   * workspace is ready only the name shows; the buttons keep their space but stay invisible (CSS on
+   * data-opening), so a visible button is one that works. Hiding the whole header until then made the
+   * schedule paint first and jump down when the header arrived. */
+  this.active='daily';this.entries=new Map();this.host=document.getElementById('pos-workspace-panels');this.chrome=document.getElementById('pos-workspace-chrome');this.chrome.dataset.opening='true';
   const node=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text)n.textContent=text;return n;};this.node=node;
   const top=node('div','pos-chrome-top'),brand=node('div','pos-brand');brand.append(node('strong',null,'Personal OS'),node('span','pos-version',stage2AppVersion));
   const tools=node('div','pos-utilities');this.utilities=tools;
@@ -14,14 +18,18 @@ class PersonalOSWorkspaces {
   this.tabs=node('div','pos-workspace-tabs');this.tabs.setAttribute('role','tablist');this.tabs.setAttribute('aria-label','Open workspaces');row.append(this.tabs,launch);
   this.notice=node('p','pos-workspace-notice');this.notice.setAttribute('role','status');this.notice.hidden=true;this.chrome.append(top,row,this.notice);
   const toggle=node('button','pos-header-toggle','⌃');toggle.type='button';toggle.setAttribute('aria-controls','pos-workspace-chrome');
-  let collapsed=!!stage2Session?.state.headerCollapsed;const apply=()=>{this.chrome.classList.toggle('pos-header-collapsed',collapsed);toggle.textContent=collapsed?'⌄':'⌃';toggle.setAttribute('aria-label',collapsed?'Show Personal OS header':'Hide Personal OS header');toggle.setAttribute('aria-expanded',String(!collapsed));};toggle.onclick=()=>{collapsed=!collapsed;stage2Session?.set('headerCollapsed',collapsed);apply();};this.chrome.before(toggle);this.restoreHeader=()=>{collapsed=!!stage2Session?.state.headerCollapsed;apply();};apply();
+  /* Until the editing session opens, the folded-or-not state comes from its mirror on this device
+   * (the newest workspace's), so a folded header is folded in the first paint too; ready() applies the
+   * session's own value, which only differs when the mirror was cleared or another workspace is active. */
+  let collapsed=stage2Session?!!stage2Session.state.headerCollapsed:PersonalOSWorkspaces.mirroredHeaderCollapsed();const apply=()=>{this.chrome.classList.toggle('pos-header-collapsed',collapsed);toggle.textContent=collapsed?'⌄':'⌃';toggle.setAttribute('aria-label',collapsed?'Show Personal OS header':'Hide Personal OS header');toggle.setAttribute('aria-expanded',String(!collapsed));};toggle.onclick=()=>{collapsed=!collapsed;stage2Session?.set('headerCollapsed',collapsed);apply();};this.chrome.before(toggle);this.restoreHeader=()=>{collapsed=!!stage2Session?.state.headerCollapsed;apply();};apply();
   this.register('daily',{panel:document.getElementById('pos-panel-daily'),label:'Daily schedule',state:()=>({busy:stage2Repository?.pending,error:!!stage2Repository?.error})});
   this.tabs.addEventListener('keydown',e=>{if(e.target.getAttribute('role')!=='tab')return;const ids=[...this.entries.keys()],at=ids.indexOf(e.target.dataset.workspace);let next;if(e.key==='ArrowRight')next=(at+1)%ids.length;else if(e.key==='ArrowLeft')next=(at-1+ids.length)%ids.length;else if(e.key==='Home')next=0;else if(e.key==='End')next=ids.length-1;else return;e.preventDefault();this.select(ids[next],{focus:false});this.entries.get(ids[next]).tab.focus({preventScroll:true});});
   this.update();
  }
  icon(name){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.7');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');const p=document.createElementNS(svg.namespaceURI,'path');p.setAttribute('d',({gear:'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6m7.4 0a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1',cloud:'M7 18a4 4 0 0 1-1-7.9A6 6 0 0 1 17.5 8 5 5 0 0 1 18 18M12 10v10m-3-3 3 3 3-3',sound:'M4 9v6h4l5 4V5L8 9H4m12-1a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14',data:'M4 6h6l2 2h8v12H4V6m3 6h10m-10 4h7',writing:'M5 3h10l4 4v14H5V3m9 0v5h5M8 12h8m-8 4h6',companion:'M12 3v4m0 10v4M3 12h4m10 0h4M6 6l3 3m6 6 3 3M6 18l3-3m6-6 3-3M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8'})[name]||'M4 12h16');svg.append(p);return svg;}
  utility(parent,label,icon,action){const b=this.node('button','pos-tool');b.type='button';b.setAttribute('aria-label',label);b.append(this.icon(icon),this.node('span',null,label));b.onclick=()=>{if(!stage2Repository||!stage2Sync){this.message('Personal OS is still opening. Try again in a moment.');return;}this.message('');action();};parent.append(b);return b;}
- ready(){this.restoreHeader?.();this.chrome.hidden=false;this.update();}
+ static mirroredHeaderCollapsed(){let best=null;try{for(let i=0;i<localStorage.length;i++){const key=localStorage.key(i);if(!key?.startsWith('pos:editing-session:'))continue;const state=JSON.parse(localStorage.getItem(key)||'null');if(state?.version===1&&(!best||(state.updatedAt||'')>(best.updatedAt||'')))best=state;}}catch{}return !!best?.headerCollapsed;}
+ ready(){this.restoreHeader?.();delete this.chrome.dataset.opening;this.update();}
  message(text){this.notice.textContent=text;this.notice.hidden=!text;}
  has(id){return this.entries.has(id);}
  isActive(id){return this.active===id;}

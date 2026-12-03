@@ -2,6 +2,27 @@
 
 Newest day first. A short copy of the running report kept in the Claude project "OS" (`claude/muse/log.md`, with `questions.md` and `backlog.md`). Muse is Meta's personal AI agent app (September 2026); it is a lens for ideas, never a template: Personal OS is local-first, owner-owned and calm.
 
+## 2026-12-02 — angle 0: visual design, motion and first-run
+
+**State**: PR #123 merged (accepted), no comments on #119 or #123; Q1–Q4 and P1 still unanswered. Main is v0.9.108 (Juste's Calendar tab work, #124 and #125).
+
+**Findings**
+- Muse's design director: the app should "feel like messaging, not an AI app"; a conversation surface "that resembles WhatsApp more than a command console", a three-layer status display (essentials / process under way / model detail). https://www.lennysnewsletter.com/p/how-meta-designed-muse-an-ai-agent
+- Tokens read from the shipped CSS by a third party (uncertain, one source): one blue accent, 400–600 weights only, enter/exit motion pairs of 200/150 to 500/350 ms, press = brightness, never scale; a density setting. https://github.com/smiler488/muse-design-skill/pull/2
+- The app opens on Chat with the avatar at once; while working the avatar "shifts from a portrait into a scene of the agent typing at a desk". No source documents sounds, haptics or what paints first. https://www.androidauthority.com/meta-muse-one-week-later-hands-on-3718233/ ; https://www.clearmud.ai/blog/my-first-impressions-on-muse-ai-by-meta-does-it-earn-a-spot
+- First run: sign in, name the agent, chat; "no intimidating blank page"; settings edits draft a chat message rather than opening a form (clearmud, above).
+- Last 7 days: Muse Charm orders opened Dec 1 ($299, Dec 3, US only) https://www.macrumors.com/2026/12/01/meta-launches-muse-charm/ ; UK launch with CMA-negotiated terms and no bank access https://www.thekeyword.co/news/meta-muse-uk-cma-terms ; Meta declined the FCA sandbox https://www.shopifreaks.com/meta-launches-muse-in-the-uk-after-turning-down-the-fcas-offer-to-test-it-first/
+
+**App walk** (built app, laptop and phone, CPU 4× for the phone): the schedule painted first and dropped ~130 px when the header arrived (layout shift 0.147 on the phone); the status line changed four times in the first second, twice to a yellow warning lasting 70–110 ms; the Spirit pill arrives ~1 s later and moves the empty state one line (0.007).
+
+**Candidates** (category; impact − effort): the app opens without a jump (1; 4−2=2) → built; the status line does not flicker through states under a moment (1; 3−1=2, tomorrow); hold the pill's place too (1; 1); phone header in the first fifth (1; waits for Q3); grip bar without words (1/7; 1).
+
+**Built**: v0.9.110 (first numbered 0.9.109; renumbered after main took 0.9.109 with #126), [PR #128](https://github.com/Juste-mehou/Personal-OS/pull/128), branch `muse/2026-12-02-opens-without-a-jump`. The header takes its place from its first build (name at once; buttons keep their space and show once they work); while the shell's header is still empty, CSS holds the built header's and the fold toggle's exact place at each width; a folded header is folded from the first paint via the session's device mirror. CLS at open 0.147 → 0.007 (phone), no edit to `legacy/`. Test `tests/first-paint-browser.cjs` (laptop, tablet, phone, folded). Nothing for Juste to run.
+
+**Answers integrated**: none. **Questions**: 1 new (Q5, see the project doc).
+
+**Tomorrow** (angle 1, interaction economy): if this PR has comments, address them; else the status-line flicker (category 1) or the first category-2 candidate from the app walk.
+
 ## 2026-12-01 — angle 6: Spaces, devices and everyday jobs
 
 **State**: PR #119 merged this morning (accepted). Main's v0.9.104 checksum fixture is wrong (Juste's PR #121 fixes it); this branch is v0.9.105 with its own fixture, so `npm run check` passes here.

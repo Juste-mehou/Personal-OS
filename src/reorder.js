@@ -103,3 +103,26 @@ const Stage2Reorder={pushed(before,after,moved){const was=new Map(before.map(r=>
  return null;},
  label(taxonomy,id){const find=list=>{for(const n of list||[]){if(n.id===id)return n;const x=find(n.children);if(x)return x;}return null;};return find(taxonomy)?.label||'this entry';}};
 window.Stage2Reorder=Stage2Reorder;
+
+/* The 📌 beside an entry's time is a switch (v0.9.110). Pinned, the entry keeps that start whatever comes before it,
+   and a move that would push it later is refused (Stage2Reorder.pushed); unpinned, it starts where the entry above
+   ends. A click pins it at the time it shows now, or unpins it, which can move it earlier (never anything later);
+   the note that follows says where it is and can undo it. A locked entry keeps its time anyway: its pin is shown,
+   as before, but is not a switch. Faint while unpinned, so there is something to press. */
+function Stage2PinToggle({entry,dateKey,row}){
+ const el=g.createElement,pinned=!!entry.startTime,name=Stage2Split.label(entry.activityId);
+ if(entry.locked)return pinned?'\xA0📌':null;
+ const at=row?Stage2Split.clock(row.startMin):'';
+ const toggle=ev=>{ev.stopPropagation();ev.preventDefault();
+  const ds=Stage2Split.dayStart(),before=Stage2Split.log(dateKey),i=before.findIndex(e=>e.id===entry.id);if(i<0)return;
+  const was=PersonalOSKernel.plan(before,ds).find(r=>r.entry.id===entry.id);if(!was)return;
+  const next=before.slice(),pin=!before[i].startTime;next[i]={...before[i],startTime:pin?PersonalOSKernel.formatTime(was.startMin):null};
+  stage2Repository.commit({['log:'+dateKey]:next});
+  const now=PersonalOSKernel.plan(next,ds).find(r=>r.entry.id===entry.id)||was;
+  Stage2Split.note(pin?`Pinned ${name} at ${Stage2Split.clock(now.startMin)}: it keeps this time.`
+   :`Unpinned ${name}: it follows the entry above${now.startMin!==was.startMin?`, so it now starts at ${Stage2Split.clock(now.startMin)}`:''}.`,
+   ()=>{if(JSON.stringify(Stage2Split.log(dateKey))!==JSON.stringify(next))return 'The day has changed since, so this can no longer be undone here.';stage2Repository.commit({['log:'+dateKey]:before});return '';});};
+ return el('button',{type:'button',className:'pos-pin','aria-pressed':String(pinned),onClick:toggle,onKeyDown:ev=>ev.stopPropagation(),
+  title:pinned?`Pinned at ${at}: it keeps this time. Click to unpin it, so it follows the entry above.`:`Not pinned: it follows the entry above. Click to pin it at ${at}.`,
+  'aria-label':pinned?`Unpin ${name} (pinned at ${at})`:`Pin ${name} at ${at}`},'📌');
+}

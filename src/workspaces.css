@@ -12,6 +12,15 @@ html,body{height:100%;min-height:0;overflow:hidden}body{display:flex;flex-direct
 
 .pos-expense-row{display:flex;gap:4px;align-items:center;flex-wrap:nowrap;margin-bottom:10px;min-width:0}.pos-expense-row input,.pos-expense-row select,.pos-expense-row button{min-width:0;padding:6px 4px;border:1px solid var(--border);border-radius:var(--rad);background:var(--bg);color:var(--text);font-size:11px;height:31px;box-sizing:border-box}.pos-expense-row input,.pos-expense-row select{flex:1;width:0}.pos-expense-row button{flex:0 0 26px}.pos-expense-row select:first-child{flex:0 0 65px}
 
+/* The first paint (v0.9.110): the page paints before the script that fills the header runs, so the
+ * empty header holds the place of the built header (120, 154 and 132 px by width) and, as a margin, of
+ * the fold toggle inserted above it (22 px); tests/first-paint-browser.cjs checks the numbers against
+ * the built header. The schedule then paints where it
+ * will stay instead of jumping down when the header arrives. A header folded on this device still
+ * shifts once, upward, when the script applies the fold. */
+/* While opening, the buttons hold their place but are not shown: a visible button is one that works. */
+#pos-workspace-chrome[data-opening] .pos-utilities,#pos-workspace-chrome[data-opening] .pos-workspace-nav{visibility:hidden}
+#pos-workspace-chrome:empty{min-height:120px;margin-top:22px}@media(max-width:720px){#pos-workspace-chrome:empty{min-height:154px}}@media(max-width:600px){#pos-workspace-chrome:empty{min-height:132px}}
 #pos-workspace-chrome.pos-header-collapsed{display:none}.pos-header-toggle{display:block;margin:0 auto;min-width:48px;height:22px;border:1px solid var(--border);border-radius:0 0 8px 8px;background:var(--bg2);color:var(--text);cursor:pointer}
 
 .pos-settings{max-width:520px}.pos-settings-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px}.pos-settings-head h2{margin:0}.pos-settings-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 0;border-top:1px solid var(--border)}.pos-settings-row>div{flex:1;min-width:200px;display:flex;flex-direction:column;gap:3px}.pos-settings-row small{color:var(--text3);font-size:12px}.pos-settings-saved{flex-basis:100%;min-height:0}

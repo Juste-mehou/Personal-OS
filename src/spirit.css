@@ -203,3 +203,22 @@ details.sp-rule>summary{list-style:none}details.sp-rule>summary::-webkit-details
 .sp-ways-ex{font:13px var(--font);padding:3px 9px;border:1px solid var(--border2);border-radius:999px;background:transparent;color:var(--text);cursor:pointer;text-align:left}
 .sp-ways-ex:hover,.sp-ways-ex:focus-visible{border-color:var(--text2);background:var(--bg)}
 .sp-ways-part code{font-size:12px;padding:1px 6px;border-radius:4px;background:var(--bg);border:1px solid var(--border2)}
+/* Dragging a suggestion into the day (v0.9.110, spirit-drop.js): the grip, the faded panel, the chip under the pointer, the line where it goes. */
+.sp-day-item.sp-day-draggable{position:relative;padding-left:27px}
+.sp-day-drag{position:absolute;left:1px;top:3px;width:25px;min-height:34px;display:flex;align-items:flex-start;justify-content:center;padding:5px 0 0;border:0;border-radius:6px;background:transparent;color:var(--text3);font-size:17px;line-height:1;cursor:grab;touch-action:none;-webkit-touch-callout:none;user-select:none}
+.sp-day-drag:hover{color:#7b4fbd;background:var(--bg2)}
+.sp-day-drag[aria-disabled=true]{opacity:.35;cursor:default}
+.sp-day-drag:focus-visible{outline:2px solid #7b4fbd;outline-offset:-2px}
+section.sp-day.sp-day-dropping .sp-day-body{opacity:0;pointer-events:none;transition:opacity .12s}
+body.sp-drop-active,body.sp-drop-active *{cursor:grabbing!important;user-select:none}
+.sp-drop-ghost{position:fixed;left:-999px;top:-999px;z-index:2147483001;pointer-events:none;display:grid;gap:2px;max-width:min(300px,calc(100vw - 16px));padding:6px 10px;border-radius:10px;border:1.5px dashed #7b4fbd;background:var(--bg);box-shadow:0 8px 24px rgba(0,0,0,.18);font:12px/1.35 var(--font);color:var(--text)}
+.sp-drop-ghost b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sp-drop-ghost span{color:var(--text2);font-variant-numeric:tabular-nums}
+.sp-drop-ghost[data-state=ok]{border-style:solid;border-color:#1D9E75}
+.sp-drop-ghost[data-state=no]{border-color:var(--red-tc)}
+.sp-drop-ghost[data-state=no] span{color:var(--red-tc)}
+[id^=entryrow-].sp-drop-above{box-shadow:0 -3px 0 0 #1D9E75!important}
+[id^=entryrow-].sp-drop-below{box-shadow:0 3px 0 0 #1D9E75!important}
+[id^=entryrow-].sp-drop-above.sp-drop-refused{box-shadow:0 -3px 0 0 var(--red-tc)!important}
+[id^=entryrow-].sp-drop-below.sp-drop-refused{box-shadow:0 3px 0 0 var(--red-tc)!important}
+@media (max-width:600px){.sp-day-drag{font-size:19px;width:27px;min-height:40px}.sp-day-item.sp-day-draggable{padding-left:30px}}

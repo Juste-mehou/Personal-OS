@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.67, December 2, 2026 (a click on a calendar entry lands on it in its day, v0.9.109)
+**Revision:** 6.68, December 2, 2026 (dragging Spirit's suggestions into the day, and the pin switch, v0.9.110)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 

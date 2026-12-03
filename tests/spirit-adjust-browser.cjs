@@ -3,6 +3,8 @@
 // midnight means the next morning; a to-do block whose time is taken shows why in the form, with Replace it, Move it after
 // and Add then; the row's own buttons hide while its form is open; Spirit's panel can be made larger.
 const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');
+/* A card's actions: its buttons, less the ⠿ grip that drags it into the day (v0.9.110). */
+const actions=list=>list.filter(t=>t!=='⠿');
 const node=(id,label,bucket,...children)=>({id,label,bucket,color:'#3a7d44',archived:false,children});
 const tax=[node('work','Work','work',node('writing','Writing','work')),node('self','Self','self',node('sleep','Sleep','self'),node('dinner','Dinner','self'))];
 const E=(id,a,s,m,x={})=>({id,activityId:a,startTime:s,durationMin:m,requestedDurationMin:m,locked:false,pending:true,note:null,cost:null,loggedAt:'2026-11-12T12:00:00.000Z',...x});
@@ -18,8 +20,8 @@ await p.evaluate(async({tax,day})=>{const app=stage2Test.app(),repo=stage2Test.r
 await p.reload();await p.waitForFunction(()=>window.PersonalOSSpirit?.memory);
 const strip=p.getByRole('region',{name:'Spirit for this day'});await strip.waitFor();const t=strip.locator('.sp-day-toggle');if(await t.getAttribute('aria-expanded')!=='true')await t.click();
 const item=strip.locator('.sp-day-item[data-kind=judgment]');await item.waitFor();
-assert.deepEqual(await item.getByRole('button').allTextContents(),['✓ Move Sleep to 21:00–04:00','Adjust','Not now'],'the activity is already in the day: move it, keeping its length');
-await item.getByRole('button',{name:'Adjust'}).click();assert.deepEqual(await item.getByRole('button').allTextContents(),['Not now','Move it here','Cancel'],'one button to act while adjusting');
+assert.deepEqual(await item.getByRole('button').allTextContents().then(actions),['✓ Move Sleep to 21:00–04:00','Adjust','Not now'],'the activity is already in the day: move it, keeping its length');
+await item.getByRole('button',{name:'Adjust'}).click();assert.deepEqual(await item.getByRole('button').allTextContents().then(actions),['Not now','Move it here','Cancel'],'one button to act while adjusting');
 await item.getByLabel('Start').fill('21:00');await item.getByLabel('End').fill('05:00');
 await item.getByRole('button',{name:'Move it here'}).click();await p.waitForTimeout(400);
 assert.deepEqual(await p.evaluate(()=>stage2Test.repository.read('log:2026-11-13').filter(e=>e.activityId==='sleep').map(e=>[e.id,e.startTime,e.durationMin,!!e.spiritAdded])),[['s','21:00',480,false]],'moved, not duplicated; 21:00 to 05:00 is the next morning; still the owner\'s entry');
@@ -30,7 +32,7 @@ await t.click();await t.click();
 const td=strip.locator('.sp-day-todo').filter({hasText:'change address'}).first();await td.waitFor();
 await td.getByRole('button',{name:/^Adjust/}).click();await td.getByLabel('Start').fill('11:45');await td.getByLabel('End').fill('12:45');
 await td.getByRole('button',{name:/^Add on Today at 11:45/}).click();await p.waitForTimeout(300);
-assert.match(await td.locator('.sp-day-form-error').textContent(),/overlaps Writing/);assert.deepEqual(await td.getByRole('button').allTextContents(),['Add on Today at 11:45','Cancel','Replace it','Move it after','Add then']);
+assert.match(await td.locator('.sp-day-form-error').textContent(),/overlaps Writing/);assert.deepEqual(await td.getByRole('button').allTextContents().then(actions),['Add on Today at 11:45','Cancel','Replace it','Move it after','Add then']);
 await td.getByRole('button',{name:'Add then'}).click();await p.waitForTimeout(300);
 assert.deepEqual(await p.evaluate(()=>stage2Test.repository.read('log:2026-11-13').filter(e=>e.activityId==='writing').map(e=>[e.startTime,e.durationMin])),[['09:00',165],['11:45',60],['12:45',255]]);
  console.log('PASS a to-do block whose time is taken says why in the form and offers Replace it, Move it after, Add then');
