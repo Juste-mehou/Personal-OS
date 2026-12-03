@@ -52,6 +52,10 @@ const Stage2Split=window.Stage2Split={
  /* dragleave also fires when crossing into a child element (with no related element in Chrome): only leave when the pointer is really outside. */
  leaveAt(row,hostId,x,y){const r=row.getBoundingClientRect();if(x<r.left||x>=r.right||y<r.top||y>=r.bottom)this.leave(hostId);},
  leave(hostId){const d=this.drag;if(hostId&&d.hostId!==hostId)return;clearTimeout(d.timer);d.row?.classList.remove('pos-split-host');d.row?.querySelector(':scope > .pos-split-ghost')?.remove();this.drag={};},
+ /* For what is dragged in from elsewhere (a Spirit suggestion, v0.9.110): where it would go inside the entry it is
+    held on ({hostId, offset}), or null; take() also ends the hold, as drop() does, but applies nothing. */
+ held(){const d=this.drag;return d.armed&&d.offset!=null?{hostId:d.hostId,offset:d.offset}:null;},
+ take(){const go=this.held();this.leave();return go;},
  /* On release: split if held long enough and it fits; otherwise false, and the drag is an ordinary move. */
  drop(){const d=this.drag;const go=d.armed&&d.offset!=null;const args=go&&[d.date,d.hostId,d.offset,this.log(d.date).find(x=>x.id===d.dragged.id)||d.dragged];this.leave();
   if(!go)return false;const r=this.apply(...args);if(!r.ok)this.note(r.reason,()=>'');return true;}};

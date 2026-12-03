@@ -14,3 +14,4 @@
 .pos-spill-ask>span{flex:1;min-width:180px}.pos-spill-ask b{color:var(--text);font-weight:600}
 .pos-spill-move{font:inherit;font-size:11px;font-weight:500;padding:3px 10px;border-radius:var(--rad);border:1px solid var(--border2);background:var(--bg);color:var(--text);cursor:pointer}
 .pos-spill-dismiss{font-size:12px;background:none;border:none;cursor:pointer;color:var(--text3);padding:0 2px}
+.pos-pin{display:inline-block;margin:-6px 0 -6px 2px;padding:6px 3px;border:0;border-radius:4px;background:none;font:inherit;line-height:1;color:inherit;cursor:pointer;vertical-align:baseline}.pos-pin:hover{background:var(--bg2)}.pos-pin:focus-visible{outline:2px solid #1D9E75;outline-offset:0}.pos-pin[aria-pressed=false]{opacity:.3;filter:grayscale(1)}[id^=entryrow-]:hover .pos-pin[aria-pressed=false],.pos-pin[aria-pressed=false]:hover,.pos-pin[aria-pressed=false]:focus-visible{opacity:.7}

@@ -242,11 +242,12 @@ function SpiritTodos(ctx){
   return out;}
 
  /* ── acting on suggestions ─────────────────────────────────────────────── */
- function accept(date,todoId,start,minutes,{note=null,adjusted=false,mode=null,quiet=false,auto=false}={}){const t=get(todoId);if(!t)return {ok:false,reason:'That to-do is gone.'};if(!usable(t.activityId))return {ok:false,reason:'Choose its activity first (one at the last level).'};
+ function accept(date,todoId,start,minutes,{note=null,adjusted=false,mode=null,quiet=false,auto=false,drop=null}={}){const t=get(todoId);if(!t)return {ok:false,reason:'That to-do is gone.'};if(!usable(t.activityId))return {ok:false,reason:'Choose its activity first (one at the last level).'};
   const id=ctx.uuidFrom('todo|'+todoId+'|'+date+'|'+start),with_=t.kind==='with';
   const entry={id,activityId:t.activityId,durationMin:minutes,requestedDurationMin:minutes,startTime:toTime(start),locked:false,pending:true,note:note??(with_?`[to confirm with ${(t.people||[]).join(', ')}] ${t.title}`:t.title),cost:null,loggedAt:now(),todoId,spiritAdded:true,...(with_?{todoWith:true}:{}),...(adjusted?{todoAdjusted:true}:{})};
   if(auto){entry.todoAuto=true;entry.spiritMade=madeOf(entry);}
-  const r=ctx.placeEntry(date,entry,start,[],{mode:mode||'add'});if(!r.ok)return r;delete t.skip?.[date];if(!quiet){save(t,'block added '+date+' '+toTime(start));ctx.journal('action',`Added ${fmt(minutes)} for "${t.title}" ${dayName(date)} at ${toTime(start)}`);}return {ok:true,id,date,start};}
+  /* Dragged into the day (v0.9.110): where it was dropped (r.start), not at the suggested time. */
+  const r=ctx.placeEntry(date,entry,start,[],{mode:mode||'add',drop});if(!r.ok)return r;const at=drop?r.start:start;delete t.skip?.[date];if(!quiet){save(t,'block added '+date+' '+toTime(at));ctx.journal('action',`Added ${fmt(minutes)} for "${t.title}" ${dayName(date)} at ${toTime(at)}${drop?r.how:''}`);}return {ok:true,id,date,start:at,...(drop?{end:r.end,where:r.where}:{})};}
  function notNow(date,todoId){const t=get(todoId);if(!t)return;t.skip={...(t.skip||{}),[date]:true};save(t,'not now on '+date);}
  function adjust(date,todoId,a){const t=get(todoId);if(!t)return {ok:false,reason:'That to-do is gone.'};
   if(a.effort!=null&&a.effort!==''){const m=K.readTodoText('x '+a.effort,today()).effort;if(!m)return {ok:false,reason:'Effort: write it like 2h or 45m.'};t.effort={...t.effort,minutes:m,given:true,owner:true};t.extra=0;}
