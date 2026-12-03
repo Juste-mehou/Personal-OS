@@ -72,6 +72,7 @@ async function stage2Initialize() {
   await stage2UpdateBackups.start().catch(error=>{stage2UpdateBackups.error=error;stage2UpdateBackups.render();});
   stage2Status();
   stage2Workspaces.ready();
+  Stage2DayUndo.start();
   stage2InitNotifications();
 
   return ee;

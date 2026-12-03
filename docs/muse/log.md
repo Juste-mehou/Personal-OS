@@ -2,6 +2,27 @@
 
 Newest day first. A short copy of the running report kept in the Claude project "OS" (`claude/muse/log.md`, with `questions.md` and `backlog.md`). Muse is Meta's personal AI agent app (September 2026); it is a lens for ideas, never a template: Personal OS is local-first, owner-owned and calm.
 
+## 2026-12-03 — angle 1: interaction economy
+
+**State**: PR #128 merged (accepted, no comments); Q1–Q5 and P1 still unanswered. Main is v0.9.112 after Juste's #131 (time stub, §11.17), so today's work is v0.9.113 / §11.18.
+
+**Findings**
+- Muse's approval cards offer "Allow once", "Allow for this task", "Allow for this site", "Always allow" and "Deny", with "See task details" before deciding; you "can ask Muse in chat to undo or stop some actions", while sending an email "can't be reversed"; "Correct any mistakes promptly". https://www.meta.com/help/superintelligence/1385290430137537/
+- A two-week review: 44 of 47 tasks "completed cleanly or completed after one clarifying follow-up question"; "if the agent has to ask me twice, the overhead breaks the deal"; a portal failure was "caught on the approval screen", and "the agent's audit log clearly showed what had failed". https://www.aimarketingfocus.com/posts/meta-muse-agent-2-weeks-in/
+- Edits go in the same thread and Muse will "apply the edits and confirm what changed"; a new request means a fresh run, so revise rather than restart (DataCamp). https://www.datacamp.com/tutorial/meta-muse-tutorial
+- Speed is the most consistently praised trait ("very fast at 200+ tok/s"); the friction is at log-in walls (saner.ai round-up). https://blog.saner.ai/honest-muse-ai-reviews/
+- Last 7 days: Muse Charm on sale in the US since Dec 1 at $299 (MacRumors, Bloomberg review Dec 1). https://www.macrumors.com/2026/12/01/meta-launches-muse-charm/
+
+**App walk** (built app, laptop and phone): the 🗑 and 📅 on a day row act at once (good) but say nothing after, and the only way back is Ctrl+Z: none on the phone (recorded since v0.9.28). The pin and split notes with Undo wrapped at half the phone's width and sat under the Timer bar.
+
+**Candidates** (category; impact − effort): removing an entry can be undone from a note (2; 4−2=2) → built; "Sure? Mark this as done" confirm on the hourglass → undo note instead (2; 2−1=1); the day-row editor's Update entry when nothing changed (2; audit); status-line flicker (1; waits for Q5 until Dec 4); pill's place held (1; 1). Category 1's open candidates were blocked or below a day's worth, so category 2 today.
+
+**Built**: v0.9.113, PR #132, branch `muse/2026-12-03-undo-remove-move`. `src/day-undo.js` watches the owner's press on 🗑 and the store's change, then shows "Removed Gym, 7 AM – 8 AM." with Undo, which puts the day back exactly while unchanged since; Spirit's removals and sync applies show nothing; the bundle untouched. Note CSS fixed for phones. Test `tests/day-undo-browser.cjs`. Nothing for Juste to run. Trimmed on review to 🗑 only: a move is two deliberate steps, already says where it went, and can be moved back by hand, so its undo (and hiding the bundle's toast) was more than needed.
+
+**Answers integrated**: none. **Questions**: 1 new (Q6).
+
+**Tomorrow** (angle 2, trust and evidence): address comments if any; else the status-line flicker (Q5's Dec 4 date) or the hourglass confirm → undo note.
+
 ## 2026-12-02 — angle 0: visual design, motion and first-run
 
 **State**: PR #123 merged (accepted), no comments on #119 or #123; Q1–Q4 and P1 still unanswered. Main is v0.9.108 (Juste's Calendar tab work, #124 and #125).

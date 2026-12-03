@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.70, December 2, 2026 (the app opens without a jump, and quiet while you write, v0.9.111)
+**Revision:** 6.71, December 3, 2026 (removing an entry can be undone from the note that follows, v0.9.113)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -786,6 +786,10 @@ Each day row shows its times on a tinted strip at its left edge, cut off from th
 A click on a value opens a small editor in place, and saving it is the same as changing that field in the entry's editor and pressing Update entry: it calls the day's `onEdit` (the short form: duration, note, planned, start), so validation, undo, the question about recurring entries and the auto-start clock apply unchanged. Start: the entry is pinned at the new start and keeps its length (the owner's choice, 2026-12-03), so the end moves. End: the start stays, so an entry that follows the one above keeps following it, and the duration changes; an end at or before the start is the next day. Duration: the editor's chips (15m to 9h) save at once, or a typed length in min or hr; the start stays and the end moves. The editor shows where the entry will land, from the day's real plan with only that entry changed, and says why when the plan moves or shortens it. Enter or a click elsewhere saves, Esc or Cancel leaves it as it was, and opening and leaving without a change saves nothing. A locked entry's times are plain text: a click asks to type "unlock", as a click anywhere on it does.
 
 Fixed with it: an entry happening after midnight but before the day start (4:40 to 5:10 AM, seen at 4:50) never showed NOW or its progress. The day's minutes run from the day start past 1440 (4:40 AM is minute 1720 after a 6:30 day start), but "now" was the plain clock minute (290). It is now `PersonalOSKernel.minuteOfLogicalDay`. Tests: `tests/time-stub-browser.cjs`; `tests/drag-drop-start-browser.cjs` and `tests/phone-layout-browser.cjs` read the new layout.
+
+### 11.18 Removing an entry can be undone from the note that follows (v0.9.113)
+
+Since the Undo/Redo bar went (v0.9.28), the day list's 🗑 removed an entry at once and could only be taken back with Ctrl+Z: nothing on a phone, and nothing said. Now a note at the bottom follows: "Removed Gym, 7 AM – 8 AM.", with **Undo** (§12.4: undo instead of confirm), which puts the day back exactly as it was while it has not changed since (otherwise the note says so and nothing changes). The button is in the compiled bundle and untouched: `src/day-undo.js` watches from outside. The owner's press on 🗑 arms it for that entry; when the store then reports that the entry left its day, the note shows. Spirit's removals keep their own undo in Activity, and sync applies show nothing. Ctrl+Z still works. 📅 (move to another day) is unchanged: it is two deliberate steps, already says where the entry went, and can be moved back by hand. The note (`.pos-split-note`, also the pin's and a split's) now takes its own width instead of wrapping at half the screen, and on a phone sits above the Timer bar. Test: `tests/day-undo-browser.cjs` (laptop and phone by touch).
 
 ## 12. Interface
 
