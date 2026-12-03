@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.74, December 3, 2026 (where the day is: grey for what has happened, pale for days not yet come, v0.9.116)
+**Revision:** 6.75, December 3, 2026 (a goal's editor opens again, v0.9.117)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -875,6 +875,8 @@ personal-os/
 ### 13.2 Leaving the compiled bundle (strangler pattern)
 
 The compiled Stage 1 bundle is replaced one screen at a time. Each step moves one screen to `app/` using `ui/` and `kernel/`, keeps the old screen available behind a setting until the new one is trusted, then deletes the old code. The order follows daily value and risk: design tokens first (no behavior change), then the kernel, then Day, Calendar, Taxonomy, Goals & reflections, Review, Analytics, Metrics, Expenses, Places.
+
+A goal's editor opens again (v0.9.117). A goal card's ✎ (Annual, Quarterly, Monthly) opened its editor with a portal through a global `ReactDOM`, which the single-file build never defines (react-dom is the module's `m()`), so the ✎ took the whole app down to its error screen ("ReactDOM is not defined"); records were untouched. Inside the card the short name `m` is the card's own state, so the bundle now calls `stage2CreatePortal` (`src/goals-workspace.js`). It was the bundle's only reference to an undefined global of that kind. Test: `tests/goal-editor-browser.cjs` (laptop and phone; fails without the fix).
 
 ### 13.3 Tests
 
