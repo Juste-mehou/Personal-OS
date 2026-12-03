@@ -68,7 +68,7 @@ function Stage2Calendar({span,setSpan,allEntries,taxonomy,selectedDate,openDay})
    el('div',{className:'pc-grid',ref:gridRef},weeks.flat().map((date,i)=>{const items=dayOf(date),out=date.slice(0,7)!==month,col=i%7,open=unfolded===date;
     const room=items.length>fit?Math.max(0,fit-1):items.length,hidden=items.length-room;
     const add=()=>openAdd(date,defaultStart(date),defaultStart(date)+60,col),addingHere=adding?.date===date;
-    return el('div',{key:date,style:{'--col':col},className:'pc-cell'+(out?' pc-out':'')+(date===today?' pc-is-today':'')+(col>4?' pc-weekend':'')+(date===selectedDate?' pc-selected':'')+(open||addingHere?' pc-open':''),
+    return el('div',{key:date,style:{'--col':col},className:'pc-cell'+(out?' pc-out':'')+(date<today?' pc-past':'')+(date===today?' pc-is-today':'')+(col>4?' pc-weekend':'')+(date===selectedDate?' pc-selected':'')+(open||addingHere?' pc-open':''),
       onDoubleClick:narrow?undefined:e=>{if(!e.target.closest('button,.pc-unfold,.pc-add-pop'))add();}},
      el('button',{type:'button',className:'pc-daynum','aria-label':'Open '+fmt(date,{weekday:'long',month:'long',day:'numeric'}),onClick:()=>openDay(date)},date.slice(8)==='01'&&!narrow?fmt(date,{month:'short',day:'numeric'}):String(+date.slice(8))),
      /* Spirit's mark: the day has something to see; it opens the day with Spirit's strip open. */
@@ -104,10 +104,10 @@ function Stage2CalendarWeekBody({days,dsMin,PX,clock,today,nowMin,openDay,go,wee
   el('div',{className:'pc-gutter'},hours.map(h=>el('span',{key:h,className:'pc-hour',style:{top:(h-dsMin)*PX+'px'}},clock(h)))),
   days.map(({date,items})=>{const entries=items.filter(i=>i.kind!=='proposed');
    const col=days.findIndex(d=>d.date===date);
-   return el('div',{key:date,className:'pc-col'+(date===today?' pc-is-today':''),onPointerDown:down(date,col),onPointerMove:move(date),onPointerUp:up(date),onPointerCancel:()=>setDrag(null)},
+   return el('div',{key:date,className:'pc-col'+(date<today?' pc-past':'')+(date===today?' pc-is-today':''),onPointerDown:down(date,col),onPointerMove:move(date),onPointerUp:up(date),onPointerCancel:()=>setDrag(null)},
     hours.map(h=>el('i',{key:h,className:'pc-line',style:{top:(h-dsMin)*PX+'px'}})),
     items.map(it=>{const top=(it.start-dsMin)*PX,height=Math.max(16,(it.end-it.start)*PX-2),over=it.kind==='proposed'&&entries.some(e=>e.start<it.end&&e.end>it.start);
-     return el('button',{key:it.key,type:'button',className:'pc-block pc-'+it.kind+(height<34?' pc-short':height<50?' pc-mid':'')+(over?' pc-aside':''),style:{'--c':it.color,top:top+'px',height:height+'px'},title:it.tip,'aria-label':`${it.title}, ${it.tip}`,onClick:()=>go(it)},
+     return el('button',{key:it.key,type:'button',className:'pc-block pc-'+it.kind+(height<34?' pc-short':height<50?' pc-mid':'')+(over?' pc-aside':'')+(date===today&&it.end<=nowMin?' pc-past':''),style:{'--c':it.color,top:top+'px',height:height+'px'},title:it.tip,'aria-label':`${it.title}, ${it.tip}`,onClick:()=>go(it)},
       el('span',{className:'pc-title'},it.title),el('span',{className:'pc-time'},clock(it.start)+'–'+clock(it.end)));}),
     drag?.date===date&&drag.moved?ghost(Math.min(drag.a,drag.b),Math.max(drag.a,drag.b)+15):adding?.date===date?ghost(adding.start,adding.end):null,
     date===today&&nowMin>=dsMin&&nowMin<dsMin+1440?el('i',{className:'pc-now',style:{top:(nowMin-dsMin)*PX+'px'}}):null);}),

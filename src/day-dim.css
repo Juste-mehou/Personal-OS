@@ -1,0 +1,10 @@
+/* Where the day is (v0.9.116). One rule everywhere: grey is what already happened, pale is a day not yet
+   come, full color is today from now on. The day list marks its day (data-pos-when: past, today, future)
+   and each of today's rows that has ended (data-pos-past); the calendar marks past days and today's blocks
+   that have ended (pc-past). A dimmed row comes back to full color while pointed at, focused or edited. */
+[data-pos-day][data-pos-when=past] .pos-entry-wrap,[data-pos-day] .pos-entry-wrap[data-pos-past],
+.pc-cell.pc-past .pc-chip,.pc-col.pc-past .pc-block,.pc-block.pc-past{filter:grayscale(1);opacity:.75}
+[data-pos-day][data-pos-when=future] .pos-entry-wrap{filter:saturate(.55);opacity:.7}
+[data-pos-day] .pos-entry-wrap:is(:hover,:focus-within,.is-editing),.pc-chip:is(:hover,:focus-visible),.pc-block:is(:hover,:focus-visible){filter:none;opacity:1}
+.pos-entry-wrap,.pc-chip,.pc-block{transition:filter .15s,opacity .15s}
+@media (prefers-reduced-motion:reduce){.pos-entry-wrap,.pc-chip,.pc-block{transition:none}}

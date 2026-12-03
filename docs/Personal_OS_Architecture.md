@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.73, December 3, 2026 (notes beside the writing in the activity notes editor, v0.9.115)
+**Revision:** 6.74, December 3, 2026 (where the day is: grey for what has happened, pale for days not yet come, v0.9.116)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -796,6 +796,10 @@ Since the Undo/Redo bar went (v0.9.28), the day list's 🗑 removed an entry at 
 ### 11.19 Notes beside the writing (v0.9.115)
 
 The activity notes editor (a day row's "Open editor") has a **Notes** button in its header that opens a side panel: a right column on a laptop, a sheet over the editor on a phone. It is closed at first and closes again with the same button or Escape, so the writing space holds only the writing; the "Past notes for this activity" fold that sat under the editor moved into it. An empty search lists this activity's past notes; words (all of them, any order) search every writing that Review reads (entry and long notes, people notes, reflections, goals, places, budget notes), any date, most recent first, without the entry being written; a result opens in place to be read, a long note with its formatting. The list of writing is built when the panel opens and the first word is typed, never on a keystroke in the editor. Open or closed is remembered on a laptop (`pos:activity-notes-panel` in the device's storage); on a phone it always starts closed, since it would cover the writing. Choices (the owner's, 2026-12-03): this editor only; read, no quote or jump; all writing. Test: `tests/activity-notes-search-browser.cjs` (laptop and phone).
+
+### 11.20 Where the day is (v0.9.116)
+
+One rule, so the owner sees at a glance whether this is today and how far the day has gone: **grey is what already happened, pale is a day not yet come, full color is today from now on.** On today's schedule each row whose end has passed is grey (no color, a little faded), and a row turns grey when its end passes, with the day list's own 30-second tick; the current row (NOW) and those after it keep full color. Any earlier day is grey throughout; any later day is pale (its colors kept, washed out). The day list marks this itself, with the same today and now it uses for NOW: `data-pos-when` on the day (past, today, future) and `data-pos-past` on an ended row of today. The Calendar does the same: in Month a past day's chips are grey, in Week a past day's blocks and today's blocks that have ended (above the red now line) are grey, from its own minute tick. All styling is in `src/day-dim.css`. Gentle on purpose: text stays readable, and a dimmed row or block is in full color while pointed at, focused or edited. Choices (the owner's, 2026-12-03): grey rather than faded or folded; past grey and future pale rather than one dim for both or a tinted page; gentle; the Calendar too; no now line in gaps and no setting. Test: `tests/day-dim-browser.cjs` (laptop and phone).
 
 ## 12. Interface
 
