@@ -1,0 +1,70 @@
+/* The time stub (v0.9.112), see src/time-stub.js. A tinted strip at the left of each day row: start at the top,
+   duration in the middle, end at the bottom, then a perforation with a small notch at each edge of the card. */
+:root{--pos-stub-w:96px}
+.pos-entry-row{position:relative;min-height:70px}
+.pos-stub{position:absolute;left:0;top:0;bottom:0;width:var(--pos-stub-w);display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:6px 7px;background:var(--stub-bg);color:var(--stub-tc);font-variant-numeric:tabular-nums;line-height:1.15;overflow:hidden;isolation:isolate}
+/* A faint thread from start to end, behind the duration. */
+.pos-stub:before{content:"";position:absolute;left:50%;top:24px;bottom:24px;width:1px;background:color-mix(in srgb,var(--stub-col) 30%,transparent);z-index:0}
+/* The perforation. */
+.pos-stub:after{content:"";position:absolute;top:0;bottom:0;right:0;width:2px;background:radial-gradient(circle at 1px 1px,color-mix(in srgb,var(--stub-col) 60%,transparent) .9px,transparent 1.3px) 0 1px/2px 5px repeat-y;z-index:2}
+:where(.pos-stub button,.pos-stub>span,.pos-stub-top>span:first-child){position:relative;z-index:1;margin:0;border:0;border-radius:6px;background:none;color:inherit;font-family:inherit;line-height:inherit;white-space:nowrap;padding:1px 5px}
+.pos-stub button{cursor:pointer;transition:background .12s}
+.pos-stub button:hover{background:color-mix(in srgb,var(--bg) 70%,transparent)}
+.pos-stub button:focus-visible{outline:2px solid var(--stub-col);outline-offset:0}
+.pos-stub button[aria-expanded=true]{background:var(--bg);box-shadow:0 0 0 1.5px var(--stub-col)}
+.pos-stub-top{position:relative;z-index:1;display:flex;align-items:center;justify-content:center;max-width:100%}
+.pos-stub .pos-stub-start{font-size:12px;font-weight:600;letter-spacing:-.01em}
+.pos-stub:not(.is-pinned):not(.is-locked) .pos-stub-start{font-weight:500;opacity:.8}
+.pos-stub .pos-stub-duration{font-size:12.5px;font-weight:700;letter-spacing:-.01em;padding:3px 9px;border-radius:99px;background:color-mix(in srgb,var(--bg) 78%,var(--stub-bg));box-shadow:0 0 0 1px color-mix(in srgb,var(--stub-col) 24%,transparent)}
+.pos-stub button.pos-stub-duration:hover{background:var(--bg)}
+.pos-stub .pos-stub-end{font-size:11.5px;font-weight:500;opacity:.78}
+.pos-stub .pos-stub-end sup{font-size:8.5px;font-weight:700;margin-left:2px;vertical-align:4px;opacity:.9}
+.pos-stub.is-locked .pos-stub-start,.pos-stub.is-locked .pos-stub-end{font-weight:700;opacity:1}
+/* AM and PM set smaller than the digits. */
+.pos-stub-ap{font-size:.74em;font-weight:600;letter-spacing:.03em;opacity:.75}
+/* The 📌 right after the start. */
+.pos-stub-pin{flex-shrink:0;line-height:1;font-size:9px}
+.pos-stub-pin .pos-pin{margin:0 0 0 -2px;padding:3px 2px;font-size:9px}
+/* While the entry is happening the strip fills down to now. */
+.pos-stub-fill{position:absolute;left:0;right:0;top:0;z-index:0;background:color-mix(in srgb,var(--stub-col) 24%,transparent);transition:height .8s ease;pointer-events:none}
+/* Now: a dot on the perforation where the fill ends. */
+.pos-stub-fill:after{content:"";position:absolute;right:-2px;bottom:-4px;width:8px;height:8px;border-radius:50%;background:var(--stub-col);box-shadow:0 0 0 2px var(--stub-bg);z-index:3}
+/* The notches at either end of the perforation, cut into the card's edge (hidden while its editor is open). */
+.pos-entry-wrap:before,.pos-entry-wrap:after{content:"";position:absolute;left:calc(var(--pos-stub-w) - 3px);width:10px;height:10px;border-radius:50%;background:var(--pos-notch-bg,var(--bg));box-shadow:inset 0 0 0 1px var(--pos-card-bd,var(--border));z-index:2;pointer-events:none}
+.pos-entry-wrap:before{top:-5px;clip-path:inset(50% 0 0 0)}
+.pos-entry-wrap:after{bottom:-5px;clip-path:inset(0 0 50% 0)}
+.pos-entry-wrap.is-editing:before,.pos-entry-wrap.is-editing:after{display:none}
+/* The small editor a value opens. */
+.pos-stub-pop{position:fixed;z-index:2147483000;width:244px;padding:12px;border:1px solid var(--border2);border-radius:12px;background:var(--bg);color:var(--text);box-shadow:0 12px 32px rgba(0,0,0,.16),0 2px 6px rgba(0,0,0,.08);font-size:12px;animation:pos-stub-in .14s ease-out}
+.pos-stub-pop:before{content:"";position:absolute;left:calc(var(--caret) - 6px);top:-6px;width:10px;height:10px;background:var(--bg);border-left:1px solid var(--border2);border-top:1px solid var(--border2);transform:rotate(45deg)}
+.pos-stub-pop.is-up:before{top:auto;bottom:-6px;transform:rotate(225deg)}
+.pos-stub-pop-head{display:flex;align-items:baseline;gap:6px;margin-bottom:9px;min-width:0}
+.pos-stub-pop-head b{font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--text3)}
+.pos-stub-pop-head span{font-size:12px;color:var(--text2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pos-stub-chips{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px}
+.pos-stub-chips button{padding:3px 8px;border:1px solid var(--border);border-radius:99px;background:transparent;color:var(--text);font-size:11px;cursor:pointer}
+.pos-stub-chips button:hover{background:var(--bg2)}
+.pos-stub-chips button[aria-pressed=true]{border-color:var(--border2);background:var(--bg2);font-weight:600}
+.pos-stub-field{display:flex;gap:6px}
+.pos-stub-field input,.pos-stub-field select{min-width:0;padding:7px 9px;border:1px solid var(--border2);border-radius:var(--rad);background:var(--bg);color:var(--text);font:inherit;font-size:14px;font-variant-numeric:tabular-nums}
+.pos-stub-field input{flex:1}
+.pos-stub-field input:focus,.pos-stub-field select:focus{outline:2px solid #1D9E75;outline-offset:-1px}
+.pos-stub-preview{margin-top:8px;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--text)}
+.pos-stub-preview.is-bad{font-weight:400;color:var(--red-tc)}
+.pos-stub-why{margin-top:2px;font-size:11px;color:var(--text3);line-height:1.35}
+.pos-stub-actions{display:flex;justify-content:flex-end;gap:6px;margin-top:10px}
+.pos-stub-actions button{padding:5px 12px;border:1px solid var(--border);border-radius:var(--rad);background:transparent;color:var(--text2);font-size:12px;cursor:pointer}
+.pos-stub-actions button.is-primary{border-color:#1D9E75;background:#1D9E75;color:#fff;font-weight:500}
+.pos-stub-actions button:disabled{opacity:.45;cursor:not-allowed}
+@keyframes pos-stub-in{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.pos-stub-fill{transition:none}.pos-stub-pop{animation:none}}
+/* Phone: a narrower stub. */
+@media(max-width:600px){
+:root{--pos-stub-w:72px}
+.pos-stub{padding:6px 4px}
+.pos-stub .pos-stub-start{font-size:11px}
+.pos-stub .pos-stub-duration{font-size:11.5px;padding:2px 7px}
+.pos-stub .pos-stub-end{font-size:10.5px}
+:where(.pos-stub button,.pos-stub>span,.pos-stub-top>span:first-child){padding:1px 2px}
+.pos-stub-pin{font-size:8px}
+}

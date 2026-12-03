@@ -14,7 +14,7 @@ const E=(id,a,t,m,x={})=>({id,date:'2026-11-18',activityId:a,startTime:t,duratio
   await page.goto('file://'+path.resolve(__dirname,'../dist/test.html'));await page.waitForFunction(()=>window.PersonalOSSpirit?.memory);
   const load=day=>page.evaluate(async([t,day])=>{const app=stage2Test.app();app.set('taxonomy',t);app.set('settings',{...stage2Test.repository.read('settings'),dayStart:'06:30'});app.set('log:2026-11-18',day);app.set('log-index',['2026-11-18']);await stage2Test.repository.flush();},[tax,day]);
   const rows=()=>page.evaluate(()=>stage2Test.repository.read('log:2026-11-18').map(e=>[e.id,e.startTime]));
-  const shown=async id=>(await page.locator('#entryrow-'+id).textContent()).replace(/[\u202f\u00a0\u2009\u2013]/g,c=>c==='\u2013'?'–':' ');
+  const shown=async id=>(await page.locator('#entryrow-'+id).evaluate(r=>{const s=r.querySelector('.pos-stub');return s.querySelector('.pos-stub-start').textContent+' – '+s.querySelector('.pos-stub-end').textContent+' '+r.textContent;})).replace(/[\u202f\u00a0\u2009\u2013]/g,c=>c==='\u2013'?'–':' ');
   const drop=async(from,to)=>{await page.locator('#entryrow-'+from).dragTo(page.locator('#entryrow-'+to),{targetPosition:{x:200,y:4}});await page.waitForTimeout(200);};
 
   // 1. Dragged down onto Sleep: above Sleep, from where Dumb scrolling ends.
