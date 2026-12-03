@@ -35,10 +35,13 @@
 /* The ✦ on the pill breathes while Spirit works (a model job or a calendar being read): a soft halo
    that swells and settles, never gone; still otherwise. With reduced motion it wears a still halo instead.
    The job is named in the pill's tooltip and for the screen reader. (The old orb's ripple keyframe is gone.) */
-@keyframes sp-working{0%,100%{box-shadow:0 0 0 2px #7b4fbd40;opacity:.8}50%{box-shadow:0 0 0 6px #7b4fbd1f;opacity:1}}
-.sp-day-mark{display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;line-height:1}
-.sp-day-mark[data-state=working]{animation:sp-working 1.8s ease-in-out infinite}
-@media (prefers-reduced-motion:reduce){.sp-day-mark[data-state=working]{animation:none;box-shadow:0 0 0 3px #7b4fbd33}}
+/* v0.9.111: the halo is a ring of its own (::after) that only scales and fades, so the compositor draws
+   it and the page does not repaint 60 times a second; it holds still while the owner writes. */
+@keyframes sp-working{0%,100%{transform:scale(1);opacity:.8}50%{transform:scale(1.4);opacity:.35}}
+.sp-day-mark{position:relative;display:inline-grid;place-items:center;width:16px;height:16px;border-radius:50%;line-height:1}
+.sp-day-mark[data-state=working]::after{content:'';position:absolute;inset:-2px;border-radius:50%;box-shadow:0 0 0 2px #7b4fbd40;pointer-events:none;animation:sp-working 1.8s ease-in-out infinite;will-change:transform,opacity}
+html[data-pos-writing] .sp-day-mark[data-state=working]::after{animation-play-state:paused}
+@media (prefers-reduced-motion:reduce){.sp-day-mark[data-state=working]::after{animation:none;box-shadow:0 0 0 3px #7b4fbd33}}
 .sp-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 @media (max-width:640px){.sp-shell{padding:0 12px 30px}.sp-msg{max-width:92%}.sp-item{align-items:flex-start;flex-direction:column}}
 #pos-panel-spirit{overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}

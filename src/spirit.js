@@ -844,7 +844,7 @@ ${list}`;
       const p=(r?.proposals||[]).find(p=>p.stage===a.productStage&&p.baseVersionId===a.baseVersionId&&!(a.dismissedProposalRunIds||[]).includes(p.runId)&&!(doc.productVersions||[]).some(v=>v.sourceRunId===p.runId)&&!(mem.later?.['run:'+p.runId]>Date.now()));
       if(p){const prod=(doc.products||[]).find(x=>x.id===a.productId);reviews.push({companionId:c.id,companion:name,kind:'version',runId:p.runId,activityId:a.id,title:`${name}'s AI wrote a ${p.stage} of "${prod?.title||'a work product'}"`,detail:String(p.proposal?.changes||'').slice(0,300)});}}}
     /* A companion with ready tasks is checked again in 3 minutes, so one that did not start is caught. */
-    try{clearTimeout(companionQ.dueTimer);if([...(companionQ.readySince||new Map()).keys()].length)companionQ.dueTimer=setTimeout(()=>refreshQuestions({force:true}).catch(()=>{}),3*60000+15000);}catch{}
+    try{clearTimeout(companionQ.dueTimer);if([...(companionQ.readySince||new Map()).keys()].length)companionQ.dueTimer=setTimeout(function due(){if(PersonalOSWriting.hold(due))return;refreshQuestions({force:true}).catch(()=>{});},3*60000+15000);}catch{}
     results.sort((a,b)=>b.at-a.at);const fresh=companionQ.pendingNotes||[];companionQ.pendingNotes=[];for(const n of fresh)(mem.companionNotes??=[]).push({at:Date.now(),text:n});mem.companionNotes=(mem.companionNotes||[]).filter(n=>n.at>Date.now()-3*864e5&&!n.seen).slice(-20);if(fresh.length)remember();
     Object.assign(companionQ,{items,reviews,idle,needs,results:results.slice(0,12),drafts,notes:mem.companionNotes,list,states,docs,at:Date.now(),error:null});try{dispatchEvent(new Event('pos-companion-status'));}catch{}}
    catch(e){companionQ.error='Could not read your companions: '+e.message;}finally{companionQ.loading=null;dataVersion++;UI.signal();}return companionQ;})();
@@ -1647,7 +1647,7 @@ ${list}`;
    .then(r=>{if(r.text&&!r.offline&&mem.briefs[date]?.basis===basis&&dayInfo(date)?.basis===basis){mem.briefs[date]={text:r.text,at:new Date().toISOString(),by:'model',basis,seen:mem.briefs[date]?.seen||false,v:BRIEF_V};remember();}}).catch(()=>{});
   return mem.briefs[date];}
  /* After any change to the day, the brief is brought up to date a few seconds later (not only on the 10-minute check). */
- let briefTimer=null;function briefSoon(){clearTimeout(briefTimer);briefTimer=setTimeout(()=>{if(leader&&mem&&ready())morningBrief().catch(()=>{});},3000);}
+ let briefTimer=null;function briefSoon(){clearTimeout(briefTimer);briefTimer=setTimeout(()=>{if(PersonalOSWriting.hold(briefSoon))return;if(leader&&mem&&ready())morningBrief().catch(()=>{});},3000);}
 
  /* Every question goes through here: reconcile requests are acted on (with the model's tool when one
     is connected, directly otherwise), and each exchange is summarised in the journal. */
@@ -2234,12 +2234,13 @@ tailscale serve --bg 11434
    return Promise.resolve().then(()=>j.run()).then(()=>{s.last={at:Date.now(),ms:Date.now()-t,ok:true};},e=>{s.last={at:Date.now(),ms:Date.now()-t,ok:false,error:e?.message||String(e)};}).finally(()=>{s.running=0;this.changed();});},
   /* The model line, in the order it would run now: longest since its last turn first, then the owner's order. */
   line(now=Date.now()){const order=this.jobs();return order.filter(j=>j.model&&!this.why(j)&&!this.st(j).running&&this.st(j).dueAt<=now).sort((x,y)=>this.st(x).lastStart-this.st(y).lastStart||order.indexOf(x)-order.indexOf(y));},
-  pump(){if(!mem||!ready())return;const now=Date.now();
+  /* While the owner writes (PersonalOSWriting, v0.9.111) no job starts; a job already under way finishes. */
+  pump(){if(!mem||!ready())return;if(PersonalOSWriting.hold(agendaPump))return;const now=Date.now();
    for(const j of this.jobs())if(!j.model&&!this.why(j)&&!this.st(j).running&&this.st(j).dueAt<=now)this.start(j);
    if(!this.lane&&!ModelQueue.ownerBusy()){const j=this.line(now)[0];if(j)this.lane=this.start(j).finally(()=>{this.lane=null;setTimeout(()=>this.pump(),0);});}},
   /* Everything due or not, now, in order (on opening the app and coming back to it). */
   async runAll(){const jobs=this.jobs().filter(j=>!this.why(j)),plain=jobs.filter(j=>!j.model&&!this.st(j).running).map(j=>this.start(j));
-   for(const j of jobs.filter(j=>j.model).sort((x,y)=>this.st(x).lastStart-this.st(y).lastStart||jobs.indexOf(x)-jobs.indexOf(y))){if(ModelQueue.ownerBusy())break;while(this.lane)await this.lane;if(this.st(j).running)continue;this.lane=this.start(j);await this.lane;this.lane=null;}
+   for(const j of jobs.filter(j=>j.model).sort((x,y)=>this.st(x).lastStart-this.st(y).lastStart||jobs.indexOf(x)-jobs.indexOf(y))){if(ModelQueue.ownerBusy())break;while(this.lane)await this.lane;if(PersonalOSWriting.hold(agendaPump))break;if(this.st(j).running)continue;this.lane=this.start(j);await this.lane;this.lane=null;}
    await Promise.all(plain);},
   runNow(id){const j=JOBS.find(x=>x.id===id);if(!j)return;this.st(j).dueAt=0;if(j.model)this.st(j).lastStart=0;this.pump();},
   move(id,by){const a=this.conf(),i=a.order.indexOf(id),k=i+by;if(i<0||k<0||k>=a.order.length)return;[a.order[i],a.order[k]]=[a.order[k],a.order[i]];remember();this.changed();},
@@ -2251,11 +2252,12 @@ tailscale serve --bg 11434
      const n=String(a.note||'').split('\n').map(x=>x.trim()).find(Boolean)||'';out.push({companionId:c.id,companion:c.config?.name||'Companion',id:a.id,date:a.date,start:a.start,duration:a.duration,what:n,autoRun:a.autoRun===true,spirit:!!(a.spiritAdded||a.spiritQueued),skipped:mem.later?.['due:'+c.id+':'+a.id]>Date.now(),today:a.date===now.date});}}
    return out.sort((x,y)=>x.date.localeCompare(y.date)||String(x.start).localeCompare(String(y.start)));},
   skipCheck(it,skip){(mem.later??={})['due:'+it.companionId+':'+it.id]=skip?Date.now()+2*864e5:0;remember();this.changed();}};
+ const agendaPump=()=>Agenda.pump();
  let ticking=false,leader=!navigator.locks;
  function claimLeadership(){if(!navigator.locks)return;navigator.locks.request('pos-spirit-leader:'+repo().info().id,{mode:'exclusive'},()=>{leader=true;tick();return new Promise(()=>{});}).catch(()=>{leader=true;});}
- async function tick(){if(!ready()||ticking)return;ticking=true;try{const date=today(),changed=date!==lastDay;lastDay=date;await Agenda.runAll();
+ async function tick(){if(!ready()||ticking)return;if(PersonalOSWriting.hold(tick))return;ticking=true;try{const date=today(),changed=date!==lastDay;lastDay=date;await Agenda.runAll();
    UI.signal();if(changed&&stage2Workspaces.isActive('spirit'))UI.render();}catch(e){console.warn('Spirit tick failed',e);}finally{ticking=false;}}
- function pump(){try{if(ready()&&mem&&today()!==lastDay){tick();return;}Agenda.pump();}catch(e){console.warn('Spirit agenda',e);}}
+ function pump(){try{if(PersonalOSWriting.hold(pump))return;if(ready()&&mem&&today()!==lastDay){tick();return;}Agenda.pump();}catch(e){console.warn('Spirit agenda',e);}}
  /* ── owner to-dos (spirit-todos.js, docs/OWNER_TODOS.md) ────────────────── */
  let todoChanged=false;
  const Todos=SpiritTodos({repo,mem:()=>mem,today,nowMin,dayStartMin,log,planOf,taxonomy,label,toTime,xe,addDays,uuidFrom,journal,version:()=>dataVersion,
@@ -2264,7 +2266,7 @@ tailscale serve --bg 11434
   openEntry:(date,id,field)=>{if(field==='longNote'&&typeof stage2OpenActivityNotes==='function'){stage2OpenActivityNotes(id);return;}const row=document.getElementById('entryrow-'+id);if(row){row.scrollIntoView({block:'center'});(row.matches('[aria-label="Edit entry"]')?row:row.querySelector('[aria-label="Edit entry"]'))?.click();}else if(typeof stage2OpenActivityNotes==='function')stage2OpenActivityNotes(id);}});
  /* Lines are read 3 seconds after the last change (so after a save, never mid-word), and only when writing changed. */
  let todoTimer=null,todoRefs=null;
- function scanTodosSoon(){clearTimeout(todoTimer);todoTimer=setTimeout(()=>{try{const rev=repo().info().revision;if(todoRefs===rev&&mem.todoBaselined)return;todoRefs=rev;Todos.scan();if(leader)Todos.placeDays();}catch(e){console.warn('Spirit could not read to-dos',e);}},3000);}
+ function scanTodosSoon(){clearTimeout(todoTimer);todoTimer=setTimeout(()=>{if(PersonalOSWriting.hold(scanTodosSoon))return;try{const rev=repo().info().revision;if(todoRefs===rev&&mem.todoBaselined)return;todoRefs=rev;Todos.scan();if(leader)Todos.placeDays();}catch(e){console.warn('Spirit could not read to-dos',e);}},3000);}
  async function start(){for(let i=0;i<240&&!(ready()&&document.querySelector('.pos-launchers'));i++)await new Promise(r=>setTimeout(r,500));if(!ready())return;
   try{mem=Memory.load();Memory.save(mem);/* copies memory kept only on this device by earlier versions into synced records */if(leader)importRecurring();UI.install();Todos.installChip();listenForSessions();claimLeadership();announce();Runtime.resolve().catch(()=>{});
    /* Give ↻ recurring entries a moment to materialize before evaluating rules around them. */
@@ -2322,7 +2324,9 @@ function Stage2SpiritDay({dateKey}){
  g.useEffect(()=>{if(!lockAsk)return;const box=document.querySelector('section.sp-day .sp-day-lock');box?.scrollIntoView?.({block:'nearest'});box?.querySelector('.sp-day-quiet')?.focus({preventScroll:true});},[lockAsk]);
  /* Runs an action; if it would change a locked entry, asks first (Yes retries it with permission for exactly those entries). */
  const guarded=(fn,done)=>{const r=fn();if(r&&r.locked){setLockAsk({...r.locked,retry:fn,done});setMessage('');}else{setLockAsk(null);done?done(r):setMessage(r&&r.ok===false?r.reason||'':'');}refresh();return r;};
- g.useEffect(()=>{const bump=()=>setVersion(v=>v+1),off=stage2Repository?.subscribe?.((store,change)=>{if(Array.isArray(change?.changed)&&!change.changed.length)return;bump();}),t=setInterval(bump,60000);addEventListener('pos-spirit-change',bump);addEventListener('pos-spirit-work',bump);return ()=>{off?.();clearInterval(t);removeEventListener('pos-spirit-change',bump);removeEventListener('pos-spirit-work',bump);};},[]);
+ /* While the owner writes elsewhere, the pill waits and redraws once when writing ends (v0.9.111);
+    a job starting or ending still redraws it, so the halo stays a fact about what runs now. */
+ g.useEffect(()=>{const bump=()=>{if(PersonalOSWriting.hold(bump))return;setVersion(v=>v+1);},work=()=>setVersion(v=>v+1),off=stage2Repository?.subscribe?.((store,change)=>{if(Array.isArray(change?.changed)&&!change.changed.length)return;bump();}),t=setInterval(bump,60000);addEventListener('pos-spirit-change',bump);addEventListener('pos-spirit-work',work);return ()=>{off?.();clearInterval(t);PersonalOSWriting.drop(bump);removeEventListener('pos-spirit-change',bump);removeEventListener('pos-spirit-work',work);};},[]);
  const self=g.useRef(null);
  /* What Spirit is doing right now (v0.9.106): the model job under way or a calendar being read. The
     ✦ breathes while it works and names the job for the screen reader and the tooltip; the facts come
