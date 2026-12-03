@@ -1,4 +1,4 @@
-# Typing latency and the cost of a save (v0.9.98, v0.9.100)
+# Typing latency and the cost of a save (v0.9.98, v0.9.100, v0.9.111)
 
 The complaint: typing anywhere in the OS lagged, on the laptop and more on the phone. The
 keystroke handlers were never the cost (0–7 ms each). The cost was everything that ran whenever
@@ -112,6 +112,63 @@ change from a second device and a day-collection save: the in-memory data equals
 the persisted rows, the re-encoding equals the persisted rows, and IndexedDB holds exactly the rows,
 layouts and base envelopes kept in memory.
 
+## Typing while the clock runs, and Spirit while you write (v0.9.111)
+
+The complaint: typing in an entry's notes still lagged, more while the clock was ticking; Notion and
+Claude in the same browser do not. Measured with `tests/editor-typing-latency.cjs` (a year of entries
+with notes, 3,000 Anki records, the clock running for an entry happening now, 75 keys typed 80 ms
+apart into an existing entry) and a CPU profile of the idle page.
+
+### Premises
+
+1. A keystroke should cost work proportional to the keystroke: no step may copy, scan or serialize
+   the workspace, or the whole document being written, per key.
+2. Something that changes once a second redraws only what shows it.
+3. Work that can wait, waits while the owner writes; whatever is already running is left to finish.
+
+### Measured
+
+| Phone (CPU 4x) | before | after |
+|---|---|---|
+| Long notes, key to paint p50 / p95 / max | 64 / 96–104 / 120 ms | 16 / 24 / 24 ms |
+| Long notes, long tasks while typing 75 keys | 51 (3.1 s) | 0 |
+| Long notes, workspace copies (`repository.snapshot`) | 75 (3.3 s) | 0 |
+| Entry note, key to paint p50 / p95 / max | 24 / 40 / 56–72 ms | 16 / 16–24 / 24–32 ms |
+| Recovery-draft writes for 75 keys | 75–77 | 8–9 |
+| Idle 40 s with the clock running (a year of entries, no Anki): main thread busy | 1,037 ms (whole app redrawn each second, ~17 ms) | 345 ms (the tick sound and the test's clock) |
+
+On the laptop the long notes' copies were 660–756 ms over 75 keys (p95 24–32 ms); now none (p95 16 ms).
+
+### What changed
+
+- **The clock's second** (`legacy/stage1-patched-before.js`): the interval in the app (`Fr`) used to
+  bump a state of the whole app every 0.5–1 s, so the day, the budget bar and Spirit's pill (which
+  reads the day) redrew every second, behind an open editor too. The interval now only plays the tick
+  and ends the clock; the timer bar (`er`) keeps its own second, timed just after the shown second
+  changes, and nothing else redraws.
+- **Long notes** (`src/activity-notes.js`): each keystroke ran the "changed elsewhere" check, which
+  located the activity through `repository.snapshot()` (a copy of the whole workspace, Anki included).
+  A keystroke now only updates the label. The check runs when the repository says the activity's day
+  changed, and only if `repository.ref(day)` moved since the last check; `ActivityNotes.locate` reads
+  that one day first and scans every day only when the activity has moved. Saving reads one day too.
+- **Recovery drafts** (`src/session.js`): every keystroke in an entry form, long notes or a review
+  serialized the editing session into localStorage and IndexedDB before the paint, and sanitized the
+  whole HTML of an open editor. The draft is now kept in memory at once and written by `writeSoon` at
+  most every 0.8 s, in idle time; blur, hide, pagehide, closing and any immediate write flush it.
+  Sanitizing happens when writing (cached), not per key.
+- **Spirit waits while you write** (`src/writing.js`, `src/spirit.js`): `PersonalOSWriting` knows when
+  the owner is writing: a key or input in a text field, textarea or rich editor outside Spirit's own
+  window and pill, until the focus leaves the field or a minute passes without typing (the owner's
+  choice, 2026-12-02). Meanwhile no Spirit job starts (`Agenda.pump`, the tick, the brief, the to-do
+  scan, the companions' check) and the pill does not redraw for Spirit's own changes; each waits with
+  `PersonalOSWriting.hold(fn)` and runs once, in idle time, when writing ends. A job already under way
+  finishes (also the owner's choice), and a job starting or ending still redraws the pill.
+- **The halo** (`src/spirit.css`): the working halo animated `box-shadow`, which repaints the page every
+  frame while Spirit works. It is now a ring of its own that only scales and fades (drawn by the
+  compositor), and it holds still while the owner writes.
+
+Test: `tests/writing-quiet-browser.cjs`.
+
 ## Still on the list
 
 - The Anki collection is one record set (`anki-v1`, ~1.5 MB): a save of one card re-encodes its
@@ -119,7 +176,8 @@ layouts and base envelopes kept in memory.
   answer), so it waits.
 - The single 1.6 MB HTML file parses every workspace at start; lazy-loading Spirit, Anki,
   Companions and Review would cut startup and memory on the phone.
-- `tests/typing-latency.cjs` measures the main fields and idle jank; run it with `ANKI_COLPKG`
+- `tests/editor-typing-latency.cjs` measures an entry's note and long notes with the clock running;
+  `tests/typing-latency.cjs` measures the main fields and idle jank; run it with `ANKI_COLPKG`
   set to a real export for the fuller picture. `tests/sync-latency.cjs` measures a save with cloud
   sync attached, at laptop speed and with the CPU 4x slower.
 - What remains of a save at phone speed (about 100 ms in the click, three tasks under 90 ms in the

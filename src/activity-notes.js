@@ -1,6 +1,9 @@
 /* Rich writing belongs to one logged activity, alongside its quick note. */
 class ActivityNotes {
-  static locate(repository,id){
+  // `key` is the day the caller last saw the activity in: that day is read alone (one day copied,
+  // not the workspace), and every day is scanned only when the activity is no longer there.
+  static locate(repository,id,key){
+    if(key){const rows=repository.read(key);if(Array.isArray(rows)){const at=rows.findIndex(row=>row.id===id);if(at>=0&&rows.findIndex((row,i)=>i>at&&row.id===id)<0)return {key,index:at,row:rows[at]};}}
     const matches=[];for(const [key,rows] of Object.entries(repository.snapshot()))if(key.startsWith('log:')&&Array.isArray(rows))for(const [index,row] of rows.entries())if(row.id===id)matches.push({key,index,row});
     if(matches.length!==1)throw Error(matches.length?'This activity identity is ambiguous. Reopen the activity before writing.':'This activity was deleted. Download your draft to keep it.');
     return matches[0];
@@ -16,13 +19,13 @@ class ActivityNotes {
     }
     return history.sort((a,b)=>b.key.localeCompare(a.key)||b.index-a.index);
   }
-  static save(repository,id,html,expected){
-    const current=this.locate(repository,id),previous=current.row.longNote||null;
+  static save(repository,id,html,expected,key){
+    const current=this.locate(repository,id,key),previous=current.row.longNote||null;
     if(!GraphCodec.equal(previous,expected))throw Error('These long notes changed elsewhere. Your draft is still here. Download it, then load the saved version before continuing.');
     const safe=reviewSafeHTML(html),text=reviewPlain(safe);
     if(safe===(previous?.html||'')&&text===(previous?.text||''))return previous;
     const now=new Date().toISOString(),next={html:safe,text,createdAt:previous?.createdAt||now,updatedAt:now};
-    const rows=structuredClone(repository.read(current.key));rows[current.index]={...current.row,longNote:next,updatedAt:now};
+    const rows=repository.read(current.key);rows[current.index]={...current.row,longNote:next,updatedAt:now};
     repository.commit({[current.key]:rows});return next;
   }
 }
@@ -38,7 +41,7 @@ class ActivityNoteEditor {
   error(error){this.notice.textContent=error.message||String(error);this.notice.dataset.error='true';this.status();}
   sameWorkspace(){if(this.repository.info().id!==this.workspace)throw Error('The workspace changed. Download this draft before closing.');}
   open(){
-    this.sameWorkspace();const current=ActivityNotes.locate(this.repository,this.id),{key,row}=current;this.expected=structuredClone(row.longNote||null);
+    this.sameWorkspace();const current=ActivityNotes.locate(this.repository,this.id),{key,row}=current;this.key=key;this.expected=structuredClone(row.longNote||null);
     window.dispatchEvent(new CustomEvent('pos:remote-applied'));
     const node=PeriodReview.taxonomy(this.repository.snapshot()).map.get(row.activityId),label=node?.path.join(' › ')||row.activityId;
     this.dialog=reviewElement('dialog',{class:'period-review activity-note-editor','aria-label':'Activity notes editor'});
@@ -59,7 +62,7 @@ class ActivityNoteEditor {
     this.selectListener=()=>{const selection=window.getSelection();if(selection?.rangeCount&&this.editor.contains(selection.anchorNode)&&this.editor.contains(selection.focusNode))this.range=selection.getRangeAt(0).cloneRange();};document.addEventListener('selectionchange',this.selectListener);
     this.unloadListener=event=>{this.attempt(()=>this.save());if(this.dirty||this.repository.pending){event.preventDefault();event.returnValue='';}};window.addEventListener('beforeunload',this.unloadListener);
     this.visibilityListener=()=>{if(document.visibilityState==='hidden')this.attempt(()=>this.save());};document.addEventListener('visibilitychange',this.visibilityListener);
-    this.unsubscribe=this.repository.subscribe(()=>this.status());this.unsubscribeSync=stage2Sync?.subscribe(()=>this.status());this.status();this.editor.focus();
+    this.unsubscribe=this.repository.subscribe((store,change)=>this.status(!Array.isArray(change?.changed)||change.changed.includes(this.key)));this.unsubscribeSync=stage2Sync?.subscribe(()=>this.status(false));this.status();this.editor.focus();
   }
   historyPanel(){
     const list=reviewElement('div',{class:'an-history-list'});
@@ -67,7 +70,7 @@ class ActivityNoteEditor {
     panel.addEventListener('toggle',()=>{
       if(!panel.open)return;
       this.attempt(()=>{
-        this.sameWorkspace();const rows=ActivityNotes.history(this.repository,ActivityNotes.locate(this.repository,this.id));
+        this.sameWorkspace();const rows=ActivityNotes.history(this.repository,ActivityNotes.locate(this.repository,this.id,this.key));
         list.replaceChildren();
         if(!rows.length){list.append(reviewElement('p',{text:'No earlier notes for this activity.'}));return;}
         let index=0;
@@ -93,20 +96,26 @@ class ActivityNoteEditor {
   }
   load(doc){this.expected=structuredClone(doc);this.editor.innerHTML=reviewSafeHTML(doc?.html||(doc?.text?'<p>'+reviewEscape(doc.text).replace(/\n/g,'<br>')+'</p>':'<p><br></p>'));PersonalOSTodoBoxes.decorate(this.editor,{editable:true});this.dirty=false;this.range=null;clearTimeout(this.timer);}
   // A save runs 2 s after typing pauses (and on blur, hide and close), in idle time, so no keystroke waits on it.
-  changed(){this.dirty=true;stage2Session?.rememberActivity(this);clearTimeout(this.timer);this.timer=setTimeout(()=>ActivityNoteEditor.idle(()=>this.attempt(()=>this.save())),2000);this.status();}
+  // A keystroke only marks the draft and updates the label; the draft copy for recovery is written by
+  // the session a moment later, and nothing here copies the workspace (v0.9.111).
+  changed(){this.dirty=true;stage2Session?.rememberActivity(this);clearTimeout(this.timer);this.timer=setTimeout(()=>ActivityNoteEditor.idle(()=>this.attempt(()=>this.save())),2000);this.status(false);}
   static idle(fn){if(typeof requestIdleCallback==='function')requestIdleCallback(()=>fn(),{timeout:1500});else setTimeout(fn,0);}
   save(){
     if(!this.dirty)return;this.sameWorkspace();clearTimeout(this.timer);
     // Commits emit synchronously. Suppress incoming-note detection until the new baseline is set.
-    this.saving=true;try{this.expected=ActivityNotes.save(this.repository,this.id,this.editor.innerHTML,this.expected);this.dirty=false;this.notice.textContent='';delete this.notice.dataset.error;}finally{this.saving=false;this.status();}
+    this.saving=true;try{this.expected=ActivityNotes.save(this.repository,this.id,this.editor.innerHTML,this.expected,this.key);this.dirty=false;this.notice.textContent='';delete this.notice.dataset.error;}finally{this.saving=false;this.status();}
   }
-  status(){
+  // `check` compares the stored long notes with what this editor last loaded or saved. It is skipped
+  // for keystrokes and sync-status events, and when the activity's day has not changed since the last
+  // comparison (repository.ref is an opaque token that changes exactly when the stored day does).
+  status(check=true){
     if(this.closed||!this.saveState)return;
     this.saveState.textContent=this.repository.error?'Not saved · '+this.repository.error.message:this.dirty?'Unsaved writing…':this.repository.pending?'Saving locally…':'Saved locally · '+(stage2Sync?.status||'Not connected');
     this.saveState.dataset.error=!!this.repository.error;this.retry.hidden=!this.repository.error;
     this.discard.hidden=!this.dirty&&!this.repository.error;
-    if(this.saving)return;
-    try{this.sameWorkspace();const latest=ActivityNotes.locate(this.repository,this.id).row.longNote||null;if(!GraphCodec.equal(latest,this.expected)){
+    if(this.saving||!check)return;
+    if(this.repository.info().id===this.workspace&&this.checkedRef!==undefined&&this.repository.ref(this.key)===this.checkedRef&&this.checkedExpected===this.expected)return;
+    try{this.sameWorkspace();const current=ActivityNotes.locate(this.repository,this.id,this.key);this.key=current.key;this.checkedRef=this.repository.ref(this.key);this.checkedExpected=this.expected;const latest=current.row.longNote||null;if(!GraphCodec.equal(latest,this.expected)){
       if(this.dirty){this.notice.textContent='These long notes changed elsewhere. Your draft is still here. Download it, then load the saved version.';this.notice.dataset.error='true';this.loadSaved.hidden=false;}
       else{this.load(latest);this.notice.textContent='Loaded updated notes from this activity.';this.loadSaved.hidden=true;}
     }else this.loadSaved.hidden=true;}catch(error){this.notice.textContent=error.message;this.notice.dataset.error='true';}
@@ -123,7 +132,7 @@ class ActivityNoteEditor {
   }
   dispose(){
     this.closed=true;stage2Session?.set('activity',null);clearTimeout(this.timer);this.unsubscribe?.();this.unsubscribeSync?.();document.removeEventListener('selectionchange',this.selectListener);document.removeEventListener('visibilitychange',this.visibilityListener);window.removeEventListener('beforeunload',this.unloadListener);this.dialog.close();this.dialog.remove();activityNoteOpen=null;
-    window.dispatchEvent(new CustomEvent('pos:remote-applied'));if(periodReviewOpen)periodReviewOpen.renderSupport();
+    window.dispatchEvent(new CustomEvent('pos:remote-applied'));if(periodReviewOpen)periodReviewOpen.renderSupport();setTimeout(()=>window.PersonalOSWriting?.check(),0);
   }
 }
 let activityNoteOpen=null;

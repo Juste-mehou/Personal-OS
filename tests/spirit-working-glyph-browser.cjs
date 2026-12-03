@@ -21,7 +21,7 @@ const assert=require('assert/strict'),path=require('path'),{chromium}=require('p
    await page.waitForFunction(()=>document.querySelector('section.sp-day .sp-day-mark')?.dataset.state==='working');
    assert.equal(await page.locator('section.sp-day .sp-sr').first().textContent(),'working on: Reading your note,');
    assert.equal(await page.locator('section.sp-day .sp-day-toggle').first().getAttribute('title'),'Working on: Reading your note\nClick to open · drag to move');
-   const anim=await mark.evaluate(el=>getComputedStyle(el).animationName),shadow=await mark.evaluate(el=>getComputedStyle(el).boxShadow);
+   const anim=await mark.evaluate(el=>getComputedStyle(el,'::after').animationName),shadow=await mark.evaluate(el=>getComputedStyle(el,'::after').boxShadow);
    if(reduced){assert.equal(anim,'none','no animation with reduced motion');assert.notEqual(shadow,'none','a still ring instead');}
    else assert.equal(anim,'sp-working','the mark breathes');
    // A second job only waits its turn: the pill still names the one under way.
