@@ -41,8 +41,12 @@
 
 .pos-duplicate-draft{margin:6px 0 10px 20px;padding:10px;border:1px solid var(--warn-bd,var(--border2));border-radius:8px;background:var(--warn-bg,var(--bg2));min-width:0}.pos-duplicate-notice{font-size:12px;line-height:1.5;margin:0 0 10px;color:var(--warn-tc,var(--text));overflow-wrap:anywhere}
 
-.an-history{margin-top:12px;padding:8px 10px;border:1px solid var(--border2);border-radius:6px}
-.an-history>summary{cursor:pointer;font-weight:600}
+/* Notes beside the writing (v0.9.115): a right column on a laptop, a sheet over the editor on a phone. */
+.activity-note-editor[data-notes=open]{max-width:1340px}.an-split{flex:1;min-height:0;display:flex;position:relative}.activity-note-editor .an-split>.an-body{min-width:0}
+.an-head-actions{display:flex;gap:6px;flex:none}.an-head-actions [aria-expanded=true]{background:var(--bg3)}
+.an-notes{flex:0 0 340px;min-width:0;overflow:auto;overscroll-behavior:contain;padding:0 16px 24px;border-left:1px solid var(--border)}.an-notes[hidden]{display:none}
+.an-notes input[type=search]{position:sticky;top:0;z-index:1;width:100%;margin:0;border-radius:0;border-width:0 0 1px;padding:12px 2px 10px}.an-notes>.an-notes-list>h3{font-size:12px;margin:12px 0 4px;color:var(--text2)}.an-notes .pr-passage[open] summary>span{display:none}
+@media(max-width:650px){.an-notes{position:absolute;inset:0;border-left:0;background:var(--bg);padding:0 14px 20px}.an-notes input[type=search]{font-size:16px}}
 .an-history-entry{padding:8px 0;border-bottom:1px solid var(--border2)}
 .an-history-entry h3{font-size:12px;margin:2px 0 5px}
 .an-history-entry .pr-source-text{overflow-wrap:anywhere}
