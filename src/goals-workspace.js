@@ -1,4 +1,9 @@
 /* Portal into one registered workspace; no second Daily app, timer or sync loop. */
+/* A goal's editor (its ✎) opens over the page in a portal on the body (v0.9.117). The bundle called a
+ * global ReactDOM, which the single-file build never defines (react-dom is this module's m()), so the
+ * ✎ took the whole app down to its error screen; inside the goal card the short name m is the card's
+ * own state, so the card reaches react-dom through this name. */
+function stage2CreatePortal(node,container){return m().createPortal(node,container);}
 function stage2OpenGoals(){const entry=stage2EnsureGoals();window.dispatchEvent(new Event('pos:goals-open'));stage2Workspaces.select('goals');return entry;}
 function stage2EnsureGoals(){
  const existing=stage2Workspaces.entries.get('goals');if(existing)return existing;
