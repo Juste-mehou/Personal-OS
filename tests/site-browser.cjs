@@ -19,9 +19,9 @@ const matches=(pattern,url)=>pattern==='/*'||pattern===url;
   for(const r of headerRules)if(matches(r.pattern,url))for(const [k,v] of r.headers)res.setHeader(k,v);
   res.setHeader('Content-Type',TYPES[path.extname(file)]||'application/octet-stream');res.end(fs.readFileSync(file));});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://localhost:'+server.address().port+'/';
- const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined,args:['--no-sandbox']});
+ const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||undefined,args:['--no-sandbox','--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream']});
  try{
-  const page=await browser.newPage();const errors=[],failed=[];page.on('pageerror',e=>errors.push(e.message));
+  const page=await (await browser.newContext({permissions:['microphone']})).newPage();const errors=[],failed=[];page.on('pageerror',e=>errors.push(e.message));
   page.on('response',r=>{if(r.status()>=400&&!/:11434|:1234/.test(r.url()))failed.push(r.status()+' '+r.url());});
   const response=await page.goto(base);
   assert.equal(response.headers()['x-frame-options'],'DENY');assert.equal(response.headers()['cache-control'],'no-cache');
@@ -29,6 +29,9 @@ const matches=(pattern,url)=>pattern==='/*'||pattern===url;
   await page.waitForSelector('.sp-launcher',{timeout:30000});
   assert.equal(await page.locator('.pos-version').textContent(),release.version);
   assert.equal(await page.evaluate(()=>isSecureContext),true);
+  // The microphone (speak instead of typing, v0.9.121) is allowed for the app itself, still for no one else.
+  assert.equal(await page.evaluate(()=>navigator.mediaDevices.getUserMedia({audio:true}).then(s=>{s.getTracks().forEach(t=>t.stop());return 'allowed';},e=>e.name)),'allowed','the hosted app may use the microphone');
+  assert.match(headerRules.find(r=>r.pattern==='/*').headers.find(([k])=>k==='Permissions-Policy')[1],/(^|, )microphone=\(self\)(,|$)/);
   const manifest=await page.evaluate(()=>document.querySelector('link[rel=manifest]').href);assert.equal((await page.request.get(manifest)).status(),200);
   assert.equal((await page.request.get(base+'release.json')).headers()['cache-control'],'no-store');
   assert.deepEqual(errors,[]);assert.deepEqual(failed,[]);
