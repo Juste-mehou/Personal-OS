@@ -2216,6 +2216,7 @@ tailscale serve --bg 11434
 #    Then on the phone, set the server address to https://<computer>.<tailnet>.ts.net
 #    Keep port 11434 closed to your local network in the firewall.`}))),
     h('section',{class:'sp-card'},h('h4',{text:'In-browser model (fallback)'}),bstat,field('Model',bsel),progress,h('div',{class:'sp-actions'},loadBtn)),
+    ...[window.PersonalOSDictation?.settingsCard?.()].filter(Boolean),
     h('section',{class:'sp-card'},h('h4',{text:'Suggested rules'}),
      field('Suggest a rule when I do something at least this often',num('threshold',0.3,0.95,0.05),'0.6 means about 3 of every 5 matching days, recent weeks counting more.'),
      field('Needs at least this many occurrences',num('minOccurrences',2,10,1)),field('Look back (days)',num('lookbackDays',14,180,7)),field('Recent weeks count more: half-life (days)',num('halfLifeDays',7,90,7))),

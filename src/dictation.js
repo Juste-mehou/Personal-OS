@@ -1,0 +1,320 @@
+/* Speak instead of typing (v0.9.121).
+   One microphone for every text field: it sits in the corner of the field that has the cursor (kept
+   above the phone's keyboard) and writes what was said where the cursor was, in the language spoken.
+   Nothing said leaves the owner's devices (the owner's choice, 2026-12-04): the words are written by
+   Whisper large on the owner's computer when it can be reached (whisper.cpp's server, through Tailscale
+   for the phone, as Spirit reaches Ollama), otherwise by Whisper base inside this page. The page's model
+   is downloaded once, after the owner says yes, and then works offline.
+   A recording is kept on this device until its words are in the field: a crash, a failed attempt or a
+   closed field loses nothing (Try again, Write it here, Copy text). While the microphone records or
+   writes, Spirit waits as it does for typing (PersonalOSWriting.speaking). Settings: Spirit › Settings
+   › Voice to text, per device. */
+const PersonalOSDictation=window.PersonalOSDictation=(()=>{
+ const KEY='pos:dictation:v1',LAB='pos:dictation:lab',DB='personal-os-dictation',RATE=16000,MAX_MS=10*60000,IDLE_MS=2*60000;
+ const LIB='https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist/transformers.min.js',MODEL='onnx-community/whisper-base',MODEL_MB=120;
+ const DEFAULTS={engine:'auto',laptopUrl:'',modelReady:false};
+ const settings=()=>{try{return {...DEFAULTS,...JSON.parse(localStorage.getItem(KEY)||'{}')};}catch{return {...DEFAULTS};}};
+ const save=patch=>{const s={...settings(),...patch};try{localStorage.setItem(KEY,JSON.stringify(s));}catch{}return s;};
+ const lab=()=>{try{return JSON.parse(localStorage.getItem(LAB)||'null');}catch{return null;}};
+ const phone=()=>matchMedia('(pointer:coarse)').matches&&Math.min(screen.width,screen.height)<820;
+ const here=()=>phone()?'this phone':'this device';
+ const supported=()=>!!(navigator.mediaDevices?.getUserMedia&&window.MediaRecorder&&(window.AudioContext||window.webkitAudioContext));
+ const laptop=()=>(settings().laptopUrl||'').trim().replace(/\/+$/,'');
+
+ /* Which fields get the microphone: where words are written. Not numbers, times, addresses or passwords. */
+ const TEXT=new Set(['text','search','']);
+ const host=el=>{while(el?.parentElement?.isContentEditable)el=el.parentElement;return el;};
+ const writable=el=>{
+  if(!el||el.nodeType!==1||el.closest('.pos-dict,[data-no-dictation]'))return false;
+  if(el.isContentEditable)return true;
+  if(el.tagName==='TEXTAREA')return !el.readOnly&&!el.disabled;
+  if(el.tagName==='INPUT')return !el.readOnly&&!el.disabled&&TEXT.has((el.getAttribute('type')||'').toLowerCase())&&!/^(numeric|decimal|tel|email|url|none)$/.test(el.inputMode||'')&&el.offsetWidth>=90;
+  return false;};
+
+ /* The cursor, kept when the microphone starts, and the words put there when they are ready. */
+ const BLOCK='p,div,li,h1,h2,h3,h4,h5,h6,blockquote,pre,td';
+ function caretOf(el){
+  if(!el.isContentEditable)return {start:el.selectionStart??el.value.length,end:el.selectionEnd??el.value.length};
+  const s=getSelection();if(s.rangeCount&&el.contains(s.getRangeAt(0).startContainer))return {range:s.getRangeAt(0).cloneRange()};
+  const r=document.createRange();r.selectNodeContents(el);r.collapse(false);return {range:r};}
+ function around(el,range){
+  const node=range.startContainer.nodeType===1?range.startContainer:range.startContainer.parentElement,block=node?.closest(BLOCK);
+  const from=block&&el.contains(block)&&block!==el?block:el,pre=document.createRange(),post=document.createRange();
+  pre.selectNodeContents(from);pre.setEnd(range.startContainer,range.startOffset);
+  const to=(range.endContainer.nodeType===1?range.endContainer:range.endContainer.parentElement)?.closest(BLOCK);post.selectNodeContents(to&&el.contains(to)&&to!==el?to:el);post.setStart(range.endContainer,range.endOffset);
+  return [pre.toString(),post.toString()];}
+ function insert(el,caret,text){
+  if(!el?.isConnected)return false;
+  try{el.focus({preventScroll:true});}catch{}
+  let before,after;
+  if(el.isContentEditable){const s=getSelection();s.removeAllRanges();s.addRange(caret.range);[before,after]=around(el,caret.range);}
+  else{const v=el.value,st=Math.min(caret.start,v.length),en=Math.min(caret.end,v.length);el.setSelectionRange(st,en);before=v.slice(0,st);after=v.slice(en);}
+  const words=(before&&!/\s$/.test(before)?' ':'')+text+(after&&!/^[\s.,;:!?)\]]/.test(after)?' ':'');
+  let done=false;try{done=document.execCommand('insertText',false,words);}catch{}
+  if(done)return true;
+  if(el.isContentEditable){const r=caret.range;r.deleteContents();const t=document.createTextNode(words);r.insertNode(t);r.setStartAfter(t);r.collapse(true);const s=getSelection();s.removeAllRanges();s.addRange(r);}
+  else{const proto=el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;Object.getOwnPropertyDescriptor(proto,'value').set.call(el,before+words+after);const at=(before+words).length;el.setSelectionRange(at,at);}
+  el.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:words}));return true;}
+
+ /* Recording, and the sound as Whisper wants it: one channel, 16 kHz. */
+ async function record(){
+  const stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+  const type=['audio/webm;codecs=opus','audio/mp4','audio/webm','audio/ogg;codecs=opus'].find(t=>MediaRecorder.isTypeSupported?.(t))||'';
+  let rec;try{rec=new MediaRecorder(stream,type?{mimeType:type,audioBitsPerSecond:32000}:undefined);}catch(e){stream.getTracks().forEach(t=>t.stop());throw e;}
+  const parts=[];rec.ondataavailable=e=>{if(e.data?.size)parts.push(e.data);};
+  /* An iPhone records only in a play-and-record session; the app's sounds set 'playback' (src/audio.js leaves it alone meanwhile). */
+  const session=navigator.audioSession,before=session?.type;try{if(session)session.type='play-and-record';}catch{}
+  const end=()=>{stream.getTracks().forEach(t=>t.stop());try{if(session?.type==='play-and-record')session.type=before&&before!=='play-and-record'?before:'auto';}catch{}};
+  rec.start(1000);
+  return {started:Date.now(),
+   stop:()=>new Promise(done=>{const finish=()=>{end();done(new Blob(parts,{type:rec.mimeType||type||'audio/webm'}));};if(rec.state==='inactive')return finish();rec.onstop=finish;rec.stop();}),
+   cancel(){try{if(rec.state!=='inactive')rec.stop();}catch{}end();}};}
+ async function pcm(blob){
+  const AC=window.AudioContext||window.webkitAudioContext;let ctx;try{ctx=new AC({sampleRate:RATE});}catch{ctx=new AC();}
+  try{const buf=await ctx.decodeAudioData(await blob.arrayBuffer());return mono16k(buf);}finally{try{ctx.close();}catch{}}}
+ function mono16k(buf){
+  const n=buf.length,ch=buf.numberOfChannels;let mono=new Float32Array(buf.getChannelData(0));
+  if(ch>1){mono=new Float32Array(n);for(let c=0;c<ch;c++){const d=buf.getChannelData(c);for(let i=0;i<n;i++)mono[i]+=d[i]/ch;}}
+  if(buf.sampleRate===RATE)return mono;
+  const ratio=buf.sampleRate/RATE,out=new Float32Array(Math.floor(n/ratio));
+  for(let i=0;i<out.length;i++){const a=Math.floor(i*ratio),b=Math.min(n,Math.floor((i+1)*ratio));let s=0;for(let j=a;j<b;j++)s+=mono[j];out[i]=b>a?s/(b-a):mono[a]||0;}
+  return out;}
+ const heard=a=>{let peak=0,sum=0;for(let i=0;i<a.length;i++){const v=Math.abs(a[i]);if(v>peak)peak=v;sum+=v*v;}return a.length>RATE/4&&(peak>=0.015||Math.sqrt(sum/a.length)>=0.002);};
+ function wav(a){
+  const b=new ArrayBuffer(44+a.length*2),v=new DataView(b),w=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i));};
+  w(0,'RIFF');v.setUint32(4,36+a.length*2,true);w(8,'WAVE');w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
+  v.setUint32(24,RATE,true);v.setUint32(28,RATE*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,a.length*2,true);
+  for(let i=0;i<a.length;i++){const s=Math.max(-1,Math.min(1,a[i]));v.setInt16(44+i*2,s<0?s*0x8000:s*0x7fff,true);}
+  return new Blob([b],{type:'audio/wav'});}
+ /* Whisper's markers for silence or music are not words. */
+ const clean=t=>String(t||'').replace(/\[[A-Z _]+\]|\((?:music|applause|silence|inaudible)\)/gi,' ').replace(/\s+/g,' ').trim();
+
+ /* Kept recordings: one store on this device, until the words are written. */
+ const idb=()=>new Promise((ok,no)=>{const r=indexedDB.open(DB,1);r.onupgradeneeded=()=>r.result.createObjectStore('clips',{keyPath:'id'});r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);});
+ async function clips(op,value){const db=await idb();try{return await new Promise((ok,no)=>{const s=db.transaction('clips',op==='all'?'readonly':'readwrite').objectStore('clips');
+  const r=op==='all'?s.getAll():op==='put'?s.put(value):s.delete(value);r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);});}finally{db.close();}}
+ const keep=clip=>clips('put',clip).catch(e=>console.warn('Dictation: could not keep the recording',e));
+ const forget=id=>clips('delete',id).catch(()=>{});
+
+ /* Whisper large on the owner's computer: whisper.cpp's server (or any server with the same API). */
+ async function reachable(base,ms=2500){const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);
+  try{await fetch(base+'/',{mode:'no-cors',cache:'no-store',signal:c.signal});return true;}catch{return false;}finally{clearTimeout(t);}}
+ async function onLaptop(base,audio){
+  const form=new FormData();form.append('file',wav(audio),'speech.wav');form.append('model','whisper-1');form.append('response_format','json');form.append('temperature','0');
+  const r=await fetch(base+'/v1/audio/transcriptions',{method:'POST',body:form});
+  if(!r.ok)throw new Error(`your computer answered ${r.status}`);
+  const j=await r.json().catch(()=>null);if(!j||typeof j.text!=='string')throw new Error('your computer sent no words back');
+  return clean(j.text);}
+
+ /* Whisper base in this page. This function runs inside a worker (its text is the worker's code), or on the page if a worker cannot. */
+ function core(){
+  let lib=null,pipe=null,device='';
+  return {
+   async load({libUrl,model,lab},progress){
+    if(pipe)return device;
+    lib??=await import(libUrl);const {env,pipeline}=lib;
+    env.allowLocalModels=false;env.useBrowserCache=true;
+    if(lab?.remoteHost){env.remoteHost=lab.remoteHost;env.remotePathTemplate='{model}/';}
+    if(lab?.wasmPaths)env.backends.onnx.wasm.wasmPaths=lab.wasmPaths;
+    device='wasm';try{if(!lab?.noGpu&&self.navigator?.gpu&&await self.navigator.gpu.requestAdapter())device='webgpu';}catch{}
+    const dtype=lab?.dtype||(device==='webgpu'?{encoder_model:'fp32',decoder_model_merged:'q4'}:{encoder_model:'q8',decoder_model_merged:'q8'});
+    const files={};
+    pipe=await pipeline('automatic-speech-recognition',model,{device,dtype,progress_callback:p=>{
+     if(p?.status!=='progress'||!p.total)return;files[p.file]=[p.loaded,p.total];let a=0,b=0;for(const [l,t] of Object.values(files)){a+=l;b+=t;}progress?.(b?a/b:0);}});
+    return device;},
+   /* Whisper names the language itself in its first step; transformers.js would otherwise assume English. */
+   async run(audio){
+    const m=pipe.model,gc=m.generation_config||{};let language=null;
+    if(gc.is_multilingual&&gc.lang_to_id){
+     const {input_features}=await pipe.processor(audio.subarray(0,16000*30));
+     const out=await m({input_features,decoder_input_ids:new lib.Tensor('int64',BigInt64Array.from([BigInt(gc.decoder_start_token_id)]),[1,1])});
+     const logits=out.logits,V=logits.dims.at(-1),base=logits.data.length-V;let best=-Infinity;
+     for(const [token,id] of Object.entries(gc.lang_to_id)){const v=Number(logits.data[base+id]);if(v>best){best=v;language=token.slice(2,-2);}}}
+    const long=audio.length>16000*30;
+    const r=await pipe(audio,{...(language?{language,task:'transcribe'}:{}),return_timestamps:false,...(long?{chunk_length_s:30,stride_length_s:5}:{})});
+    return {text:(Array.isArray(r)?r.map(x=>x.text).join(' '):r?.text)||'',language};},
+   async dispose(){try{await pipe?.dispose();}catch{}pipe=null;}};}
+ const Engine={worker:null,page:null,seq:0,calls:new Map(),device:'',idle:null,
+  start(){if(this.worker||this.page)return;
+   if(lab()?.noWorker){this.page=core();return;}
+   try{const src=`const core=(${core.toString()})();self.onmessage=async e=>{const {id,op,args}=e.data;try{const result=await core[op](...(args||[]),v=>self.postMessage({id,progress:v}));self.postMessage({id,result});}catch(err){self.postMessage({id,error:String(err?.message||err)});}};`;
+    const w=this.worker=new Worker(URL.createObjectURL(new Blob([src],{type:'text/javascript'})),{type:'module'});
+    w.onmessage=e=>{const {id,progress,result,error}=e.data,c=this.calls.get(id);if(!c)return;if(progress!=null)return c.progress?.(progress);this.calls.delete(id);error?c.no(new Error(error)):c.ok(result);};
+    w.onerror=e=>{const err=new Error(e.message||'the voice model stopped');for(const c of this.calls.values())c.no(err);this.calls.clear();this.stop();};}
+   catch{this.worker=null;this.page=core();}},
+  call(op,args=[],progress,transfer=[]){
+   if(this.page)return this.page[op](...args,progress);
+   return new Promise((ok,no)=>{const id=++this.seq;this.calls.set(id,{ok,no,progress});this.worker.postMessage({id,op,args},transfer);});},
+  async load(progress){this.start();const L=lab()||{},args=[{libUrl:L.libUrl||LIB,model:L.model||MODEL,lab:L}],inWorker=!!this.worker;
+   try{this.device=await this.call('load',args,progress);}
+   catch(e){if(!inWorker)throw e;console.info('Voice model: not in a worker on this device ('+e.message+'); running on the page.');this.stop();this.page=core();this.device=await this.call('load',args,progress);}
+   save({modelReady:true});return this.device;},
+  async run(audio){clearTimeout(this.idle);const copy=new Float32Array(audio);
+   try{return await this.call('run',[copy],null,[copy.buffer]);}finally{this.idle=setTimeout(()=>this.stop(),IDLE_MS);}},
+  /* Free the memory a while after the last use (phones close pages that hold too much). */
+  stop(){clearTimeout(this.idle);try{this.page?.dispose();}catch{}this.page=null;try{this.worker?.terminate();}catch{}this.worker=null;
+   for(const c of this.calls.values())c.no(new Error('stopped'));this.calls.clear();}};
+
+ /* The microphone itself. */
+ let root=null,field=null,job=null,pending=null,tick=null,raf=0,last=null,placed='';
+ const SVG='<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 1 0-7 0v6A3.5 3.5 0 0 0 12 15Zm6-3.5a1 1 0 1 0-2 0 4 4 0 0 1-8 0 1 1 0 1 0-2 0 6 6 0 0 0 5 5.91V20H8.5a1 1 0 1 0 0 2h7a1 1 0 1 0 0-2H13v-2.59A6 6 0 0 0 18 11.5Z"/></svg>';
+ const el=(tag,attrs={},...kids)=>{const n=document.createElement(tag);for(const [k,v] of Object.entries(attrs)){if(k==='html')n.innerHTML=v;else if(k.startsWith('on'))n[k]=v;else if(v!=null&&v!==false)n.setAttribute(k,v===true?'':v);}n.append(...kids.flat().filter(x=>x!=null&&x!==false));return n;};
+ const btn=(label,act,extra={})=>el('button',{type:'button','data-act':act,...extra},label);
+ const clock=ms=>{const s=Math.floor(ms/1000);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
+ const loadingText=v=>settings().modelReady?'Loading the voice model…':`Getting the voice model (once)… ${Math.round(v*100)}%`;
+ function anchor(){
+  const target=job?.el?.isConnected?job.el:field;if(!root||root.hidden)return;
+  const vv=window.visualViewport,vt=vv?vv.offsetTop:0,vh=vv?vv.height:innerHeight;
+  if(!target?.isConnected){root.style.left='50%';root.style.top=(vt+vh-56)+'px';root.dataset.free='';placed='';return;}
+  delete root.dataset.free;
+  const r=target.getBoundingClientRect(),line=target.tagName==='INPUT',size=root.offsetHeight||28,hi=vt+vh-size-8;
+  const key=[r.top,r.right,r.bottom,vt,vh,size,root.dataset.state,root.parentNode===document.body].join();if(key===placed)return;placed=key;
+  /* In the field's corner; a message with choices, taller than the field, goes just under it (or over it if
+     there is no room). If the field runs under the keyboard or off screen, staying visible wins. */
+  const tall='long' in root.dataset&&size>r.height-2;
+  const want=tall?(r.bottom+4<=hi?r.bottom+4:r.top-size-4):line?r.top+(r.height-size)/2:r.bottom-size-6,lo=tall?vt+4:Math.max(vt+4,r.top+2);
+  const x=Math.round(r.right-(line?4:6)),y=Math.round(Math.min(Math.max(want,lo),hi));root.style.left=x+'px';root.style.top=y+'px';
+  /* Inside a dialog that is transformed, "fixed" is relative to the dialog: correct by what was measured. */
+  const got=root.getBoundingClientRect(),dx=x-got.right,dy=y-got.top;
+  if(Math.abs(dx)>0.5||Math.abs(dy)>0.5){root.style.left=Math.round(x+dx)+'px';root.style.top=Math.round(y+dy)+'px';}}
+ const soon=()=>{if(!raf)raf=requestAnimationFrame(()=>{raf=0;anchor();});};
+ let watched=null,follow=null;const sizes=typeof ResizeObserver==='function'?new ResizeObserver(()=>soon()):null;
+ function show(){
+  const s=settings(),on=!!field&&s.engine!=='off'&&supported();
+  if(!job&&!on){if(root)root.hidden=true;sizes?.disconnect();watched=null;clearInterval(follow);follow=null;return;}
+  if(!root)build();
+  /* The page can move under the field without a scroll (a form restored, a row added above): look again now and then while shown. */
+  if(!follow)follow=setInterval(anchor,400);
+  const target=job?.el?.isConnected?job.el:field;
+  /* A modal dialog (the long-notes editor) covers and silences the rest of the page: the microphone goes inside it. */
+  const home=target?.closest('dialog[open],[popover]')||document.body;if(root.parentNode!==home)home.append(root);
+  root.hidden=false;render();placed='';
+  if(sizes&&target!==watched){sizes.disconnect();if(target)sizes.observe(target);watched=target;}
+  anchor();}
+ function build(){
+  root=el('div',{class:'pos-dict',hidden:true,'data-no-dictation':''});
+  /* Pressing the microphone must not take the cursor out of the field (nor close the phone's keyboard). */
+  const keepFocus=e=>{if(e.target.closest('button'))e.preventDefault();};
+  root.addEventListener('pointerdown',keepFocus);root.addEventListener('mousedown',keepFocus);root.addEventListener('touchstart',keepFocus,{passive:false});
+  let pressed=null;root.addEventListener('pointerdown',e=>{pressed=e.target.closest('button');});
+  root.addEventListener('pointerup',e=>{const b=e.target.closest('button');if(b&&b===pressed){e.preventDefault();act(b.dataset.act);}pressed=null;});
+  root.addEventListener('click',e=>{const b=e.target.closest('button');if(b&&e.detail===0)act(b.dataset.act);});}
+ function render(){
+  const state=job?.state||'idle';root.dataset.state=state;root.toggleAttribute('data-long',['error','ask','pending','closed'].includes(state));let kids;
+  if(state==='idle')kids=[el('button',{type:'button',class:'pos-dict-mic','data-act':pending?'pending':'start','aria-label':pending?'Speak instead of typing (an earlier recording is waiting)':'Speak instead of typing',title:pending?'An earlier recording is waiting':'Speak instead of typing',html:SVG}),pending?el('span',{class:'pos-dict-dot','aria-hidden':'true'}):null];
+  else if(state==='recording')kids=[el('span',{class:'pos-dict-rec','aria-hidden':'true'}),el('span',{class:'pos-dict-time',role:'timer'},clock(Date.now()-job.started)),btn('Done','done',{class:'pos-dict-go','aria-label':'Done speaking: write it'}),btn('✕','cancel',{'aria-label':'Stop without writing',title:'Stop without writing'})];
+  else if(state==='ask')kids=[el('span',{class:'pos-dict-msg'},`The voice model for ${here()} (about ${MODEL_MB} MB) downloads once, then works offline.`),btn('Download','download',{class:'pos-dict-go'}),btn('Not now','later')];
+  else if(state==='working')kids=[el('span',{class:'pos-dict-spin','aria-hidden':'true'}),el('span',{class:'pos-dict-msg',role:'status'},job.loading!=null?loadingText(job.loading):`Writing… (${job.where==='laptop'?'your computer':here()})`)];
+  else if(state==='said')kids=[el('span',{class:'pos-dict-msg',role:'status'},job.message)];
+  else if(state==='error')kids=[el('span',{class:'pos-dict-msg',role:'alert'},job.message),job.clip?btn('Try again','retry',{class:'pos-dict-go'}):null,btn(job.clip?'Discard':'Close','discard')];
+  else if(state==='closed')kids=[el('span',{class:'pos-dict-msg',role:'alert'},'The field closed before the words were ready.'),btn('Copy text','copy',{class:'pos-dict-go'}),btn('Discard','discard')];
+  else if(state==='pending')kids=[el('span',{class:'pos-dict-msg'},`An earlier recording (${clock(pending.ms)}) was not written yet.`),btn('Write it here','write-pending',{class:'pos-dict-go'}),btn('Discard','drop-pending'),btn('New','start')];
+  root.replaceChildren(...kids.filter(Boolean));}
+ function set(next){job=next;if(root){render();placed='';anchor();}}
+ function end(){clearInterval(tick);tick=null;try{PersonalOSWriting.speaking(false);}catch{}job=null;if(!writable(field)||!field?.isConnected)field=writable(host(document.activeElement))?host(document.activeElement):null;show();}
+ function fail(message,clip){clearInterval(tick);set({...job,state:'error',message,clip});}
+ const said=(message,ms=2600)=>{set({...job,state:'said',message});setTimeout(()=>{if(job?.state==='said'&&job.message===message)end();},ms);};
+ const why=e=>e?.name==='NotAllowedError'||e?.name==='SecurityError'?'The microphone is not allowed for this page. Allow it in the browser\'s settings for this site.':e?.name==='NotFoundError'?'No microphone was found.':'The microphone could not start: '+(e?.message||e);
+
+ async function act(what){
+  try{
+   if(what==='start'){if(!field)return;await start();}
+   else if(what==='done')await done();
+   else if(what==='cancel'){job?.rec?.cancel();end();}
+   else if(what==='pending'){set({state:'pending',el:field,caret:caretOf(field)});}
+   else if(what==='write-pending'){const p=pending;pending=null;set({state:'working',el:field,caret:caretOf(field),clip:p});await write();}
+   else if(what==='drop-pending'){const p=pending;pending=null;forget(p.id);end();}
+   else if(what==='retry')await write();
+   else if(what==='discard'){if(job?.clip)forget(job.clip.id);end();}
+   else if(what==='copy'){try{await navigator.clipboard.writeText(job.text);}catch{}said('Copied. Paste it where you like.');}
+   else if(what==='download'||what==='later')job?.answer?.(what==='download');
+  }catch(e){console.warn('Dictation',e);fail(String(e?.message||e),job?.clip);}}
+ async function start(){
+  const target=field,caret=caretOf(target);set({state:'recording',el:target,caret,started:Date.now()});
+  try{PersonalOSWriting.speaking(true);}catch{}
+  let rec;try{rec=await record();}catch(e){return fail(why(e));}
+  if(job?.state!=='recording'){rec.cancel();return;}
+  job.rec=rec;job.started=rec.started;
+  tick=setInterval(()=>{if(job?.state!=='recording')return;const t=root?.querySelector('.pos-dict-time');if(t)t.textContent=clock(Date.now()-job.started);if(Date.now()-job.started>=MAX_MS)act('done');},1000);}
+ async function done(){
+  if(job?.state!=='recording'||!job.rec)return;clearInterval(tick);tick=null;
+  const ms=Date.now()-job.started;set({...job,state:'working'});
+  const blob=await job.rec.stop(),clip={id:'clip-'+Date.now().toString(36),blob,ms,at:new Date().toISOString()};
+  job.clip=clip;await keep(clip);await write();}
+ /* Words from the kept recording: the computer first when it can be reached, then this page. */
+ async function write(){
+  const {clip}=job;set({...job,state:'working',loading:null,where:null});
+  let audio;try{audio=await pcm(clip.blob);}catch(e){return fail('This recording could not be read ('+(e?.message||e)+').',clip);}
+  if(!heard(audio)){forget(clip.id);return said('I did not hear anything.');}
+  const s=settings(),base=laptop();let text=null,laptopWhy='';
+  if(s.engine!=='device'&&base){
+   set({...job,where:'laptop'});
+   if(await reachable(base)){const t0=Date.now();try{text=await onLaptop(base,audio);last={where:'laptop',ms:Date.now()-t0};}catch(e){laptopWhy=e.message;}}
+   else laptopWhy='your computer cannot be reached';
+   if(text==null&&s.engine==='laptop')return fail(`Not written: ${laptopWhy}. The recording is kept.`,clip);}
+  else if(s.engine==='laptop')return fail('No computer is set up for voice to text (Spirit › Settings › Voice to text). The recording is kept.',clip);
+  if(text==null){
+   if(!Engine.worker&&!Engine.page&&!settings().modelReady){
+    const yes=await new Promise(answer=>set({...job,state:'ask',answer}));
+    if(!yes)return fail('Not written yet. The recording is kept.',clip);}
+   set({...job,state:'working',where:'device',loading:Engine.worker||Engine.page?null:0});
+   try{if(!Engine.worker&&!Engine.page)await Engine.load(v=>{if(job){job.loading=v;const m=root?.querySelector('.pos-dict-msg');if(m)m.textContent=loadingText(v);}});
+    set({...job,loading:null});const t0=Date.now(),r=await Engine.run(audio);text=clean(r.text);last={where:'device',device:Engine.device,language:r.language,ms:Date.now()-t0};}
+   catch(e){Engine.stop();return fail(`Not written: ${e.message}.${laptopWhy?' (Computer: '+laptopWhy+'.)':''} The recording is kept.`,clip);}}
+  if(!text){forget(clip.id);return said('I could not make out any words.');}
+  if(!insert(job.el,job.caret,text)){forget(clip.id);clearInterval(tick);return set({...job,state:'closed',text});}
+  forget(clip.id);end();}
+
+ /* Following the cursor. */
+ function focusin(e){const t=host(e.target);if(!writable(t))return;field=t;if(!job)show();else anchor();}
+ function focusout(){setTimeout(()=>{const a=host(document.activeElement);if(writable(a)){field=a;}else if(!root?.contains(document.activeElement))field=null;if(!job)show();},0);}
+ async function boot(){
+  document.addEventListener('focusin',focusin,true);document.addEventListener('focusout',focusout,true);
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&job?.state==='recording'){e.preventDefault();e.stopPropagation();act('cancel');}},true);
+  addEventListener('scroll',soon,true);addEventListener('resize',soon);visualViewport?.addEventListener('resize',soon);visualViewport?.addEventListener('scroll',soon);
+  try{const kept=(await clips('all'))||[];kept.sort((a,b)=>a.at<b.at?1:-1);pending=kept[0]||null;}catch{}
+  const a=host(document.activeElement);if(writable(a))field=a;
+  if(field)show();}
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
+
+ /* Spirit › Settings › Voice to text. */
+ function settingsCard(){
+  const s=settings(),origin=location.origin==='null'?'*':location.origin;
+  const label=(text,input,hint)=>el('label',{class:'sp-field'},el('span',{},text),input,hint?el('small',{class:'sp-muted'},hint):null);
+  const engine=el('select',{onchange:e=>{save({engine:e.target.value});show();}},[['auto','Automatic: my computer first, this device otherwise'],['laptop','Only my computer'],['device','Only this device'],['off','Off (no microphone)']].map(([v,t])=>el('option',{value:v},t)));engine.value=s.engine;
+  const url=el('input',{value:s.laptopUrl,spellcheck:'false',placeholder:'https://<computer>.<tailnet>.ts.net:8443',onchange:e=>save({laptopUrl:e.target.value.trim()})});
+  const diag=el('p',{class:'sp-muted',role:'status'});
+  const test=btn('Test connection','test',{onclick:async()=>{const base=laptop();if(!base){diag.textContent='No address yet.';return;}diag.textContent='Checking…';diag.textContent=await reachable(base,4000)?'Your computer answers at '+base+'.':'Not reachable at '+base+'. Is whisper-server running, and (from the phone) is Tailscale on?';}});
+  const progress=el('progress',{max:1,value:0,hidden:true}),stat=el('p',{class:'sp-muted'},`Model on ${here()}: Whisper base, about ${MODEL_MB} MB, downloaded once${s.modelReady?' (downloaded)':''}. It writes in the language you speak; it is less accurate than Whisper large on your computer.`);
+  const get=btn(s.modelReady?'Check the model':'Download now','get',{onclick:async()=>{get.disabled=true;progress.hidden=false;try{await Engine.load(v=>{progress.value=v;});stat.textContent=`Model ready on ${here()} (${Engine.device==='webgpu'?'using the graphics chip':'without the graphics chip, slower'}).`;}catch(e){stat.textContent='Could not download: '+e.message;get.disabled=false;}progress.hidden=true;}});
+  return el('section',{class:'sp-card','data-pos-dictation-settings':''},el('h4',{},'Voice to text'),
+   el('p',{class:'sp-muted'},'The microphone appears in the corner of any text field you are in. What you say is written where the cursor is, in the language you speak. Nothing you say leaves your devices.'),
+   label('Write what I say with',engine),
+   label('Whisper on my computer',url,'Whisper large on your computer, reached as Spirit reaches Ollama. On the computer itself: http://localhost:8178. Leave empty to use this device only.'),
+   el('div',{class:'sp-actions'},test),diag,stat,progress,el('div',{class:'sp-actions'},get),
+   el('details',{},el('summary',{},'Set up Whisper on your computer'),el('pre',{},
+`# macOS with Homebrew (Windows and Linux: github.com/ggml-org/whisper.cpp)
+brew install whisper-cpp
+mkdir -p ~/whisper && curl -L -o ~/whisper/ggml-large-v3-turbo.bin \\
+  https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo.bin
+
+# Start it (leave it running; -l auto writes in the language you speak):
+whisper-server -m ~/whisper/ggml-large-v3-turbo.bin -l auto \\
+  --host 127.0.0.1 --port 8178 --inference-path /v1/audio/transcriptions
+# On this computer, the address is http://localhost:8178
+
+# Phone access, on the computer (Tailscale, as for Ollama):
+tailscale serve --bg --https=8443 8178
+# Then on the phone: https://<computer>.<tailnet>.ts.net:8443
+
+# large-v3-turbo is Whisper large with a faster decoder, nearly as accurate.
+# For the full large-v3, download ggml-large-v3.bin instead (slower).
+# This page's origin, if your server asks: ${origin}`)));}
+
+ return Object.freeze({settings,save,settingsCard,writable,
+  get state(){return job?.state||(root&&!root.hidden?'idle':'hidden');},
+  /* The last words written: where, and for this device's model the language it heard and how long it took. */
+  get last(){return last;},
+  /* For tests: the pieces that do not need a microphone. */
+  _test:{wav,mono16k,clean,heard,insert,caretOf,Engine,reachable,onLaptop}});
+})();
