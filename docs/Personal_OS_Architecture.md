@@ -924,6 +924,7 @@ Database changes go through `supabase/migrations` in the repository, applied to 
 - **Before restoring**, open runs, unknown steps and pending notifications are reconciled.
 - **Retention**: deleting a file removes its bytes, extractions, chunks and excerpt grants, and records what was sent to providers before deletion.
 - **Orphan cleanup**: a scheduled job lists bytes without records and records without bytes for owner review.
+- **The scheduler's own log** (migration 048, December 4, 2026): pg_cron records every run in `cron.job_run_details` and never removes them; with the worker dispatcher running every minute that was about 4.6 MB a week of the free plan's 500 MB. A daily job, `personal-os-prune-cron-log` at 04:17 UTC, keeps the last 7 days.
 - **Releases** are tagged; each release notes its migrations, and the app shows its version and the database schema version it expects.
 
 ## 16. The path from v0.9.19

@@ -26,7 +26,9 @@ try{
  const staging=createDb('staging');
  let r=migrate(staging);
  check('first run applies every migration except 007 and 010',r.code===0&&q(staging,'select count(*) from pos_migrations.applied')===String(total-2),r.out);
- check('scheduled jobs were not created',q(staging,'select count(*) from cron.job')==='0',r.out);
+ // 048's log trim is the one job created by default: it calls nothing outside the database.
+ check('worker jobs were not created',q(staging,"select count(*) from cron.job where jobname<>'personal-os-prune-cron-log'")==='0',r.out);
+ check('the cron log trim is scheduled',q(staging,"select count(*) from cron.job where jobname='personal-os-prune-cron-log'")==='1',r.out);
  r=migrate(staging);
  check('rerun applies nothing',r.code===0&&/^0 applied, \d+ already recorded/m.test(r.out),r.out);
  r=migrate(staging,['--owner-email=owner@example.com']);
