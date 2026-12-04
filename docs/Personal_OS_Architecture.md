@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.76, December 3, 2026 (a folded header peeks on hover, v0.9.118)
+**Revision:** 6.77, December 3, 2026 (Anki: import notes from text, v0.9.119)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -719,6 +719,8 @@ Companions ask questions when they need information or a decision (section 8.5).
 Spaced repetition lives in the OS as an **Anki tab** (docs/ANKI.md): the owner's decks, imported from an Anki export with every card's schedule and review history, reviewed with Anki's own v3 scheduler transcribed into the kernel (`src/kernel/anki.js`). Two note kinds, cloze and image occlusion, cover every Anki note type. The records (`anki-v1`: meta, decks, presets, notes, cards with history) follow the record substrate and sync through migration 046; media bytes stay on the device that imported them until a bucket is added. Spirit's lookups over these records (what is due, what keeps failing, what was reviewed) are a later step, once the tab has been used.
 
 The tab scrolls (v0.9.114): its panel, like every workspace panel, was `overflow:hidden`, and only the daily, Goals and Spirit panels set their own scrolling, so anything taller than the window was out of reach. `#pos-panel-anki` now scrolls like Spirit's. Test: `tests/anki-browser.cjs`.
+
+Notes can also come from text (v0.9.119): **Import text** reads Anki's own text format (headers such as `#separator:tab`, `#notetype:Cloze`, `#deck:…`; one note per line), from a file or pasted, and converts as the package import does (Basic becomes a cloze). A note with the same text is updated, not added twice; the import applies at once and its result offers Undo. Parser and records: `src/kernel/ankitext.js`; the rules in docs/ANKI.md. Choices (the owner's, 2026-12-03): a file or pasted text, into a deck chosen in the panel unless the text names one. Tests: `tests/kernel-anki-text.mjs`, `tests/anki-text-import-browser.cjs`.
 
 ### 11.5 Cost of a save (v0.9.98)
 
