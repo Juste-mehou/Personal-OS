@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.76, December 3, 2026 (a folded header peeks on hover, v0.9.118)
+**Revision:** 6.78, December 4, 2026 (the status line settles once, v0.9.120)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -800,6 +800,10 @@ The activity notes editor (a day row's "Open editor") has a **Notes** button in 
 ### 11.20 Where the day is (v0.9.116)
 
 One rule, so the owner sees at a glance whether this is today and how far the day has gone: **grey is what already happened, pale is a day not yet come, full color is today from now on.** On today's schedule each row whose end has passed is grey (no color, a little faded), and a row turns grey when its end passes, with the day list's own 30-second tick; the current row (NOW) and those after it keep full color. Any earlier day is grey throughout; any later day is pale (its colors kept, washed out). The day list marks this itself, with the same today and now it uses for NOW: `data-pos-when` on the day (past, today, future) and `data-pos-past` on an ended row of today. The Calendar does the same: in Month a past day's chips are grey, in Week a past day's blocks and today's blocks that have ended (above the red now line) are grey, from its own minute tick. All styling is in `src/day-dim.css`. Gentle on purpose: text stays readable, and a dimmed row or block is in full color while pointed at, focused or edited. Choices (the owner's, 2026-12-03): grey rather than faded or folded; past grey and future pale rather than one dim for both or a tinted page; gentle; the Calendar too; no now line in gaps and no setting. Test: `tests/day-dim-browser.cjs` (laptop and phone).
+
+### 11.21 The status line settles once (v0.9.120)
+
+A save takes 10 to 50 ms, yet every one of them turned the status line yellow ("Saving locally… Keep this tab open.", the dot with it) and the active tab's badge to "Saving…" before anything could be read: four changes in the first second after opening, and a flash after each edit. One rule now, for the three places that show a save under way (the status line, the drafts' "Saving drafts on this device…" beside it, and a workspace tab's "Saving…" badge): **a pending state shows only once it has lasted half a second** (`STAGE2_PENDING_SHOWN_AFTER` in `src/session.js`). Saved and errors show at once, as before. What is shown stays true (§12.4, honest states): until the wait is over the line keeps the last settled state, which is also what it will show next, and the browser's unload guard protects the save meanwhile. A save that does last half a second shows with the same words as before and clears the moment it lands. `src/integration.js` (`stage2Status` gates, `stage2StatusRender` draws), `src/session.js` (`renderStatus`), `src/workspaces.js` (`update`). Choices: the routine's, after Q5 went unanswered by its date (2026-12-04); nothing new on the screen, nothing removed. Test: `tests/status-calm-browser.cjs` (laptop, and a phone with the CPU 4× slower: nothing flashes at open or after a routine save; a held-back save and a held-back draft write show after 0.5 s and clear at once).
 
 ## 12. Interface
 
