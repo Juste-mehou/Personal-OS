@@ -1,4 +1,4 @@
-# Anki in the OS (v0.9.95–0.9.96, migration 046)
+# Anki in the OS (v0.9.95–0.9.96, text import v0.9.119, migration 046)
 
 The Anki tab replaces the Anki app for the owner's reviewing: the decks continue exactly where
 they were, and a review works the way it did (reveal, Again / Hard / Good / Easy with the next
@@ -45,6 +45,41 @@ The owner's real export (1,176 notes, 1,657 cards, 13,073 reviews on existing ca
 belong to deleted cards and are not imported) converts in about 80 ms in Node and 1.1 s in the
 browser including media bookkeeping; every card was checked field by field against its SQLite row
 (`tests/anki-import-real.mjs`, run when `ANKI_COLPKG` points at an export).
+
+## Import text (v0.9.119)
+
+**Import text** (Decks, and the empty tab) adds notes written one per line, from a `.txt`/`.csv`
+file or pasted, in Anki's own text format, so the same file also imports in Anki
+(docs.ankiweb.net/importing/text-files.html). `src/kernel/ankitext.js` reads it; tests in
+`tests/kernel-anki-text.mjs` and `tests/anki-text-import-browser.cjs`.
+
+- **Headers** at the top, `#key:value`: `separator` (Comma, Semicolon, Tab, Space, Pipe, Colon or the
+  character), `html`, `tags` (added to every note), `deck` (name or id; missing decks are made with
+  their parents), `notetype`, `columns` (a column named Tags, Deck or Notetype is used as such), and
+  `notetype column`, `deck column`, `tags column`, `guid column` (numbers from 1). Any other line
+  starting with `#` is a comment.
+- **Fields**: split by the separator; a field in double quotes may hold the separator and newlines,
+  `""` is a quote; a quote that does not close is an ordinary character. Without a separator header:
+  tabs when the text has any, commas for a `.csv`, otherwise each line is one field (a sentence with
+  commas stays one cloze).
+- **Notes**: every note is a cloze, converted as the package import converts: Cloze keeps its text
+  and the other fields become the extra; Basic becomes `front<br>{{c1::back}}`; Basic (and reversed)
+  becomes `{{c1::A}}<br>{{c2::B}}`; optional reversed only when its third field is filled. Without a
+  notetype, a line with `{{c1::…}}` is a cloze and a line with a back is a Basic. Image occlusion is
+  refused (it needs its image: import a package). A line under `#notetype:Cloze` without a deletion
+  is skipped, as in Anki.
+- **Text** is plain unless `#html:true` (or, without the header, the text uses HTML tags): `<`, `>`
+  and `&` show as typed, and a newline in a quoted field is a line break.
+- **Deck**: the one named in the text, else the one chosen in the panel.
+- **Twice**: a note with the same text (however it was written, in the editor or imported) is not
+  added again; it takes the line's extra and tags (tags are joined, never removed) and keeps its
+  cards and their schedule, as Anki updates a duplicate.
+- **On screen**: a file fills the box, so what is imported is what is shown; the line under the box
+  says how many notes and cards Import will add, the deck named in the text, and which lines are
+  skipped and why. Import applies at once (undo instead of confirm); the result card says what was
+  added, updated and skipped, with **Undo**, which removes what the import added and gives an
+  updated note its earlier extra and tags back unless it was edited since. New cards come after the
+  last new card, in the order of the lines.
 
 ## The screen
 

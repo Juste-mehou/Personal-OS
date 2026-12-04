@@ -177,6 +177,20 @@ const PersonalOSAnki=(()=>{
   write(patch,[],{now:true});return id;}
  function deleteNote(noteId){const m=model();write({},['note:'+noteId,...(m.cardsByNote.get(noteId)||[]).map(c=>'card:'+c.id)],{now:true});}
 
+ /* ---- Text import (v0.9.119): Anki's text format, from a file or pasted (src/kernel/ankitext.js) ----
+    Applies at once; the result offers Undo, which removes what the import added and gives an updated
+    note its earlier extra and tags back, unless the note was edited since. */
+ async function importText(text,{deckId,fileName=''}={}){ensureBase();const m=model(),stamp=now();
+  const r=K.ankiTextRecords(K.ankiParseText(text,{fileName}),{notes:m.notes,cards:m.cards,decks:m.decks},{deckId,nowMs:stamp,presetId:m.presets.has('1')?'1':[...m.presets.keys()][0]||'1'});
+  const n=Object.keys(r.patch).length;
+  if(n>900&&typeof stage2Sync!=='undefined'&&stage2Sync?.expectBulk)await stage2Sync.expectBulk(n+8,'Anki text import');
+  if(n)write(r.patch,[],{now:true});
+  const decks=[...new Set(Object.entries(r.patch).filter(([k])=>k.startsWith('note:')).map(([,v])=>v.deckId))].map(id=>model().deckById.get(id)?.name).filter(Boolean);
+  return {...r.report,decksUsed:decks,previous:r.previous,stamp};}
+ function undoText(result){const m=model(),restore={},gone=[];
+  for(const [k,v] of Object.entries(result.previous)){if(v===undefined)gone.push(k);else if(m.notes.get(k.slice(5))?.modified===result.stamp)restore[k]=v;}
+  write(restore,gone,{now:true});}
+
  /* ---- Deck operations ---- */
  const subtree=(m,deck)=>m.decks.filter(d=>d.name===deck.name||d.name.startsWith(deck.name+'::'));
  // Rename a deck and its subdecks (a new parent path moves it under another deck).
@@ -266,7 +280,7 @@ const PersonalOSAnki=(()=>{
   return {blob:zipStore(files),notes:notes.length,cards:cards.length,media:i,missing,name:deck.name.split('::').pop().replace(/[\\/:*?"<>|]+/g,'_')+'.apkg'};}
 
  /* ---- The screen ---- */
- const UI={host:null,view:'decks',launcher:null,deckId:null,search:'',editor:null,importing:null,lastResult:null,
+ const UI={host:null,view:'decks',launcher:null,deckId:null,search:'',editor:null,importing:null,lastResult:null,lastText:null,
   icon(){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.7');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');const p=document.createElementNS(svg.namespaceURI,'path');p.setAttribute('d','M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7m4 4h8m-8 4h5');svg.append(p);return svg;},
   install(){const nav=document.querySelector('.pos-launchers');if(nav&&!this.launcher){this.launcher=stage2Workspaces.utility(nav,'Anki','anki',()=>this.open());this.launcher.classList.add('pos-launcher','ak-launcher');this.launcher.querySelector('svg')?.replaceWith(this.icon());}},
   open(view){if(view)this.view=view;if(!this.host){this.host=h('div',{class:'ak-shell'});this.host.addEventListener('keydown',e=>this.keys(e));}
@@ -280,7 +294,7 @@ const PersonalOSAnki=(()=>{
    if(this.view==='review')this.renderReview(body);else if(this.view==='browse')this.renderBrowse(body);else this.renderDecks(body);
    if(hadFocus)(this.host.querySelector('.ak-review')||this.host.querySelector('.ak-search input')||this.host.querySelector('.ak-tabs [aria-current=true]'))?.focus({preventScroll:true});},
   /* Decks: the tree with today's counts; tap a deck to study it. */
-  renderDecks(body){const m=model();if(!m.meta||!m.cards.length){body.append(h('div',{class:'ak-card'},h('h4',{text:'Bring your Anki collection here'}),h('p',{class:'ak-muted',text:'In Anki: sync, then File › Export › Anki Collection Package (.colpkg), with "Include media" ticked if your cards have images or sounds. Every card keeps its due date, interval and review history. Importing the same collection again merges; nothing is counted twice.'}),this.importButton()));}
+  renderDecks(body){const m=model();if(this.lastText)body.append(this.textResultCard(this.lastText));if(!m.meta||!m.cards.length){body.append(h('div',{class:'ak-card'},h('h4',{text:'Bring your Anki collection here'}),h('p',{class:'ak-muted',text:'In Anki: sync, then File › Export › Anki Collection Package (.colpkg), with "Include media" ticked if your cards have images or sounds. Every card keeps its due date, interval and review history. Importing the same collection again merges; nothing is counted twice.'}),this.importButton(),h('p',{class:'ak-muted',text:'Or add notes written as text, one per line, from a file or pasted.'}),h('button',{type:'button',onclick:()=>this.textImport(),text:'Import text'})));}
    if(!m.cards.length)return;
    /* An import made before sync knew about bulk changes leaves sync paused: offer to send it now. */
    const sync=typeof stage2Sync!=='undefined'?stage2Sync:null;
@@ -301,7 +315,7 @@ const PersonalOSAnki=(()=>{
      h('button',{type:'button',class:'ak-gear','aria-label':'Actions for '+d.name,'aria-haspopup':'menu',onclick:e=>this.deckMenu(e.currentTarget,d)},'⚙'));
     if(!total)row.classList.add('ak-deck-done');rows.append(row);}
    body.append(rows);
-   const tools=h('div',{class:'ak-tools'},h('button',{type:'button',onclick:()=>this.openEditor(null),text:'+ Add card'}),this.importButton('Import another export'),h('button',{type:'button',onclick:()=>this.deckDialog(),text:'New deck'}));
+   const tools=h('div',{class:'ak-tools'},h('button',{type:'button',onclick:()=>this.openEditor(null),text:'+ Add card'}),h('button',{type:'button',onclick:()=>this.textImport(),text:'Import text'}),this.importButton('Import another export'),h('button',{type:'button',onclick:()=>this.deckDialog(),text:'New deck'}));
    body.append(tools);
    if(this.lastResult){body.append(this.resultCard(this.lastResult));}},
   collapsed(){try{return new Set(JSON.parse(localStorage.getItem('pos:anki:collapsed')||'[]'));}catch{return new Set();}},
@@ -316,6 +330,43 @@ const PersonalOSAnki=(()=>{
     `Media: ${r.media.stored} files stored on this device`+(r.media.missing?`, ${r.media.missing} referenced files not in the package`+(r.media.missingNames.length?' ('+r.media.missingNames.join(', ')+(r.media.missing>10?', …':'')+')':'')+'. Export again with "Include media" to bring them.':'.')];
    if(r.report.skipped.length)lines.push('Notes: '+r.report.skipped.slice(0,5).join(' · ')+(r.report.skipped.length>5?' · and '+(r.report.skipped.length-5)+' more':''));
    return h('div',{class:'ak-card ak-result',role:'status'},h('h4',{text:'Import'}),...lines.map(l=>h('p',{text:l})),h('button',{type:'button',onclick:()=>{this.lastResult=null;this.render();},text:'Dismiss'}));},
+  /* Import text (v0.9.119): a deck, then a file or pasted lines in Anki's text format. A file fills the
+     box, so what is imported is always what is shown; the line under the box says what Import will add. */
+  textImport(){ensureBase();const m=model();let fileName='',parsed=null,timer=0;
+   const dlg=h('div',{class:'ak-editor',role:'dialog','aria-modal':'true','aria-label':'Import text',tabIndex:-1}),panel=h('div',{class:'ak-editor-panel ak-text-import'});dlg.append(panel);
+   const chosen=[this.deckId,m.meta?.currentDeck].find(id=>id&&m.deckById.has(id))||m.decks[0]?.id||'1';
+   const deckSel=h('select',{'aria-label':'Deck'});for(const d of m.decks)deckSel.append(h('option',{value:d.id,selected:d.id===chosen,text:d.name}));
+   const area=h('textarea',{rows:10,spellcheck:false,'aria-label':'Notes',placeholder:'#separator:tab\n#notetype:Cloze\nThe {{c1::mitochondria}} makes ATP.\tExtra, shown on the back\n\nOr a Basic card: front, a tab, then the back.'});
+   const input=h('input',{type:'file',accept:'.txt,.csv,.tsv,text/plain,text/csv,text/tab-separated-values',style:'display:none','aria-label':'Text file'}),fileLabel=h('span',{class:'ak-muted'});
+   const summary=h('p',{class:'ak-muted ak-text-summary',role:'status','aria-live':'polite'}),message=h('p',{class:'ak-error',role:'alert'}),go=h('button',{type:'button',class:'ak-primary',disabled:true,text:'Import'});
+   const plural=(n,w)=>n+' '+w+(n===1?'':'s');
+   const check=()=>{clearTimeout(timer);parsed=area.value.trim()?K.ankiParseText(area.value,{fileName}):null;go.disabled=!parsed?.notes.length;if(!parsed){summary.textContent='';return;}
+    const cards=parsed.notes.reduce((k,n)=>k+K.ankiClozeNumbers(n.text).length,0),parts=[plural(parsed.notes.length,'note')+', '+plural(cards,'card')];
+    if(parsed.deck)parts.push('into '+(model().deckById.get(parsed.deck)?.name||parsed.deck)+', named in the text');
+    if(parsed.skipped.length)parts.push(plural(parsed.skipped.length,'line')+' skipped: '+parsed.skipped.slice(0,3).map(x=>'line '+x.line+', '+x.reason).join('; ')+(parsed.skipped.length>3?'; …':''));
+    summary.textContent=parts.join(' · ');};
+   area.oninput=()=>{clearTimeout(timer);timer=setTimeout(check,150);};
+   input.onchange=async()=>{const f=input.files?.[0];if(!f)return;fileName=f.name;fileLabel.textContent=f.name;area.value=await f.text();check();};
+   const run=async()=>{check();if(!parsed?.notes.length)return;go.disabled=true;
+    try{this.lastText=await importText(area.value,{deckId:deckSel.value,fileName});this.lastResult=null;this.closeEditor();this.view='decks';this.render();}catch(e){message.textContent=e.message||String(e);go.disabled=false;}};
+   go.onclick=run;
+   panel.append(h('div',{class:'ak-editor-head'},h('strong',{text:'Import text'}),h('button',{type:'button',class:'ak-close','aria-label':'Close',onclick:()=>this.closeEditor(),text:'×'})),
+    h('label',{},'Into deck',deckSel),
+    h('p',{class:'ak-muted',text:'One note per line, in Anki’s text format, so the same file also imports in Anki. A line with {{c1::…}} becomes a cloze note; front, a tab, then the back becomes a Basic card. A #deck: line takes the notes to that deck. A note already here with the same text is updated, not added twice.'}),
+    h('div',{class:'ak-text-file'},h('button',{type:'button',onclick:()=>input.click(),text:'Choose a file'}),input,fileLabel),
+    h('label',{},'Notes (from the file, or pasted)',area),summary,message,
+    h('div',{class:'ak-editor-actions'},h('span',{style:'flex:1'}),h('button',{type:'button',onclick:()=>this.closeEditor(),text:'Cancel'}),go));
+   dlg.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();this.closeEditor();}if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();run();}});
+   this.editor=dlg;this.host.append(dlg);area.focus();},
+  textResultCard(r){const dismiss=h('button',{type:'button',onclick:()=>{this.lastText=null;this.render();},text:'Dismiss'});
+   if(r.undone)return h('div',{class:'ak-card ak-result',role:'status'},h('p',{text:'The text import was undone.'}),h('div',{class:'ak-tools'},dismiss));
+   const n=(k,w)=>k+' '+w+(k===1?'':'s'),lines=[r.added?`Added ${n(r.added,'note')} (${n(r.cards,'card')}) to ${r.decksUsed.join(', ')}.`:'No new notes.'];
+   if(r.decks.length)lines.push((r.decks.length===1?'New deck: ':'New decks: ')+r.decks.join(', ')+'.');
+   if(r.updated)lines.push(`${n(r.updated,'note')} already here took the extra or tags from the text; their cards keep their schedule.`);
+   if(r.unchanged)lines.push(`${n(r.unchanged,'line')} matched a note already here and changed nothing.`);
+   if(r.skipped.length)lines.push(`Skipped ${n(r.skipped.length,'line')}: `+r.skipped.slice(0,5).map(x=>'line '+x.line+' ('+x.reason+')').join(', ')+(r.skipped.length>5?', …':'')+'.');
+   const undo=r.added||r.updated||r.decks.length?h('button',{type:'button',onclick:()=>{undoText(r);this.lastText={undone:true};this.render();},text:'Undo'}):null;
+   return h('div',{class:'ak-card ak-result',role:'status'},h('h4',{text:'Import text'}),...lines.map(l=>h('p',{text:l})),h('div',{class:'ak-tools'},undo,dismiss));},
   study(deckId){this.deckId=deckId;Session.start(deckId);this.view='review';this.render();const area=this.host.querySelector('.ak-review');area?.focus({preventScroll:true});},
   /* Review: the card, reveal, the four answers with their intervals, undo, edit. */
   renderReview(body){const s=Session.active,m=model();if(!s){this.view='decks';return this.renderDecks(body);}
@@ -453,6 +504,6 @@ const PersonalOSAnki=(()=>{
    if(!writing&&repo().info().revision!==ownRevision&&!pending.size&&UI.host&&stage2Workspaces.isActive('anki')&&!UI.editor){const had=UI.host.contains(document.activeElement);if(Session.active)Session.refresh();UI.render();if(had)UI.host.querySelector('.ak-review')?.focus({preventScroll:true});}}catch{}});}
   catch(e){console.warn('Anki could not start',e);}}
  start();
- return {open:v=>UI.open(v),model,timing:()=>timing(model()),Session,importPackage,saveNote,deleteNote,renameDeck,deleteDeck,exportDeck,savePreset,moveCard,resetDeck,Media,write,flush,svgMasks,get ui(){return UI;}};
+ return {open:v=>UI.open(v),model,timing:()=>timing(model()),Session,importPackage,importText,undoText,saveNote,deleteNote,renameDeck,deleteDeck,exportDeck,savePreset,moveCard,resetDeck,Media,write,flush,svgMasks,get ui(){return UI;}};
 })();
 window.PersonalOSAnki=PersonalOSAnki;

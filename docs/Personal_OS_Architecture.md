@@ -720,6 +720,8 @@ Spaced repetition lives in the OS as an **Anki tab** (docs/ANKI.md): the owner's
 
 The tab scrolls (v0.9.114): its panel, like every workspace panel, was `overflow:hidden`, and only the daily, Goals and Spirit panels set their own scrolling, so anything taller than the window was out of reach. `#pos-panel-anki` now scrolls like Spirit's. Test: `tests/anki-browser.cjs`.
 
+Notes can also come from text (v0.9.119): **Import text** reads Anki's own text format (headers such as `#separator:tab`, `#notetype:Cloze`, `#deck:…`; one note per line), from a file or pasted, and converts as the package import does (Basic becomes a cloze). A note with the same text is updated, not added twice; the import applies at once and its result offers Undo. Parser and records: `src/kernel/ankitext.js`; the rules in docs/ANKI.md. Choices (the owner's, 2026-12-03): a file or pasted text, into a deck chosen in the panel unless the text names one. Tests: `tests/kernel-anki-text.mjs`, `tests/anki-text-import-browser.cjs`.
+
 ### 11.5 Cost of a save (v0.9.98)
 
 A commit compares and copies only the keys written and tells listeners which collections changed; the pump re-encodes only those collections (encoding is separable by collection) and writes only their rows; an idle sync pass touches one row. Listeners (the legacy screen's stored-state hook, Spirit, Anki) return early for events that do not touch what they read. Measurements and the remaining list: docs/PERFORMANCE.md.

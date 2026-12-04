@@ -73,3 +73,6 @@
 .ak-menu button{font:13px var(--font);text-align:left;padding:8px 12px;border:0;border-radius:4px;background:transparent;color:var(--text);cursor:pointer}.ak-menu button:hover,.ak-menu button:focus-visible{background:var(--bg2);outline:none}.ak-menu .ak-danger{color:var(--red-tc)}
 .ak-editor .ak-cloze-tools select{flex:1}
 .ak-move{min-width:260px;gap:8px;padding:10px}.ak-move p{margin:0}.ak-move select{font:13px var(--font);border:1px solid var(--border2);border-radius:var(--rad);background:var(--bg);color:var(--text);padding:4px}.ak-move .ak-editor-actions{justify-content:flex-end}.ak-move .ak-primary{background:#2d7ff9;border-color:#2d7ff9;color:#fff}
+
+/* Import text (v0.9.119): the file row, and the notes box in a monospace face so tabs and fields line up. */
+.ak-text-file{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.ak-text-import textarea{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre;overflow:auto;tab-size:4}.ak-text-summary{margin:0;min-height:1.5em;font-size:12.5px}@media(max-width:600px){.ak-text-import textarea{white-space:pre-wrap}}
