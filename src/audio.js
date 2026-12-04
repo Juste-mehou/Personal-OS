@@ -2,7 +2,8 @@
 let stage2AudioError='';
 function stage2AudioContext() {
   try {
-    if(navigator.audioSession) navigator.audioSession.type='playback';
+    // Not while the microphone records (v0.9.121): 'playback' would end the capture on an iPhone.
+    if(navigator.audioSession&&navigator.audioSession.type!=='play-and-record') navigator.audioSession.type='playback';
   } catch {} // Experimental API; older browsers use their default session.
   try {
     if(!sn || sn.state==='closed') {

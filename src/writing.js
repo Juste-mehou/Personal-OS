@@ -4,11 +4,13 @@
    lasts while the focus stays in a writing place, until a minute passes without typing (or the page is
    hidden). Work that can wait (Spirit's jobs and refreshes) asks hold(fn): while the owner writes it
    returns true and fn runs once, in idle time, when writing ends; otherwise it returns false and the
-   caller goes on. While writing, <html> carries data-pos-writing (CSS pauses Spirit's halo). */
+   caller goes on. While writing, <html> carries data-pos-writing (CSS pauses Spirit's halo).
+   Speaking counts as writing (v0.9.121): while the microphone records or its words are being written,
+   speaking(true) holds writing on whatever the focus does; speaking(false) hands back to the rules above. */
 const PersonalOSWriting=(()=>{
  const HOLD=60000,NOT_TEXT=new Set(['checkbox','radio','range','button','submit','reset','file','color','image','hidden']);
  const SKIP_KEYS=new Set(['Tab','Escape','Shift','Control','Alt','Meta','CapsLock']);
- let on=false,lastKey=0,timer=null;const waiting=new Set();
+ let on=false,lastKey=0,timer=null,talking=false;const waiting=new Set();
  const place=el=>{
   if(!el||el.nodeType!==1||el.closest('.sp-shell, section.sp-day'))return false;
   if(el.isContentEditable)return true;
@@ -20,6 +22,7 @@ const PersonalOSWriting=(()=>{
  const release=()=>idle(()=>{if(on)return;const fns=[...waiting];waiting.clear();for(const fn of fns){try{fn();}catch(error){console.warn('After writing',error);}}});
  function check(){
   clearTimeout(timer);timer=null;if(!on)return;
+  if(talking){timer=setTimeout(check,5000);return;}
   const left=HOLD-(Date.now()-lastKey);
   if(left>0&&document.visibilityState!=='hidden'&&place(document.activeElement)){timer=setTimeout(check,left+50);return;}
   mark(false);release();}
@@ -40,6 +43,7 @@ const PersonalOSWriting=(()=>{
   /* True while the owner writes: fn then runs once when writing ends (the same fn is queued once). */
   hold(fn){if(!on)return false;waiting.add(fn);return true;},
   drop(fn){waiting.delete(fn);},
+  speaking(value){talking=!!value;lastKey=Date.now();if(talking&&!on)mark(true);if(on){clearTimeout(timer);timer=setTimeout(check,talking?5000:HOLD+50);}},
   check,place,
   get holdMs(){return HOLD;}});
 })();
