@@ -22,12 +22,27 @@ function stage2DownloadUnsaved() {
     values:data,warnings:['Recovery export includes changes not yet saved to the database. Import through Data & migration.']},null,2),
     'personal-os-unsaved-recovery.json','application/json');
 }
+// A save under way is shown only once it has lasted STAGE2_PENDING_SHOWN_AFTER (session.js; v0.9.120):
+// a routine save takes 10-50 ms, so the line and its dot would flash yellow and settle before they could
+// be read. Saved and errors show at once. What is shown is always true: until the wait is over the line
+// keeps the last settled state, and the browser's unload guard protects the save meanwhile.
+let stage2StatusWait=null;
 function stage2Status() {
+  const repository=stage2Repository, status=document.getElementById('stage2-status');
+  const state=repository.error?'error':repository.pending?'pending':'saved';
+  if(state==='pending'&&status.dataset.state!=='pending'){
+    if(!stage2StatusWait)stage2StatusWait=setTimeout(()=>{stage2StatusWait=null;if(stage2Repository.pending&&!stage2Repository.error)stage2StatusRender('pending');},STAGE2_PENDING_SHOWN_AFTER);
+    stage2Session?.renderStatus(status);stage2Workspaces?.update();return;
+  }
+  clearTimeout(stage2StatusWait);stage2StatusWait=null;
+  stage2StatusRender(state);
+}
+function stage2StatusRender(state) {
   const repository=stage2Repository, status=document.getElementById('stage2-status');
   status.replaceChildren();
   const text=document.createElement('span');
   text.textContent=repository.error ? 'Not saved · '+repository.error.message : repository.pending ? 'Saving locally… Keep this tab open.' : 'Saved locally · '+(stage2Sync?.status||'Not connected')+(stage2Sync?.elsewhere&&stage2Sync.status==='Up to date'?' · another device moved':'');
-  status.dataset.state=repository.error?'error':repository.pending?'pending':'saved'; status.append(text);
+  status.dataset.state=state; status.append(text);
   stage2Session?.renderStatus(status);
   const root=document.getElementById('root'); root.inert=!!repository.error;
   stage2Workspaces?.update();

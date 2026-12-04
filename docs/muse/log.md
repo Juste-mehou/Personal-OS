@@ -2,6 +2,27 @@
 
 Newest day first. A short copy of the running report kept in the Claude project "OS" (`claude/muse/log.md`, with `questions.md` and `backlog.md`). Muse is Meta's personal AI agent app (September 2026); it is a lens for ideas, never a template: Personal OS is local-first, owner-owned and calm.
 
+## 2026-12-04 — angle 2: approvals, trust and evidence
+
+**State**: PR #132 merged (accepted, no comments). No answers anywhere (PR comments, the questions doc, `docs/muse/answers.md`); Q1–Q6 and P1 still open. Main is v0.9.118; Juste's open #139 takes v0.9.119, so today is v0.9.120 / §11.21. The questions doc now lives with the log in one Claude Doc (moved 2026-12-03).
+
+**Findings**
+- Meta's own security write-up (via DeepLearning.AI, Sept 18): Sentinel checks every outbound request against the permissions set, and when it needs a decision the request "appears as a system dialog rather than as a message in the conversation", so injected text cannot manufacture approval; an approval is tied to one connector and one purpose, limited to a single action, session, task or time span. https://www.deeplearning.ai/the-batch/how-to-secure-agents-for-the-masses
+- Users choose per service what Muse may do (read email without sending); Muse keeps an activity history the owner can review; memory can be asked to "forget"; no source describes how it shows evidence or marks an inference (uncertain). https://www.fullstack.com/blog/inside-metas-muse-permissions-tools-and-personal-ai
+- Inc. (Sept 23): Muse sent notifications about Messages the author had declined access to, then "gave an explanation he calls made up"; Meta's answer was a technical explanation and "That's on us". The author's point: "a permission dialog isn't the same as user expectations", and explaining after the fact does not answer whether the user expected it. https://inc.com/jason-aten/meta-keeps-apologizing-for-muse-its-explanations-miss-the-point-entirely/91409363
+- Meta's safety post is at muse.ai/blog (redirect from research.meta.ai); not fetched this run.
+- Last 7 days: Muse Charm on sale at $299 (Dec 2); Bloomberg (Dec 3) reports Meta weighing a phone-like device built around Muse; a South Korea launch this month. https://qz.com/meta-muse-charm-ai-pendant-299-sale-120226 ; https://www.bloomberg.com/news/articles/2026-12-03/meta-considers-phone-like-device-in-hardware-constellation-built-around-muse ; https://borecraft.com/2026/12/03/metas-muse-to-launch-in-south-korea-this-month-shaking-up-ai-agent-market/
+
+**App walk** (built app, laptop and phone with the CPU 4× slower, status changes recorded): at open the status line went saved → pending (17 ms laptop, 51 ms phone) → saved, then "Saving drafts on this device…" for 45–77 ms, twice; every routine save flashed yellow for 6–14 ms and the Daily schedule tab's badge said "Saving…" for as long.
+
+**Candidates** (category; impact − effort): the status line settles once (1; 3−1=2) → built, Q5's date reached; pill's place held (1; 1); hourglass confirm → undo note (2; 1, Q6 open, not blocking); a Spirit inference that names its source in Activity (3; audit first). Category 1 had an unblocked candidate, so category 1 today.
+
+**Built**: v0.9.120, PR #140, branch `muse/2026-12-04-status-line-calm`. One rule for the three places that show a save under way (status line, drafts' words, a tab's "Saving…" badge): a pending state shows only once it has lasted half a second; saved and errors at once; what is shown stays true. `src/integration.js`, `src/session.js`, `src/workspaces.js`; test `tests/status-calm-browser.cjs`. Nothing for Juste to run.
+
+**Answers integrated**: none (Q5 built on its recommendation after its date). **Questions**: 1 new (Q7, lesson from the Inc. piece: what the app should say when Spirit cannot explain a change).
+
+**Tomorrow** (angle 3, proactivity and presence): address comments if any; else the pill's place held (1) or the hourglass's confirm → undo note (2) if Q6 is answered.
+
 ## 2026-12-03 — angle 1: interaction economy
 
 **State**: PR #128 merged (accepted, no comments); Q1–Q5 and P1 still unanswered. Main is v0.9.112 after Juste's #131 (time stub, §11.17), so today's work is v0.9.113 / §11.18.
