@@ -8,7 +8,9 @@
    A recording is kept on this device until its words are in the field: a crash, a failed attempt or a
    closed field loses nothing (Try again, Write it here, Copy text). While the microphone records or
    writes, Spirit waits as it does for typing (PersonalOSWriting.speaking). Settings: Spirit › Settings
-   › Voice to text, per device. */
+   › Voice to text, per device.
+   Read aloud (v0.9.122): in an editor (long notes, text boxes; not one-line fields) the corner also holds a
+   🔊, which reads the selection or the whole text with PersonalOSSpeech (src/speech.js), and ■ stops it. */
 const PersonalOSDictation=window.PersonalOSDictation=(()=>{
  const KEY='pos:dictation:v1',LAB='pos:dictation:lab',DB='personal-os-dictation',RATE=16000,MAX_MS=10*60000,IDLE_MS=2*60000;
  const LIB='https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist/transformers.min.js',MODEL='onnx-community/whisper-base',MODEL_MB=120;
@@ -30,6 +32,12 @@ const PersonalOSDictation=window.PersonalOSDictation=(()=>{
   if(el.tagName==='TEXTAREA')return !el.readOnly&&!el.disabled;
   if(el.tagName==='INPUT')return !el.readOnly&&!el.disabled&&TEXT.has((el.getAttribute('type')||'').toLowerCase())&&!/^(numeric|decimal|tel|email|url|none)$/.test(el.inputMode||'')&&el.offsetWidth>=90;
   return false;};
+
+ /* Read aloud is for editors: places with paragraphs to hear, not one-line fields. */
+ const editor=el=>!!el&&(el.isContentEditable||el.tagName==='TEXTAREA');
+ const speech=()=>window.PersonalOSSpeech;
+ const micOn=()=>settings().engine!=='off'&&supported();
+ const readOn=el=>editor(el)&&!!speech()?.enabled();
 
  /* The cursor, kept when the microphone starts, and the words put there when they are ready. */
  const BLOCK='p,div,li,h1,h2,h3,h4,h5,h6,blockquote,pre,td';
@@ -158,10 +166,12 @@ const PersonalOSDictation=window.PersonalOSDictation=(()=>{
  /* The microphone itself. */
  let root=null,field=null,job=null,pending=null,tick=null,raf=0,last=null,placed='';
  const SVG='<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 1 0-7 0v6A3.5 3.5 0 0 0 12 15Zm6-3.5a1 1 0 1 0-2 0 4 4 0 0 1-8 0 1 1 0 1 0-2 0 6 6 0 0 0 5 5.91V20H8.5a1 1 0 1 0 0 2h7a1 1 0 1 0 0-2H13v-2.59A6 6 0 0 0 18 11.5Z"/></svg>';
+ const SPEAKER='<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M11.4 4.2a1 1 0 0 1 .6.9v13.8a1 1 0 0 1-1.65.76L6.1 16H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1h2.1l4.25-3.66a1 1 0 0 1 1.05-.14Z"/><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M15.2 9a4.2 4.2 0 0 1 0 6M17.8 6.4a7.8 7.8 0 0 1 0 11.2"/></svg>';
  const el=(tag,attrs={},...kids)=>{const n=document.createElement(tag);for(const [k,v] of Object.entries(attrs)){if(k==='html')n.innerHTML=v;else if(k.startsWith('on'))n[k]=v;else if(v!=null&&v!==false)n.setAttribute(k,v===true?'':v);}n.append(...kids.flat().filter(x=>x!=null&&x!==false));return n;};
  const btn=(label,act,extra={})=>el('button',{type:'button','data-act':act,...extra},label);
  const clock=ms=>{const s=Math.floor(ms/1000);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
  const loadingText=v=>settings().modelReady?'Loading the voice model…':`Getting the voice model (once)… ${Math.round(v*100)}%`;
+ const voiceLoading=v=>speech()?.settings().modelReady?'Loading the reading voice…':`Getting the reading voice (once)… ${Math.round(v*100)}%`;
  function anchor(){
   const target=job?.el?.isConnected?job.el:field;if(!root||root.hidden)return;
   const vv=window.visualViewport,vt=vv?vv.offsetTop:0,vh=vv?vv.height:innerHeight;
@@ -180,7 +190,7 @@ const PersonalOSDictation=window.PersonalOSDictation=(()=>{
  const soon=()=>{if(!raf)raf=requestAnimationFrame(()=>{raf=0;anchor();});};
  let watched=null,follow=null;const sizes=typeof ResizeObserver==='function'?new ResizeObserver(()=>soon()):null;
  function show(){
-  const s=settings(),on=!!field&&s.engine!=='off'&&supported();
+  const on=!!field&&(micOn()||readOn(field));
   if(!job&&!on){if(root)root.hidden=true;sizes?.disconnect();watched=null;clearInterval(follow);follow=null;return;}
   if(!root)build();
   /* The page can move under the field without a scroll (a form restored, a row added above): look again now and then while shown. */
@@ -200,8 +210,13 @@ const PersonalOSDictation=window.PersonalOSDictation=(()=>{
   root.addEventListener('pointerup',e=>{const b=e.target.closest('button');if(b&&b===pressed){e.preventDefault();act(b.dataset.act);}pressed=null;});
   root.addEventListener('click',e=>{const b=e.target.closest('button');if(b&&e.detail===0)act(b.dataset.act);});}
  function render(){
-  const state=job?.state||'idle';root.dataset.state=state;root.toggleAttribute('data-long',['error','ask','pending','closed'].includes(state));let kids;
-  if(state==='idle')kids=[el('button',{type:'button',class:'pos-dict-mic','data-act':pending?'pending':'start','aria-label':pending?'Speak instead of typing (an earlier recording is waiting)':'Speak instead of typing',title:pending?'An earlier recording is waiting':'Speak instead of typing',html:SVG}),pending?el('span',{class:'pos-dict-dot','aria-hidden':'true'}):null];
+  const state=job?.state||'idle';root.dataset.state=state;root.toggleAttribute('data-long',['error','ask','pending','closed','voice-ask'].includes(state));let kids;
+  if(state==='idle'){const who=field&&speech()?.selected(field)?'Read the selection aloud':'Read aloud';
+   kids=[readOn(field)?el('button',{type:'button',class:'pos-dict-read','data-act':'read','aria-label':who,title:who,html:SPEAKER}):null,
+    micOn()?el('button',{type:'button',class:'pos-dict-mic','data-act':pending?'pending':'start','aria-label':pending?'Speak instead of typing (an earlier recording is waiting)':'Speak instead of typing',title:pending?'An earlier recording is waiting':'Speak instead of typing',html:SVG}):null,micOn()&&pending?el('span',{class:'pos-dict-dot','aria-hidden':'true'}):null];}
+  else if(state==='reading')kids=job.speaking?[el('span',{class:'pos-dict-wave','aria-hidden':'true'},el('i'),el('i'),el('i')),el('span',{class:'pos-dict-msg',role:'status'},'Reading'),btn('■','stop-read',{'aria-label':'Stop reading',title:'Stop reading (Escape)'})]
+   :[el('span',{class:'pos-dict-spin','aria-hidden':'true'}),el('span',{class:'pos-dict-msg',role:'status'},job.loading!=null?voiceLoading(job.loading):'Getting ready…'),btn('■','stop-read',{'aria-label':'Stop reading',title:'Stop reading (Escape)'})];
+  else if(state==='voice-ask')kids=[el('span',{class:'pos-dict-msg'},`The reading voice for ${here()} (about ${job.mb} MB) downloads once, then reads offline.`),btn('Download','voice-yes',{class:'pos-dict-go'}),btn('Not now','voice-no',{title:'Read with this device\'s own voice this time'})];
   else if(state==='recording')kids=[el('span',{class:'pos-dict-rec','aria-hidden':'true'}),el('span',{class:'pos-dict-time',role:'timer'},clock(Date.now()-job.started)),btn('Done','done',{class:'pos-dict-go','aria-label':'Done speaking: write it'}),btn('✕','cancel',{'aria-label':'Stop without writing',title:'Stop without writing'})];
   else if(state==='ask')kids=[el('span',{class:'pos-dict-msg'},`The voice model for ${here()} (about ${MODEL_MB} MB) downloads once, then works offline.`),btn('Download','download',{class:'pos-dict-go'}),btn('Not now','later')];
   else if(state==='working')kids=[el('span',{class:'pos-dict-spin','aria-hidden':'true'}),el('span',{class:'pos-dict-msg',role:'status'},job.loading!=null?loadingText(job.loading):`Writing… (${job.where==='laptop'?'your computer':here()})`)];
@@ -228,6 +243,9 @@ const PersonalOSDictation=window.PersonalOSDictation=(()=>{
    else if(what==='discard'){if(job?.clip)forget(job.clip.id);end();}
    else if(what==='copy'){try{await navigator.clipboard.writeText(job.text);}catch{}said('Copied. Paste it where you like.');}
    else if(what==='download'||what==='later')job?.answer?.(what==='download');
+   else if(what==='read')read();
+   else if(what==='stop-read'){job?.reader?.stop();end();}
+   else if(what==='voice-yes'||what==='voice-no'){const answer=job?.answer;set({...job,state:'reading',answer:null,loading:what==='voice-yes'?0:null});answer?.(what==='voice-yes');}
   }catch(e){console.warn('Dictation',e);fail(String(e?.message||e),job?.clip);}}
  async function start(){
   const target=field,caret=caretOf(target);set({state:'recording',el:target,caret,started:Date.now()});
@@ -241,6 +259,20 @@ const PersonalOSDictation=window.PersonalOSDictation=(()=>{
   const ms=Date.now()-job.started;set({...job,state:'working'});
   const blob=await job.rec.stop(),clip={id:'clip-'+Date.now().toString(36),blob,ms,at:new Date().toISOString()};
   job.clip=clip;await keep(clip);await write();}
+ /* Read the selection, or the whole field. Called in the tap (a phone plays sound only after one). */
+ function read(){
+  const target=field;if(!target||!speech())return;const text=speech().textOf(target);
+  if(!text.trim())return said('Nothing to read here.');
+  set({state:'reading',el:target,speaking:false,loading:null});try{PersonalOSWriting.speaking(true);}catch{}
+  const mine=speech().read(text,{onState:(st,d)=>{
+   if(!job||job.reader!==mine&&job.reader)return;
+   if(st==='ask')set({...job,state:'voice-ask',answer:d.answer,mb:d.mb});
+   else if(st==='loading'){job.loading=d||0;const m=root?.querySelector('.pos-dict-msg');if(m&&job.state==='reading')m.textContent=voiceLoading(job.loading);}
+   else if(st==='speaking')set({...job,state:'reading',speaking:true,loading:null});
+   else if(st==='done'){if(['reading','voice-ask'].includes(job.state))end();}
+   else if(st==='error')fail(d);}});
+  if(job&&['reading','voice-ask','said','error'].includes(job.state))job.reader=mine;}
+
  /* Words from the kept recording: the computer first when it can be reached, then this page. */
  async function write(){
   const {clip}=job;set({...job,state:'working',loading:null,where:null});
@@ -270,8 +302,13 @@ const PersonalOSDictation=window.PersonalOSDictation=(()=>{
  function focusout(){setTimeout(()=>{const a=host(document.activeElement);if(writable(a)){field=a;}else if(!root?.contains(document.activeElement))field=null;if(!job)show();},0);}
  async function boot(){
   document.addEventListener('focusin',focusin,true);document.addEventListener('focusout',focusout,true);
-  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&job?.state==='recording'){e.preventDefault();e.stopPropagation();act('cancel');}},true);
+  document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;
+   if(job?.state==='recording'){e.preventDefault();e.stopPropagation();act('cancel');}
+   else if(job?.state==='reading'||job?.state==='voice-ask'){e.preventDefault();e.stopPropagation();act('stop-read');}},true);
   addEventListener('scroll',soon,true);addEventListener('resize',soon);visualViewport?.addEventListener('resize',soon);visualViewport?.addEventListener('scroll',soon);
+  /* Typing moves the caret too: only a shown 🔊 is looked at, and only its label changes. */
+  document.addEventListener('selectionchange',()=>{const b=!job&&root&&!root.hidden?root.querySelector('.pos-dict-read'):null;if(!b||!field)return;
+   const who=speech()?.selected(field)?'Read the selection aloud':'Read aloud';if(b.getAttribute('aria-label')!==who){b.setAttribute('aria-label',who);b.title=who;}});
   try{const kept=(await clips('all'))||[];kept.sort((a,b)=>a.at<b.at?1:-1);pending=kept[0]||null;}catch{}
   const a=host(document.activeElement);if(writable(a))field=a;
   if(field)show();}
@@ -311,7 +348,7 @@ tailscale serve --bg --https=8443 8178
 # For the full large-v3, download ggml-large-v3.bin instead (slower).
 # This page's origin, if your server asks: ${origin}`)));}
 
- return Object.freeze({settings,save,settingsCard,writable,
+ return Object.freeze({settings,save,settingsCard,writable,refresh:()=>{if(!job)show();},
   get state(){return job?.state||(root&&!root.hidden?'idle':'hidden');},
   /* The last words written: where, and for this device's model the language it heard and how long it took. */
   get last(){return last;},

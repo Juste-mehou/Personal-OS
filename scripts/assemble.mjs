@@ -7,7 +7,7 @@ import path from 'node:path';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-export const MODULES = ['storage.js', 'writing.js', 'dictation.js', 'graph.js', 'sync-store.js', 'sync.js', 'sync-ui.js', 'audio.js', 'reorder.js',
+export const MODULES = ['storage.js', 'writing.js', 'speech.js', 'dictation.js', 'graph.js', 'sync-store.js', 'sync.js', 'sync-ui.js', 'audio.js', 'reorder.js',
   'review-model.js', 'review-ui.js', 'todo-boxes.js', 'review-import.js', 'activity-notes.js', 'relationship-notes.js',
   'duplicate-entry.js', 'notifications.js', 'session.js', 'entry-forms.js', 'activity-search.js', 'split-insert.js', 'time-stub.js', 'day-undo.js', 'day-nav.js', 'goals-workspace.js', 'update-backups.js',
   'expenses.js', 'schedule.js', 'calendar-view.js', 'workspaces.js', 'companion-life.js', 'companion-brief.js', 'document-reader.js',
