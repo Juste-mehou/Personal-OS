@@ -193,7 +193,7 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
    label('After your answer, read',readBack),label('Your answers are in',lang,'English is surer for one-word answers; detection can mistake a word for another language.'));}
 
  return Object.freeze({settings,save,settingsCard,start,stop:()=>end(),toggle:()=>run?end():start(),strip:stripNode,
-  get active(){return !!run;},get state(){return run?{stage:run.stage,said:run.said,verdict:run.verdict?.verdict||null,speaking:run.speaking,question:run.question?.message||null}:null;},
+  get active(){return !!run;},get state(){return run?{stage:run.stage,step:run.step,said:run.said,verdict:run.verdict?.verdict||null,speaking:run.speaking,question:run.question?.message||null}:null;},
   /* For tests: stand-ins for Whisper and the voice, and sound fed as if heard. */
   _test:{hooks,Mic,feed:(samples,rate)=>Mic.push(samples,rate),piece:text=>run&&deliver({kind:'piece',text}),heardPiece}});
 })();

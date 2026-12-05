@@ -11,14 +11,17 @@
 // the download. (9) On a phone the strip fits and its buttons take a finger.
 const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');
 const app='file://'+path.resolve(__dirname,'../dist/test.html');
-const DECK=['#separator:tab','#notetype:Cloze','#deck:Bio','The {{c1::mitochondria}} makes ATP.\tPowerhouse of the cell','Capital of France\tParis','A {{c1::ribosome}} reads mRNA.'].join('\n');
+const DECK=['#separator:tab','#notetype:Cloze','#deck:Bio','The {{c1::mitochondria}} makes ATP.\tPowerhouse of the cell','A {{c1::ribosome}} reads mRNA.'].join('\n');
+/* A Basic note (under #notetype:Cloze, Anki's text format skips a front-tab-back line). */
+const BASIC=['#separator:tab','#notetype:Basic','#deck:Bio','Capital of France\tParis'].join('\n');
 (async()=>{
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--disable-gpu','--autoplay-policy=no-user-gesture-required','--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream']});
  async function open(opts={viewport:{width:1280,height:900}},{mic=false}={}){
   const ctx=await browser.newContext({...opts,timezoneId:'America/New_York',permissions:['microphone']}),page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(/Review by voice/.test(m.text()))console.log('  page:',m.text());});
   await page.goto(app);await page.waitForFunction(()=>window.PersonalOSAnki&&window.PersonalOSVoiceReview&&document.querySelector('.ak-launcher')&&!document.getElementById('pos-workspace-chrome').dataset.opening);
-  await page.evaluate(async({deck,mic})=>{
-   await PersonalOSAnki.importText(deck);
+  await page.evaluate(async({deck,basic,mic})=>{
+   await PersonalOSAnki.importText(deck);await PersonalOSAnki.importText(basic);
+   if(PersonalOSAnki.model().notes.size!==3)throw new Error('the deck has '+PersonalOSAnki.model().notes.size+' notes, not 3');
    /* One image occlusion note in the deck (its picture is not needed: the voice only needs to know it is one). */
    const m=PersonalOSAnki.model(),deckId=[...m.decks.values()].find(d=>d.name==='Bio').id,img=[...m.notes.values()].find(n=>/ribosome/.test(n.text));
    PersonalOSAnki.write({['note:'+img.id]:{...img,kind:'occlusion',image:'cell.png',masks:[{n:1,shape:'rect',x:.1,y:.1,w:.2,h:.2}]}});
@@ -35,11 +38,11 @@ const DECK=['#separator:tab','#notetype:Cloze','#deck:Bio','The {{c1::mitochondr
    window.__speak=words=>{__script.push(words);const R=48000,a=new Float32Array(Math.round(R*2.1));let seed=3;
     for(let i=0;i<a.length;i++){seed=(seed*16807)%2147483647;a[i]=0.002*(seed/2147483647-.5)+(i>R*0.3&&i<R*0.9?0.2*Math.sin(2*Math.PI*220*i/R):0);}
     for(let i=0;i<a.length;i+=4096)PersonalOSVoiceReview._test.feed(a.subarray(i,i+4096),R);};
-  },{deck:DECK,mic});
+  },{deck:DECK,basic:BASIC,mic});
   await page.getByRole('button',{name:'Anki',exact:true}).click();
   const tab=page.getByRole('tabpanel',{name:'Anki'});await tab.getByRole('button',{name:'Study Bio'}).click();await tab.locator('.ak-review').waitFor();
   const st=()=>page.evaluate(()=>PersonalOSVoiceReview.state),said=()=>page.evaluate(()=>__spoken.slice());
-  const stage=(want,timeout=20000)=>page.waitForFunction(w=>{const s=PersonalOSVoiceReview.state;return s&&!s.speaking&&s.stage===w;},want,{timeout});
+  const stage=(want,timeout=20000)=>page.waitForFunction(w=>{const s=PersonalOSVoiceReview.state;return s&&!s.speaking&&s.stage===w;},want,{timeout}).catch(async e=>{console.log('waiting for '+want+': '+JSON.stringify(await page.evaluate(()=>({st:PersonalOSVoiceReview.state,spoken:__spoken.slice(-4),strip:document.querySelector('.vr-strip')?.textContent,done:PersonalOSAnki.Session.active?.done,side:PersonalOSAnki.Session.active?.side}))));throw e;});
   /* The microphone is deaf while the OS speaks and a moment after (so it never hears itself): speak after that. */
   const speak=async words=>{await page.waitForFunction(()=>Date.now()>(PersonalOSVoiceReview._test.Mic.quietUntil||0)&&!PersonalOSVoiceReview.state?.speaking);await page.evaluate(w=>__speak(w),words);};
   const card=()=>page.evaluate(()=>{const s=PersonalOSAnki.Session.active,c=s?.current,n=c&&PersonalOSAnki.model().notes.get(c.noteId);return c?{text:n.text,side:s.side,done:s.done}:null;});
@@ -66,30 +69,34 @@ const DECK=['#separator:tab','#notetype:Cloze','#deck:Bio','The {{c1::mitochondr
   assert.ok(byTap&&rated.after.reps===1,'rated once');
   console.log('PASS laptop: 🎧 Voice reads the question, waits through a pause for the code word, says right and reads the sentence back; "good" rates it');
 
-  /* (3) and (4), in the order the deck gives them. A Basic note: the question only; "I don't know" passes; "again"
-     rates Again. An image card: said to be one; nothing said answers it; taps do, and the voice follows. */
-  for(let i=0;i<2;i++){
-   await page.waitForFunction(()=>['answer','image'].includes(PersonalOSVoiceReview.state?.stage)&&!PersonalOSVoiceReview.state.speaking,null,{timeout:15000}).catch(async e=>{console.log(JSON.stringify(await page.evaluate(()=>({st:PersonalOSVoiceReview.state,spoken:__spoken.slice(-4),strip:document.querySelector('.vr-strip')?.textContent,done:PersonalOSAnki.Session.active?.done}))));throw e;});
-   const done=await page.evaluate(()=>PersonalOSAnki.Session.active.done);
+  /* (3)-(5), whatever order the deck gives (cards rated Good or Again come back from learning within 20 minutes):
+     a Basic note: the question only; "I don't know" passes; "again" rates Again; when it comes back, a tap on Show
+     answer while listening goes straight to the rating. An image card: said to be one; nothing said answers it;
+     taps do, and the voice follows. The mitochondria card back from learning: answered and rated Easy. */
+  const seen={pass:false,tap:false,image:false};let lastStep=-1;
+  for(let i=0;i<8;i++){
+   /* The next card's step: after a tap the voice notices within a quarter of a second, so wait for a new step. */
+   await page.waitForFunction(s=>!PersonalOSVoiceReview.active||['answer','image'].includes(PersonalOSVoiceReview.state?.stage)&&!PersonalOSVoiceReview.state.speaking&&PersonalOSVoiceReview.state.step>s,lastStep,{timeout:20000}).catch(async e=>{console.log('stuck at '+i+': '+JSON.stringify(await page.evaluate(()=>({st:PersonalOSVoiceReview.state,spoken:__spoken.slice(-4),strip:document.querySelector('.vr-strip')?.textContent,done:PersonalOSAnki.Session.active?.done,side:PersonalOSAnki.Session.active?.side,q:PersonalOSAnki.Session.active&&{m:PersonalOSAnki.Session.active.queue.main.length,l:PersonalOSAnki.Session.active.queue.learning.map(c=>Math.round(c.due-Date.now()/1000))}}))));throw e;});
+   if(!(await page.evaluate(()=>PersonalOSVoiceReview.active)))break;
+   lastStep=(await t.st()).step;if(process.env.VERBOSE)console.log('  card',i,JSON.stringify(await t.st()),JSON.stringify((await t.said()).slice(-2)));const done=await page.evaluate(()=>PersonalOSAnki.Session.active.done),front=(await t.said()).at(-1),next=()=>page.waitForFunction(d=>PersonalOSAnki.Session.active?.done===d+1||!PersonalOSVoiceReview.active,done);
    if((await t.st()).stage==='image'){
-    assert.equal((await t.said()).at(-1),'Image card. Look at the screen.');assert.equal(await tab.locator('.vr-heard').count(),0,'nothing heard yet on this card');
+    assert.equal(front,'Image card. Look at the screen.');assert.equal(await tab.locator('.vr-heard').count(),0,'nothing heard yet on this card');
     await t.speak('good');await page.waitForTimeout(600);assert.equal(await page.evaluate(()=>PersonalOSAnki.Session.active.done),done,'nothing said answers an image card');
-    await tab.getByRole('button',{name:'Show answer'}).click();await tab.locator('.ak-four button').nth(2).click();
-    await page.waitForFunction(d=>PersonalOSAnki.Session.active.done===d+1,done);continue;}
-   assert.equal((await t.said()).at(-1),'Capital of France','only the question is read for a deletion alone on its line');
-   await t.speak("I don't know.");await t.stage('rate');
-   assert.equal((await t.said()).at(-1),'Capital of France\nParis','a pass reads the answer back without a verdict');assert.equal(await tab.locator('.vr-verdict').textContent(),'Passed');
-   await t.speak('again');await page.waitForFunction(d=>PersonalOSAnki.Session.active.done===d+1,done);
-   assert.equal(await page.evaluate(()=>PersonalOSAnki.Session.active.undo.at(-1).after.queue),1,'Again: back to learning');}
-  console.log('PASS laptop: a Basic note reads only its question; "I don\'t know" passes; "again" rates Again; an image card is said to be one and answered by taps');
-
-  /* (5) The Basic card back from learning: a tap on Show answer while listening goes straight to the rating. */
-  await t.stage('answer').catch(async e=>{console.log(JSON.stringify(await page.evaluate(()=>({st:PersonalOSVoiceReview.state,spoken:__spoken.slice(-4),strip:document.querySelector('.vr-strip')?.textContent,done:PersonalOSAnki.Session.active?.done,cur:PersonalOSAnki.Session.active?.current?.id,q:PersonalOSAnki.Session.active&&{m:PersonalOSAnki.Session.active.queue.main.length,l:PersonalOSAnki.Session.active.queue.learning.map(c=>c.due-Date.now()/1000)}}))));throw e;});
-  await tab.getByRole('button',{name:'Show answer'}).click();await t.stage('rate');
-  await t.speak('easy');await page.waitForFunction(()=>PersonalOSAnki.Session.active.done===4);
-  assert.equal(await page.evaluate(()=>PersonalOSAnki.Session.active.undo.at(-1).after.queue),2,'Easy: out of learning');
-  console.log('PASS laptop: a tap on Show answer while listening goes straight to the rating; the voice follows');
-  await page.waitForFunction(()=>!PersonalOSVoiceReview.active,null,{timeout:10000});
+    await tab.getByRole('button',{name:'Show answer'}).click();await tab.locator('.ak-four button').nth(3).click();await next();seen.image=true;continue;}
+   if(front==='Capital of France'&&!seen.pass){
+    await t.speak("I don't know.");await t.stage('rate');
+    assert.equal((await t.said()).at(-1),'Capital of France\nParis','a pass reads the answer back without a verdict');assert.equal(await tab.locator('.vr-verdict').textContent(),'Passed');
+    await t.speak('again');await next();
+    assert.equal(await page.evaluate(()=>PersonalOSAnki.Session.active.undo.at(-1).after.queue),1,'Again: back to learning');seen.pass=true;continue;}
+   if(front==='Capital of France'){
+    await tab.getByRole('button',{name:'Show answer'}).click();await t.stage('rate');
+    await t.speak('easy');await next();
+    assert.equal(await page.evaluate(()=>PersonalOSAnki.Session.active.undo.at(-1).after.queue),2,'Easy: out of learning');seen.tap=true;continue;}
+   assert.equal(front,'The blank makes ATP.','only the three cards: '+front);
+   await t.speak('mitochondria');await t.speak('final answer');await t.stage('rate');await t.speak('easy');await next();}
+  assert.deepEqual(seen,{pass:true,tap:true,image:true},'every case was met');
+  console.log('PASS laptop: a Basic note reads only its question, "I don\'t know" passes, "again" rates Again; back from learning, a tap on Show answer goes straight to the rating; an image card is said to be one and answered by taps');
+  await page.waitForFunction(()=>!PersonalOSVoiceReview.active,null,{timeout:20000});
   assert.ok((await t.said()).includes('Done for now.'),'the end of the deck is said');assert.equal(await page.evaluate(()=>PersonalOSWriting.active()),false,'Spirit no longer waits');
   assert.deepEqual(t.errors,[]);await t.ctx.close();
 
