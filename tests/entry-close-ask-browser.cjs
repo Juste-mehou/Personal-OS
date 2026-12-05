@@ -51,9 +51,10 @@ const tax=[node('work','Work','work',node('writing','Writing','work')),node('sel
 
   // 5. An existing entry: opened and closed untouched closes at once; changed, it asks to save the changes.
   const edit=page.locator('[data-pos-entry-form]:not([data-pos-entry-form=new])');
-  await page.getByRole('button',{name:'Edit entry'}).first().click();await edit.waitFor();
+  const openEdit=async()=>{await page.locator('[data-pos-name]').first().click();await page.locator('[data-pos-row-pop=activity]').getByRole('button',{name:'All fields…'}).click();await edit.waitFor();};/* v0.9.126: the name opens the activity popover */
+  await openEdit();
   await edit.getByRole('button',{name:'Close'}).click();await edit.waitFor({state:'detached'});
-  await page.getByRole('button',{name:'Edit entry'}).first().click();await edit.waitFor();
+  await openEdit();
   await edit.getByPlaceholder('Note (optional)').fill('changed note');await edit.getByRole('button',{name:'Close'}).click();
   await ask.waitFor();assert.deepEqual(await ask.getByRole('button').allTextContents(),['Keep editing','Save changes','Discard']);assert.match(await ask.textContent(),/Your changes to this entry will be lost/);
   await ask.getByRole('button',{name:'Discard'}).click();await edit.waitFor({state:'detached'});

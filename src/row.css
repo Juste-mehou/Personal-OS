@@ -40,3 +40,18 @@
 @media(max-width:600px){.pos-row-note{font-size:12px}.pos-row-note textarea{font-size:16px}}
 /* Room at the end for the microphone, which sits inside a field's right end. */
 @media(pointer:coarse){.pos-row-note textarea{padding-right:42px}}
+/* The activity popover (v0.9.126, src/row-activity.js). */
+.pos-act-path{margin:-4px 0 8px;font-size:11px;color:var(--text3)}
+.pos-row-pop .pos-activity-picker input{font-size:14px}
+.pos-act-together{margin-top:10px;padding-top:9px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:5px}
+.pos-act-head{font-size:11px;color:var(--text3)}
+.pos-act-part{display:flex;align-items:center;gap:4px;font-size:12px}
+.pos-act-part.is-this .pos-act-name{font-weight:600}
+.pos-act-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pos-act-part button{min-width:24px;padding:1px 6px;border:1px solid var(--border);border-radius:6px;background:transparent;color:var(--text2);font-size:12px;line-height:1.3;cursor:pointer}
+.pos-act-part button:disabled{opacity:.35;cursor:not-allowed}
+.pos-act-share{min-width:28px;text-align:center;font-size:11px;font-weight:600;font-variant-numeric:tabular-nums}
+.pos-act-first{min-width:24px;font-size:10px;color:var(--text3);text-align:center}
+.pos-act-together .pos-price-add{align-self:flex-start;margin-top:2px}
+.pos-act-together .pos-price-add:disabled{opacity:.4;cursor:not-allowed}
+.pos-act-full{display:block;margin:10px 0 0 auto;padding:0;border:0;background:none;color:var(--text3);font-size:11px;text-decoration:underline;cursor:pointer}

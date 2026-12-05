@@ -67,7 +67,7 @@ const DAY=[E('a','admin',30),E('w','deep',120,{startTime:'08:30',note:'chapter 3
   console.log('PASS the ✂ panel: search, place on the bar (click, arrows, Home/End, fields), at the very start or end too; Insert cuts or trims the entry and nothing else moves; Undo');
 
   // 2. From the editor.
-  await page.locator('#entryrow-w').getByRole('button',{name:'Edit entry'}).click();
+  await page.locator('#entryrow-w [data-pos-name]').click();await page.locator('[data-pos-row-pop=activity]').getByRole('button',{name:'All fields…'}).click();
   await page.getByRole('button',{name:'✂︎ Split and insert inside…'}).click();await panel.waitFor();
   assert.equal(await page.locator('[data-pos-entry-form="w"]').count(),0,'the editor makes way for the panel');
   await panel.getByRole('button',{name:'Close'}).click();await panel.waitFor({state:'detached'});

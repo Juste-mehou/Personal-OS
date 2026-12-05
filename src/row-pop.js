@@ -16,7 +16,10 @@ function Stage2RowPop({anchor,title,label,name,wide,onOutside,onEscape,children}
   addEventListener('resize',place);addEventListener('scroll',place,true);
   return()=>{ro?.disconnect();removeEventListener('resize',place);removeEventListener('scroll',place,true);};},[]);
  g.useEffect(()=>{const down=ev=>{if(box.current?.contains(ev.target)||anchor.current?.contains(ev.target))return;latest.current.onOutside?.();};
-  document.addEventListener('pointerdown',down,true);return()=>document.removeEventListener('pointerdown',down,true);},[]);
+  /* Escape with the focus nowhere in particular (a button inside was just removed) closes it too. */
+  const esc=ev=>{if(ev.key==='Escape'&&!ev.defaultPrevented&&(document.activeElement===document.body||!document.activeElement)){ev.preventDefault();latest.current.onEscape?.();anchor.current?.focus();}};
+  document.addEventListener('pointerdown',down,true);document.addEventListener('keydown',esc);
+  return()=>{document.removeEventListener('pointerdown',down,true);document.removeEventListener('keydown',esc);};},[]);
  const key=ev=>{ev.stopPropagation();if(ev.key==='Escape'){ev.preventDefault();latest.current.onEscape?.();anchor.current?.focus();}};
  return m().createPortal(el('div',{ref:box,role:'dialog','aria-label':title+(label?' of '+label:''),className:'pos-stub-pop pos-row-pop'+(wide?' is-wide':'')+(pos?.up?' is-up':''),
    style:{left:pos?pos.left:-9999,top:pos?pos.top:-9999,'--caret':(pos?pos.caret:24)+'px'},onClick:stop,onMouseDown:stop,onPointerDown:stop,onKeyDown:key,'data-pos-row-pop':name},
