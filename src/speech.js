@@ -5,7 +5,10 @@
    says yes and then offline; until then, or when Kokoro cannot run, the device's own built-in voices
    (only those on the device). Sentences are made one after another while the first plays, so reading
    starts after the first sentence. Settings: Spirit › Settings › Read aloud, per device.
-   The same speak() serves later features (Anki's review by voice). */
+   The same speak() serves later features (Anki's review by voice).
+   Ready ahead (v0.9.124): when an editor gets the cursor, Kokoro is loaded if it was downloaded before (never
+   a download), and when the owner pauses, the first piece the 🔊 would read is made; the 🔊 then plays at
+   once. Spirit › Settings › Read aloud says how long the last reading took to start. */
 const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
  const KEY='pos:speech:v1',LAB='pos:speech:lab',IDLE_MS=5*60000,AHEAD_S=12,MAX_CHARS=260;
  const LIB='https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist/transformers.min.js';
@@ -126,13 +129,40 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
    this.loading??=(async()=>{const {gpu}=await plan();this.start();const L=lab()||{},args=[{libUrl:L.libUrl||LIB,phonemizerUrl:L.phonemizerUrl||PHONEMIZER,model:L.model||MODEL,lab:L,gpu}],inWorker=!!this.worker;
     try{this.device=await this.call('load',args,progress);}
     catch(e){if(!inWorker)throw e;console.info('Reading voice: not in a worker on this device ('+e.message+'); running on the page.');this.stop();this.page=core();this.device=await this.call('load',args,progress);}
-    save({modelReady:true});return this.device;})().finally(()=>{this.loading=null;});
+    save({modelReady:true});this.touch();return this.device;})().finally(()=>{this.loading=null;});
    return this.loading;},
   async run(text,voice,speed){clearTimeout(this.idle);
-   try{return await this.call('run',[{text,voice,speed}]);}finally{this.idle=setTimeout(()=>this.stop(),IDLE_MS);}},
+   try{return await this.call('run',[{text,voice,speed}]);}finally{this.touch();}},
+  touch(){clearTimeout(this.idle);this.idle=setTimeout(()=>this.stop(),IDLE_MS);},
   /* Free the memory a while after the last use (phones close pages that hold too much). */
   stop(){clearTimeout(this.idle);try{this.page?.dispose();}catch{}this.page=null;try{this.worker?.terminate();}catch{}this.worker=null;this.loading=null;
    for(const c of this.calls.values())c.no(new Error('stopped'));this.calls.clear();}};
+
+ /* One model run at a time: a reading and a piece made ahead never overlap in the worker. A piece made ahead
+    that is no longer wanted when its turn comes is skipped. */
+ let chain=Promise.resolve();
+ function synth(text,voice,speed,wanted){
+  const p=chain.then(()=>wanted&&!wanted()?Promise.reject(new Error('no longer wanted')):Engine.run(text,voice,speed));chain=p.catch(()=>{});return p;}
+ /* Is Kokoro's model in this browser's storage? Safari can clear a site's storage; then the next 🔊 asks again
+    before downloading. Only looks: never downloads. */
+ const Store={async has(){try{const {gpu}=await plan(),L=lab()||{},id=L.model||MODEL,file='onnx/model'+((L.dtype||(gpu?'fp32':'q8'))==='fp32'?'':'_quantized')+'.onnx';
+  const url=L.remoteHost?L.remoteHost.replace(/\/?$/,'/')+id+'/'+file:'https://huggingface.co/'+id+'/resolve/main/'+file;
+  return !!(await (await caches.open('transformers-cache')).match(url));}catch{return false;}}};
+ /* Ready ahead of a 🔊: load Kokoro (only if it was downloaded before), then make the first piece of the text
+    the 🔊 would read now. Called by the editor's corner when it gets the cursor and when the owner pauses.
+    Nothing while something is read, when the page is hidden, or when reading is set to another voice. */
+ let prepared=null,warming=null;
+ const keyOf=(piece,s)=>s.voice+'|'+s.speed+'|'+piece;
+ async function warm(text){
+  const s=settings();if(s.engine!=='kokoro'||!s.modelReady||current||!canPlay()||document.hidden||lab()?.noAhead)return false;
+  if(!Engine.ready()){
+   warming??=(async()=>{if(Engine.loading){await Engine.loading;return true;}if(!(await Store.has())){save({modelReady:false});return false;}await Engine.load();return true;})().catch(()=>false).finally(()=>{warming=null;});
+   if(!(await warming))return false;}
+  Engine.touch();
+  const first=pieces(text||'')[0];if(!first||current)return true;
+  const now=settings(),key=keyOf(first,now);if(prepared?.key===key)return true;
+  const p={key};p.audio=synth(first,now.voice,now.speed,()=>prepared===p&&(!current||current.ahead===p));prepared=p;
+  p.audio.catch(()=>{if(prepared===p)prepared=null;});return true;}
 
  /* The device's own voices, only those on the device (some browsers' voices are a cloud service). */
  function systemVoice(){
@@ -165,18 +195,22 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
    if(use==='system'){
     if(!hasSystem()||!systemVoice())throw new Error(hasSystem()?'This device has no English voice of its own installed.':'This browser cannot read aloud.');
     return say(parts,job,tell);}
-   const t0=performance.now();
-   if(!Engine.ready()){tell('loading',0);await Engine.load(v=>tell('loading',v));if(job.stopped)return;}
-   let end=0,first=0,made=0,work=0;
+   const t0=performance.now(),ahead=prepared?.key===keyOf(parts[0],s)?prepared:null;if(!ahead)prepared=null;job.ahead=ahead;
+   let loadMs=0;if(!Engine.ready()){tell('loading',0);await Engine.load(v=>tell('loading',v));loadMs=performance.now()-t0;if(job.stopped)return;}
+   let end=0,first=0,made=0,work=0,usedAhead=false;
    for(let i=0;i<parts.length&&!job.stopped;i++){
     while(!job.stopped&&end-ctx.currentTime>AHEAD_S)await sleep(200);
-    const t1=performance.now(),r=await Engine.run(parts[i],s.voice,s.speed);work+=performance.now()-t1;if(job.stopped)break;
+    const t1=performance.now();let r=null;
+    if(i===0&&ahead)try{r=await ahead.audio;usedAhead=true;}catch{}
+    if(!r){r=await synth(parts[i],s.voice,s.speed);work+=performance.now()-t1;}if(job.stopped)break;
     const buf=ctx.createBuffer(1,r.audio.length,r.rate);buf.copyToChannel(r.audio,0);made+=buf.duration;
     const src=ctx.createBufferSource();src.buffer=buf;src.connect(ctx.destination);
     const at=Math.max(end,ctx.currentTime+0.04);src.start(at);end=at+buf.duration;job.sources.push(src);
     if(i===0){first=performance.now()-t0;tell('speaking');}}
    /* speed: seconds of speech made per second of work; below 1 the reading pauses between sentences. */
-   last={engine:'kokoro',device:Engine.device,pieces:parts.length,firstMs:Math.round(first),seconds:Math.round(made*10)/10,speed:work?Math.round(made*1000/work*100)/100:null};
+   const timed=usedAhead?made-(job.sources[0]?.buffer?.duration||0):made;
+   last={engine:'kokoro',device:Engine.device,pieces:parts.length,firstMs:Math.round(first),loadMs:Math.round(loadMs),ahead:usedAhead,seconds:Math.round(made*10)/10,speed:work&&timed>0?Math.round(timed*1000/work*100)/100:null,at:Date.now()};
+   save({lastReading:last});
    while(!job.stopped&&ctx.currentTime<end-0.02)await sleep(Math.min(200,(end-ctx.currentTime)*1000));
   })().then(()=>{if(current===job)current=null;if(!job.stopped)tell('done');},e=>{if(current===job)current=null;if(!job.stopped){job.stopped=true;tell('error',String(e?.message||e));}});
   return {stop:()=>halt(job),done:job.done};}
@@ -220,11 +254,18 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
   return node('section',{class:'sp-card','data-pos-speech-settings':''},node('h4',{},'Read aloud'),
    node('p',{class:'sp-muted'},'The 🔊 sits beside the microphone in the corner of an editor (long notes and other text boxes). It reads what you selected there, or all of it. Nothing read leaves your devices.'),
    label('Read with',engine),label('Voice',voice,'Kokoro\'s voices. The built-in voice is the one your device offers.'),label('Speed',speed),
-   stat,progress,node('div',{class:'sp-actions'},hear));}
+   stat,progress,lastLine(),node('div',{class:'sp-actions'},hear));}
+ /* "Last reading: the first sound after 0.1 s (made ahead); speech made at 1.3× real time on the processor." */
+ function lastLine(){const L=settings().lastReading;if(!L)return null;
+  const sec=v=>(v/1000).toFixed(1)+' s',where=L.device==='webgpu'?'on the graphics chip':'on the processor';
+  const start=L.ahead?`${sec(L.firstMs)} (its first sentence was made ahead)`:L.loadMs>300?`${sec(L.firstMs)}, ${sec(L.loadMs)} of it loading the voice`:sec(L.firstMs);
+  const pace=L.speed?`; speech is made at ${L.speed}× real time ${where}${L.speed<1?', so it pauses between sentences':''}`:'';
+  return node('p',{class:'sp-muted','data-pos-speech-last':''},`Last reading: the first sound came after ${start}${pace}.`);}
 
  return Object.freeze({settings,save,settingsCard,read,speak,stop,textOf,selected,enabled,pieces,
   get reading(){return !!current;},
   /* The last reading: which voice, how many pieces, and for Kokoro how long until the first sound. */
   get last(){return last;},
-  _test:{core,Engine,speakable,sentences,cut,systemVoice,plan}});
+  warm,
+  _test:{core,Engine,speakable,sentences,cut,systemVoice,plan,Store,get prepared(){return prepared;}}});
 })();

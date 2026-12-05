@@ -49,6 +49,14 @@ const words=s=>s.toLowerCase().replace(/[^a-z0-9 ]+/g,' ').split(/\s+/).filter(B
   // The whole path, as the 🔊 uses it: pieces, the first sound after the first piece, the end.
   const flow=await page.evaluate(()=>new Promise(ok=>{const seen=[];const r=PersonalOSSpeech.read('First sentence here. And a second one, a little longer than the first.',{onState:s=>{seen.push(s);if(s==='done'||s==='error')ok({seen,last:PersonalOSSpeech.last});}});}));
   console.log('  read():',JSON.stringify(flow));assert.deepEqual(flow.seen,['speaking','done']);assert.equal(flow.last.pieces,2);
+  // Ready ahead (v0.9.124): the first sound after a 🔊 with nothing loaded, then with the voice readied as an editor does.
+  const start=await page.evaluate(async()=>{const S=PersonalOSSpeech,E=S._test.Engine,text='The idea is simple. Then a second sentence follows it.';
+   const go=()=>new Promise(ok=>{S.read(text,{onState:st=>{if(st==='done'||st==='error')ok(S.last);}});});
+   E.stop();const cold=await go();
+   E.stop();await S.warm(text);await S._test.prepared.audio;const ready=await go();
+   return {cold:[cold.firstMs,cold.loadMs],ready:[ready.firstMs,ready.ahead]};});
+  console.log(`  first sound after 🔊: nothing loaded ${start.cold[0]} ms (${start.cold[1]} ms of it loading); readied ahead ${start.ready[0]} ms (made ahead: ${start.ready[1]})`);
+  assert.ok(start.ready[1]&&start.ready[0]<300,'readied ahead, the first sound is immediate');
   assert.deepEqual(errors,[]);
   console.log('PASS Kokoro in the page speaks words that Whisper writes back');
  }finally{await browser.close();server.close();}
