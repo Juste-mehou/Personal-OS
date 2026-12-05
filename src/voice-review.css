@@ -1,0 +1,19 @@
+/* Review by voice (v0.9.125): the strip under the Anki review bar. */
+.vr-strip{display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap;margin:-2px 0 10px;padding:8px 10px;border:1px solid var(--border);border-radius:10px;background:var(--surface,var(--bg2,transparent));font-size:14px;line-height:1.35}
+.vr-strip[hidden]{display:none}
+.vr-dot{flex:none;width:9px;height:9px;border-radius:50%;background:var(--text3,#888)}
+.vr-dot[data-state=answer],.vr-dot[data-state=rate]{background:#d0453a;animation:vr-pulse 1.4s ease-in-out infinite}
+.vr-dot[data-state=speaking]{background:#378ADD}.vr-dot[data-state=writing]{background:#BA7517}
+@keyframes vr-pulse{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.vr-dot{animation:none!important}}
+.vr-status{color:var(--text2,inherit)}
+.vr-heard{color:var(--text,inherit);font-style:italic;overflow-wrap:anywhere}
+.vr-verdict{flex:none;font-weight:600;padding:1px 8px;border-radius:999px;border:1px solid currentColor;font-size:13px}
+.vr-right{color:#2f7d32}.vr-close{color:#9a6a00}.vr-wrong,.vr-unclear{color:#b3372e}.vr-pass{color:var(--text2,#777)}
+.vr-problem{color:#b3372e;flex-basis:100%}
+.vr-question{flex-basis:100%}
+.vr-actions{display:flex;gap:6px;margin-left:auto}
+.vr-btn{padding:5px 11px;border-radius:8px;border:1px solid var(--border);background:transparent;color:inherit;font:inherit;font-size:13px;cursor:pointer}
+.vr-btn.vr-go{background:var(--text,#222);color:var(--bg,#fff);border-color:transparent}
+.ak-review-tools button.ak-voice-on{border-color:#d0453a;color:#d0453a}
+@media (pointer:coarse){.vr-btn{min-height:36px;padding:7px 13px}}

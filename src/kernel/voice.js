@@ -1,0 +1,196 @@
+/* Review by voice (v0.9.125): the pure parts. What is said for a card, whether what was heard is the
+   answer, which rating or command a short phrase is, where an answer ends (the code word), and where
+   speech starts and stops in the microphone's sound. The screen and the loop are src/voice-review.js.
+
+   Premises (the owner's choices of 2026-12-04 and 2026-12-05):
+   1. The rating is the owner's. The check only says right, close, not it, or that nothing was heard.
+   2. Each step expects something specific: the answer step knows the deletion it asked for; the rating
+      step knows its few words. A phrase that matches nothing expected is not guessed at.
+   3. The owner's cards are clozes with atomic deletions, so checking is word by word, by spelling and by
+      sound, with no language model.
+   4. An answer ends with the code word, never with a pause: the owner may stop to think. */
+import { ankiParseCloze } from './anki.js';
+
+const VOICE_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+// Note HTML to text to say: line breaks kept, tags dropped, entities decoded.
+export function voicePlain(html) {
+  return String(html || '').replace(/<br\s*\/?>|<\/(?:p|div|li|h\d)>/gi, '\n').replace(/<[^>]+>/g, '')
+    .replace(/&(#\d+|#x[\da-f]+|[a-z]+);/gi, (m, e) => e[0] === '#' ? String.fromCodePoint(/^#x/i.test(e) ? parseInt(e.slice(2), 16) : +e.slice(1)) : VOICE_ENTITIES[e.toLowerCase()] ?? m)
+    .replace(/[ \t ]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{2,}/g, '\n').trim();
+}
+
+// What is said for cloze card n of a note: the front with the deletion as "blank" (its hint after it); a
+// deletion alone on its line (a Basic note made a cloze: "question<br>{{c1::answer}}") is not said at all,
+// so only the question is. The answers (every place deletion n appears), the sentence with everything
+// filled in, and the extra.
+export function voiceCard(text, n, extra = '') {
+  const parts = ankiParseCloze(text), answers = [], hints = [];
+  const back = ps => ps.map(p => typeof p === 'string' ? p : back(p.parts)).join('');
+  const front = ps => ps.map(p => {
+    if (typeof p === 'string') return p;
+    if (p.n === n) { answers.push(voicePlain(back(p.parts))); hints.push(voicePlain(p.hint || '')); return '\u0001' + (hints.length - 1) + '\u0002'; }
+    return front(p.parts);
+  }).join('');
+  const lines = voicePlain(front(parts)).split('\n').map(line => {
+    if (/^\u0001\d+\u0002[.?!:]?$/.test(line.trim())) return '';
+    return line.replace(/\u0001(\d+)\u0002/g, (m, i) => hints[+i] ? `blank (hint: ${hints[+i]})` : 'blank');
+  }).filter(Boolean);
+  return { front: lines.join('\n') || 'blank', answers: answers.filter(Boolean), sentence: voicePlain(back(parts)), extra: voicePlain(extra) };
+}
+
+// Words as compared: lower case, no accents or punctuation, "&" and "%" as words, number words as digits
+// ("twenty one" is 21), "3.5" kept whole.
+const VOICE_NUMBERS = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+export function voiceWords(text) {
+  const words = String(text || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+    .replace(/&/g, ' and ').replace(/%/g, ' percent ').replace(/(\d),(?=\d{3}\b)/g, '$1').replace(/[’‘]/g, "'")
+    .replace(/[^a-z0-9'.\s-]/g, ' ').replace(/(?<!\d)\.|\.(?!\d)/g, ' ').replace(/-/g, ' ')
+    .split(/\s+/).map(w => w.replace(/^'+|'+$/g, '')).filter(Boolean);
+  const out = [];
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (!(w in VOICE_NUMBERS)) { out.push(w); continue; }
+    let v = VOICE_NUMBERS[w]; const next = VOICE_NUMBERS[words[i + 1]];
+    if (v >= 20 && v % 10 === 0 && next > 0 && next < 10) { v += next; i++; }
+    out.push(String(v));
+  }
+  return out;
+}
+const VOICE_FILLER = new Set(['a', 'an', 'the', 'of', 'to', 'is', 'are', 'was', 'it', 'its', "it's", 'that', "that's", 'this', 'and', 'or', 'in', 'on', 'i', 'um', 'uh', 'er', 'erm', 'hmm', 'so', 'well', 'like', 'think', 'say', "i'd", 'answer', 'my']);
+function voiceEdits(a, b) {
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) { const cur = [i]; for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); prev = cur; }
+  return prev[b.length];
+}
+// A rough key for how a word sounds: its consonants in order, after the usual English spellings fold
+// together and voiced consonants fold into their unvoiced pairs (Whisper hears "d" for "t", "g" for "k").
+export function voiceSound(w) {
+  return String(w).replace(/ph/g, 'f').replace(/ck/g, 'k').replace(/c(?=[eiy])/g, 's').replace(/[cq]/g, 'k').replace(/x/g, 'ks').replace(/z/g, 's')
+    .replace(/dg/g, 'j').replace(/gh/g, '').replace(/^kn/, 'n').replace(/^wr/, 'r').replace(/th/g, 't').replace(/(?!^)[aeiouyhw]/g, '')
+    .replace(/b/g, 'p').replace(/d/g, 't').replace(/g/g, 'k').replace(/v/g, 'f').replace(/(.)\1+/g, '$1');
+}
+// How alike two words are, 0 to 1: by spelling (a letter or two apart) or by sound (the consonants nearly the
+// same, in order: "my decaundria" for "mitochondria"). Short words must sound exactly alike, and then count
+// for less, so "Paris" is not taken for "praise"; words of one or two consonants only by spelling ("good" and
+// "quit" are both k-t). Numbers only equal.
+export function voiceAlike(a, b) {
+  if (a === b) return 1;
+  if (/^\d/.test(a) || /^\d/.test(b)) return 0;
+  const spelled = 1 - voiceEdits(a, b) / Math.max(a.length, b.length);
+  const sa = voiceSound(a), sb = voiceSound(b);
+  const sounded = sa.length >= 4 && sb.length >= 4 ? 0.95 * (1 - voiceEdits(sa, sb) / Math.max(sa.length, sb.length)) : sa.length >= 3 && sa === sb ? 0.8 : 0;
+  return Math.max(spelled, sounded);
+}
+// Is what was heard the answer? Each word of the expected answer (all its parts) is looked for in what was
+// heard, also across two or three heard words run together ("mito chondria", "a t p"); extra words do not
+// count against. Right at 85% alike on average, close at 50% (half of a two-part answer), otherwise not it;
+// nothing heard is "unclear".
+export function voiceMatch(heard, answers) {
+  const h = voiceWords(heard);
+  if (!h.length) return { verdict: 'unclear', score: 0 };
+  const all = [].concat(answers || []).flatMap(voiceWords), content = all.filter(w => !VOICE_FILLER.has(w)), want = content.length ? content : all;
+  if (!want.length) return { verdict: 'unclear', score: 0 };
+  const pool = new Set(h);
+  for (let i = 0; i < h.length; i++) { if (h[i + 1]) pool.add(h[i] + h[i + 1]); if (h[i + 2]) pool.add(h[i] + h[i + 1] + h[i + 2]); }
+  const best = want.map(w => { let b = 0; for (const x of pool) { b = Math.max(b, voiceAlike(w, x)); if (b === 1) break; } return b; });
+  const score = best.reduce((a, b) => a + b, 0) / best.length;
+  return { verdict: score >= 0.85 ? 'right' : score >= 0.5 ? 'close' : 'wrong', score: Math.round(score * 100) / 100 };
+}
+
+// Short phrases and what they mean. Ratings 1-4 (Anki's Again, Hard, Good, Easy), then commands. "Again"
+// alone is a rating; to hear something again, "repeat".
+const VOICE_PHRASES = [
+  ['rate', 1, ['again', 'one', '1', 'a gain', 'again please', 'fail', 'forgot', 'i forgot']],
+  ['rate', 2, ['hard', 'two', '2', 'heart', 'hart', 'harder', 'difficult']],
+  ['rate', 3, ['good', 'three', '3', 'goods', 'could', 'good one', 'got it']],
+  ['rate', 4, ['easy', 'four', '4', 'for', 'easily', 'eazy', 'ez', 'too easy', 'very easy']],
+  ['repeat', 0, ['repeat', 'repeat that', 'say it again', 'say that again', 'what', 'pardon', 'sorry', 'come again']],
+  ['more', 0, ['more', 'extra', 'tell me more', 'the extra']],
+  ['previous', 0, ['previous', 'undo', 'go back', 'back', 'previous card']],
+  ['stop', 0, ['stop', 'end', 'quit', 'finish', 'pause', 'stop review', 'that is all', "that's all"]],
+  ['pass', 0, ['pass', 'skip', "i don't know", 'i do not know', "don't know", 'no idea', 'dunno', 'not sure', 'show me', 'show answer']],
+];
+const VOICE_LEAD = new Set(['um', 'uh', 'er', 'erm', 'hmm', 'so', 'okay', 'ok', 'well', 'its', "it's", 'that', "that's", 'i', 'say', "i'd", 'its', 'like', 'oh', 'please']);
+// Which rating or command a piece of speech is, among those `allowed` (kinds: 'rate', 'repeat', 'more',
+// 'previous', 'stop', 'pass'), or null. Only short pieces count: a sentence is an answer, not a command.
+export function voiceCommand(heard, allowed = ['rate', 'repeat', 'more', 'previous', 'stop']) {
+  const whole = voiceWords(heard).join(' ');
+  for (const [kind, value, phrases] of VOICE_PHRASES) if (allowed.includes(kind) && phrases.some(p => voiceWords(p).join(' ') === whole)) return { kind, value };
+  let w = voiceWords(heard);
+  while (w.length > 1 && VOICE_LEAD.has(w[0])) w = w.slice(1);
+  while (w.length > 1 && ['please', 'thanks', 'thank'].includes(w[w.length - 1])) w = w.slice(0, -1);
+  if (!w.length || w.length > 4) return null;
+  const said = w.join(' ');
+  for (const [kind, value, phrases] of VOICE_PHRASES) if (allowed.includes(kind) && phrases.some(p => voiceWords(p).join(' ') === said)) return { kind, value };
+  if (w.length === 1 && w[0].length >= 3) {
+    let best = null;
+    for (const [kind, value, phrases] of VOICE_PHRASES) {
+      if (!allowed.includes(kind)) continue;
+      for (const p of phrases) { if (/\s|\d/.test(p) || p.length < 4) continue; const s = voiceAlike(w[0], p); if (s >= 0.8 && (!best || s > best.s)) best = { kind, value, s }; }
+    }
+    if (best) return { kind: best.kind, value: best.value };
+  }
+  return null;
+}
+
+// Does what has been said end with the code word? Then the answer is what came before it. The code word
+// may be heard a little off ("final answers", "finale answer"); punctuation does not matter.
+export function voiceEnd(said, code = 'final answer') {
+  const words = String(said || '').trim().split(/\s+/).filter(Boolean), c = voiceWords(code);
+  if (!c.length) return null;
+  const norm = words.map(x => voiceWords(x).join(' ')).filter(Boolean);
+  if (norm.length < c.length) return null;
+  const tail = norm.slice(-c.length);
+  if (!tail.every((x, i) => voiceAlike(x, c[i]) >= 0.75)) return null;
+  // Drop the code word's words from the original text, keeping what came before as it was heard.
+  let drop = c.length, cut = words.length;
+  while (drop > 0 && cut > 0) { cut--; if (voiceWords(words[cut]).length) drop--; }
+  return { answer: words.slice(0, cut).join(' ').replace(/[\s,;:.]+$/, '') };
+}
+
+// Where speech starts and stops in the microphone's sound. push(samples, rate) returns the pieces that
+// ended (each a Float32Array at that rate): speech starts after `startMs` above the noise floor (times
+// `ratio`, at least `minRms`) and ends after `silenceMs` below it; `preMs` before the start is kept, and a
+// piece longer than `maxMs` is cut. The noise floor follows the room while nobody speaks.
+export function voiceSegmenter({ minRms = 0.01, ratio = 3, startMs = 80, silenceMs = 800, preMs = 300, maxMs = 25000 } = {}) {
+  let floor = null, speaking = false, loud = 0, quiet = 0, pre = [], cur = [], curMs = 0, carry = new Float32Array(0);
+  const join = chunks => { const n = chunks.reduce((a, c) => a + c.length, 0), out = new Float32Array(n); let o = 0; for (const c of chunks) { out.set(c, o); o += c.length; } return out; };
+  const self = {
+    get speaking() { return speaking; }, get floor() { return floor; },
+    reset() { speaking = false; loud = 0; quiet = 0; pre = []; cur = []; curMs = 0; carry = new Float32Array(0); },
+    push(samples, rate) {
+      const win = Math.max(1, Math.round(rate * 0.02)), out = [];
+      let data = carry.length ? join([carry, samples]) : samples, at = 0;
+      for (; at + win <= data.length; at += win) {
+        const w = data.slice(at, at + win); let sum = 0; for (let i = 0; i < w.length; i++) sum += w[i] * w[i];
+        const rms = Math.sqrt(sum / w.length), thr = Math.max(minRms, (floor ?? rms) * ratio);
+        if (!speaking) {
+          floor = floor == null ? rms : rms < floor ? floor * 0.8 + rms * 0.2 : floor * 0.995 + rms * 0.005;
+          pre.push(w); if (pre.length * 20 > preMs + startMs) pre.shift();
+          if (rms > thr) { loud += 20; if (loud >= startMs) { speaking = true; cur = pre; pre = []; curMs = cur.length * 20; quiet = 0; } } else loud = 0;
+        } else {
+          cur.push(w); curMs += 20;
+          if (rms < thr * 0.6) quiet += 20; else quiet = 0;
+          if (quiet >= silenceMs || curMs >= maxMs) {
+            const keep = Math.max(1, cur.length - Math.floor(Math.max(0, quiet - 200) / 20));
+            out.push(join(cur.slice(0, keep))); speaking = false; loud = 0; quiet = 0; cur = []; curMs = 0;
+          }
+        }
+      }
+      carry = data.slice(at);
+      return out;
+    },
+  };
+  return self;
+}
+// Sound at another rate (Whisper wants 16 kHz): linear, averaging when it goes down.
+export function voiceResample(a, from, to = 16000) {
+  if (from === to) return a;
+  const n = Math.floor(a.length * to / from), out = new Float32Array(n), step = from / to;
+  for (let i = 0; i < n; i++) {
+    const x = i * step, j = Math.floor(x);
+    if (step > 1) { const end = Math.min(a.length, Math.floor(x + step)); let s = 0, c = 0; for (let k = j; k < end; k++) { s += a[k]; c++; } out[i] = c ? s / c : 0; }
+    else { const f = x - j; out[i] = a[j] * (1 - f) + (a[j + 1] ?? a[j]) * f; }
+  }
+  return out;
+}

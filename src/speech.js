@@ -139,7 +139,7 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
    for(const c of this.calls.values())c.no(new Error('stopped'));this.calls.clear();}};
 
  /* One model run at a time: a reading and a piece made ahead never overlap in the worker. A piece made ahead
-    that is no longer wanted when its turn comes is skipped. */
+    that was dropped (more than eight kept) before its turn is skipped. */
  let chain=Promise.resolve();
  function synth(text,voice,speed,wanted){
   const p=chain.then(()=>wanted&&!wanted()?Promise.reject(new Error('no longer wanted')):Engine.run(text,voice,speed));chain=p.catch(()=>{});return p;}
@@ -151,7 +151,8 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
  /* Ready ahead of a 🔊: load Kokoro (only if it was downloaded before), then make the first piece of the text
     the 🔊 would read now. Called by the editor's corner when it gets the cursor and when the owner pauses.
     Nothing while something is read, when the page is hidden, or when reading is set to another voice. */
- let prepared=null,warming=null;
+ /* Pieces made ahead: a few at once (review by voice readies its verdicts, the answer and the next question). */
+ const prepared=new Map(),KEEP=8;let warming=null;
  const keyOf=(piece,s)=>s.voice+'|'+s.speed+'|'+piece;
  async function warm(text){
   const s=settings();if(s.engine!=='kokoro'||!s.modelReady||current||!canPlay()||document.hidden||lab()?.noAhead)return false;
@@ -160,9 +161,10 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
    if(!(await warming))return false;}
   Engine.touch();
   const first=pieces(text||'')[0];if(!first||current)return true;
-  const now=settings(),key=keyOf(first,now);if(prepared?.key===key)return true;
-  const p={key};p.audio=synth(first,now.voice,now.speed,()=>prepared===p&&(!current||current.ahead===p));prepared=p;
-  p.audio.catch(()=>{if(prepared===p)prepared=null;});return true;}
+  const now=settings(),key=keyOf(first,now);if(prepared.has(key)){const p=prepared.get(key);prepared.delete(key);prepared.set(key,p);return true;}
+  const p={key};p.audio=synth(first,now.voice,now.speed,()=>prepared.get(key)===p);prepared.set(key,p);
+  while(prepared.size>KEEP)prepared.delete(prepared.keys().next().value);
+  p.audio.catch(()=>{if(prepared.get(key)===p)prepared.delete(key);});return true;}
 
  /* The device's own voices, only those on the device (some browsers' voices are a cloud service). */
  function systemVoice(){
@@ -195,7 +197,7 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
    if(use==='system'){
     if(!hasSystem()||!systemVoice())throw new Error(hasSystem()?'This device has no English voice of its own installed.':'This browser cannot read aloud.');
     return say(parts,job,tell);}
-   const t0=performance.now(),ahead=prepared?.key===keyOf(parts[0],s)?prepared:null;if(!ahead)prepared=null;job.ahead=ahead;
+   const t0=performance.now(),ahead=prepared.get(keyOf(parts[0],s))||null;job.ahead=ahead;
    let loadMs=0;if(!Engine.ready()){tell('loading',0);await Engine.load(v=>tell('loading',v));loadMs=performance.now()-t0;if(job.stopped)return;}
    let end=0,first=0,made=0,work=0,usedAhead=false;
    for(let i=0;i<parts.length&&!job.stopped;i++){
@@ -267,5 +269,5 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
   /* The last reading: which voice, how many pieces, and for Kokoro how long until the first sound. */
   get last(){return last;},
   warm,
-  _test:{core,Engine,speakable,sentences,cut,systemVoice,plan,Store,get prepared(){return prepared;}}});
+  _test:{core,Engine,speakable,sentences,cut,systemVoice,plan,Store,get prepared(){return [...prepared.values()].pop()||null;}}});
 })();
