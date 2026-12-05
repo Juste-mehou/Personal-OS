@@ -2,6 +2,26 @@
 
 Newest day first. A short copy of the running report kept in the Claude project "OS" (`claude/muse/log.md`, with `questions.md` and `backlog.md`). Muse is Meta's personal AI agent app (September 2026); it is a lens for ideas, never a template: Personal OS is local-first, owner-owned and calm.
 
+## 2026-12-05 — angle 3: proactivity and presence
+
+**State**: PR #140 merged (accepted, no comments). No answers anywhere (PR comments, the questions doc, `docs/muse/answers.md`); Q1–Q7 and P1 still open, none 🔴. Main is v0.9.122 after Juste's #142–#144 (dictation, microphone headers, read aloud), so today is v0.9.123 / §11.24.
+
+**Findings**
+- TechRadar (Sept 28): Muse's "defining feature" is proactivity; it "is always running and constantly looking for ways to help", flagged three emails "worth a glance", reminded the author to file a story before a trip, and noticed an inbox said Italy where another assistant's record said Portugal. The author turned notifications on for it. https://www.techradar.com/ai-platforms-assistants/i-gave-muse-access-to-my-personal-data-and-now-i-know-why-personal-agents-are-probably-going-to-change-the-world
+- TestingCatalog (Sept 9): Muse "can keep working while its app is closed", can start conversations itself, and decides for itself "whether new results warrant a notification"; the owner can "reduce, increase or disable that behavior". https://www.testingcatalog.com/meta-introduces-muse-as-a-proactive-personal-agent
+- A widely shared X post (via Digg, ~Sept): the expected shift is "AI notices something → suggests an action → you approve", as yes/no offers tied to a deadline, the moment or a place; the caution is over-notifying (a user switched a rival's alerts off). https://digg.com/ai/73kkibse
+- Last 7 days: UK launch with Marks & Spencer and ASOS (Dec 3; the CMA says consumer law applies to agents); Muse Charm on sale in the US at $299 (Dec 2). https://aiagentsdirectory.com/news/ai-agents-news-brief-december-3-2026 ; https://the-decoder.com/meta-puts-its-muse-ai-agent-into-a-299-pocket-gadget-for-us-buyers-as-eu-users-wait-beyond-the-uk-rollout/
+
+**App walk** (built app, laptop and phone, a day with one entry from each of Spirit's sources): every row Spirit placed said only "✦ added by Spirit", at 9.5 px (the type scale's floor is 12 px, 13 on a phone); on the phone the mark sat over the 🗑 and 📝 buttons of a calendar entry. The Q7 audit, then: the row does not say where the entry came from.
+
+**Candidates** (category; impact − effort): an entry Spirit placed names its source on its row (3; 3−1=2; also the 9.5 px mark and the phone overlap, both category 1) → built; the pill's place held (1; 1); the hourglass confirm → undo note (2; 1, needs a hack against the bundle's dialog); morning sum-up on day change (4; 3, waits for Q2); end-of-day card (4; 0). Category 1's unblocked candidates were below a day's worth and category 2's needs a bundle hack, so category 3 today.
+
+**Built**: v0.9.123, PR #TBD, branch `muse/2026-12-05-placed-from`. `PersonalOSSpirit.placedFrom(entry, date)` reads the phrase from the entry's record (rule text, calendar name, the to-do's note, the note it continues, the habit's count from the ledger, Chat, a keep-in-mind note); `src/spirit-from.js` sets `data-spirit-from` on marked rows from outside the bundle; `src/spirit.css` shows it at 12/13 px on its own line under the content. Nothing recorded → "added by Spirit" unchanged. Test `tests/spirit-from-browser.cjs` (laptop and phone). Phone timings unchanged (`sync-latency`, CPU=4: Update entry handler 106 ms / paint 184 ms against 129–138 / 240 ms for main on the same sandbox). Nothing for Juste to run.
+
+**Answers integrated**: none (Q7 built on its own recommendation: audit first, then what was missing). **Questions**: 1 new (Q8: whether Spirit's reasons in the pill's own cards should name their source the same way).
+
+**Tomorrow** (angle 4, criticism and failures): address comments if any; else the pill's place held (1) or, if Q2 is answered, the morning sum-up on day change (4).
+
 ## 2026-12-04 — angle 2: approvals, trust and evidence
 
 **State**: PR #132 merged (accepted, no comments). No answers anywhere (PR comments, the questions doc, `docs/muse/answers.md`); Q1–Q6 and P1 still open. Main is v0.9.118; Juste's open #139 takes v0.9.119, so today is v0.9.120 / §11.21. The questions doc now lives with the log in one Claude Doc (moved 2026-12-03).
