@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.80, December 4, 2026 (read aloud, v0.9.122)
+**Revision:** 6.81, December 4, 2026 (the microphone on an iPhone, v0.9.123)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -816,6 +816,8 @@ Nothing said leaves the owner's devices (the owner's choice, 2026-12-04, "even i
 A recording is kept on the device (IndexedDB `personal-os-dictation`) from **Done** until its words are in the field: if the computer cannot be reached, the model is not downloaded, or the page is closed, it waits (**Try again**; after a reload the microphone carries a dot and offers **Write it here** in any field), and if the field closed meanwhile the words are offered to copy. While the microphone records or writes, Spirit waits as it does for typing (`PersonalOSWriting.speaking`). On an iPhone a page records only in a play-and-record audio session, and the app's sounds (`src/audio.js`) set 'playback' on every tap: while recording the session is held at play-and-record and given back after. Settings are per device: Spirit › Settings › **Voice to text** (Automatic: the computer first, this device otherwise; only the computer; only this device; off), the computer's address with Test connection, the page model's download, and the computer's setup.
 
 Tests: `tests/dictation-browser.cjs` (a fake microphone, a stand-in computer; laptop and phone). `tests/dictation-model-lab.cjs`, outside the suite, runs the real page model from local files on a recorded speech sample (Whisper tiny wrote JFK's "ask not what your country can do for you" in 5 s, language found: English). Typing is unchanged: `tests/editor-typing-latency.cjs` (its row selector updated for the time stub) gives 16 to 40 ms from key to paint with and without the microphone, laptop and phone speed; at phone speed both builds sometimes show a 450 to 900 ms stall in single-line fields with no task on the main thread (7 of 10 runs before this change, 4 of 10 after), a headless Chrome effect. Not yet tried on the owner's iPhone 14 Pro Max (iOS 26 has WebGPU; WebGPU in a worker there is untested) nor with whisper.cpp itself.
+
+**The microphone on an iPhone (v0.9.123).** Safari refuses the microphone while the page's audio session is `'playback'` ("AudioSession category is not compatible with audio capture"), and every tap sets `'playback'` (`src/audio.js`, so the timer's sounds play with the silent switch on), the ✓ that ends a recording included. v0.9.121 switched the session to `'play-and-record'` only after the microphone had started, so on the owner's iPhone a second recording in a row failed with that message (2026-12-04). The session is now switched before the microphone is asked for, and given back when the recording ends or cannot start. `tests/dictation-browser.cjs` stands in Safari's refusal and records twice in a row (it fails on v0.9.122).
 
 ### 11.23 Read aloud (v0.9.122)
 

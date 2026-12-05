@@ -66,13 +66,19 @@ const PersonalOSDictation=window.PersonalOSDictation=(()=>{
 
  /* Recording, and the sound as Whisper wants it: one channel, 16 kHz. */
  async function record(){
-  const stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+  /* An iPhone records only in a play-and-record session, and it refuses the microphone outright when the
+     session is 'playback' ("AudioSession category is not compatible with audio capture"). Every tap sets
+     'playback' (src/audio.js, so timer sounds play with the silent switch on), the ✓ that ends a recording
+     included, so the session is switched before the microphone is asked for (v0.9.123; it used to be
+     after, so a second recording failed), and given back when the recording ends or cannot start. */
+  const session=navigator.audioSession,before=session?.type;
+  const restore=()=>{try{if(session?.type==='play-and-record')session.type=before&&before!=='play-and-record'?before:'auto';}catch{}};
+  try{if(session)session.type='play-and-record';}catch{}
+  let stream;try{stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}});}catch(e){restore();throw e;}
   const type=['audio/webm;codecs=opus','audio/mp4','audio/webm','audio/ogg;codecs=opus'].find(t=>MediaRecorder.isTypeSupported?.(t))||'';
-  let rec;try{rec=new MediaRecorder(stream,type?{mimeType:type,audioBitsPerSecond:32000}:undefined);}catch(e){stream.getTracks().forEach(t=>t.stop());throw e;}
+  let rec;try{rec=new MediaRecorder(stream,type?{mimeType:type,audioBitsPerSecond:32000}:undefined);}catch(e){stream.getTracks().forEach(t=>t.stop());restore();throw e;}
   const parts=[];rec.ondataavailable=e=>{if(e.data?.size)parts.push(e.data);};
-  /* An iPhone records only in a play-and-record session; the app's sounds set 'playback' (src/audio.js leaves it alone meanwhile). */
-  const session=navigator.audioSession,before=session?.type;try{if(session)session.type='play-and-record';}catch{}
-  const end=()=>{stream.getTracks().forEach(t=>t.stop());try{if(session?.type==='play-and-record')session.type=before&&before!=='play-and-record'?before:'auto';}catch{}};
+  const end=()=>{stream.getTracks().forEach(t=>t.stop());restore();};
   rec.start(1000);
   return {started:Date.now(),
    stop:()=>new Promise(done=>{const finish=()=>{end();done(new Blob(parts,{type:rec.mimeType||type||'audio/webm'}));};if(rec.state==='inactive')return finish();rec.onstop=finish;rec.stop();}),
