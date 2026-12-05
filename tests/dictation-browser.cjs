@@ -8,7 +8,9 @@
 // is kept (Try again works once it answers), and kept across a reload (Write it here). (6) This device's
 // model is downloaded only after the owner says yes. (7) Silence writes nothing. (8) The settings card.
 // (9) On a phone, a tap on the microphone keeps the field focused (the keyboard stays) and writes. On an iPhone the
-// audio session stays play-and-record while recording, whatever the app's sounds ask.
+// audio session stays play-and-record while recording, whatever the app's sounds ask; it is switched before the
+// microphone is asked for, since Safari refuses the microphone in a 'playback' session, which every tap sets
+// (v0.9.123: a second recording in a row used to fail).
 const assert=require('assert/strict'),fs=require('fs'),http=require('http'),os=require('os'),path=require('path'),{chromium}=require('playwright');
 const node=(id,label,bucket,level,...children)=>({id,label,bucket,color:'#378ADD',level,archived:false,children});
 const TAX=[node('work','Work','work',0,node('writing','Writing','work',1)),node('self','Self','self',0,node('gym','Exercise','self',1)),node('overhead','Overhead','overhead',0)];
@@ -58,7 +60,10 @@ const server=http.createServer((req,res)=>{
   await page.waitForFunction(()=>{const f=document.activeElement.getBoundingClientRect(),m=document.querySelector('.pos-dict-mic')?.getBoundingClientRect();
    return m&&m.width&&m.right<=f.right+1&&m.right>=f.right-12&&m.top>=f.top-1&&m.bottom<=f.bottom+1;},null,{timeout:3000});
   // Safari's audio session, stood in: recording holds play-and-record even when a tap wakes the app's sounds; it is given back after.
-  await page.evaluate(()=>Object.defineProperty(navigator,'audioSession',{value:{type:'playback'},configurable:true}));
+  // Like Safari, the microphone is refused while the session is 'playback' (which every tap sets, src/audio.js).
+  await page.evaluate(()=>{Object.defineProperty(navigator,'audioSession',{value:{type:'playback'},configurable:true});window.__asked=[];
+   const real=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+   navigator.mediaDevices.getUserMedia=c=>{__asked.push(navigator.audioSession.type);return navigator.audioSession.type==='playback'?Promise.reject(new DOMException('AudioSession category is not compatible with audio capture.','InvalidStateError')):real(c);};});
   await note.fill('Ring');await t.mic.click();await t.until('recording');
   await note.click();assert.equal(await page.evaluate(()=>navigator.audioSession.type),'play-and-record','an iPhone keeps recording through a tap');
   assert.equal(await page.evaluate(()=>document.activeElement?.placeholder),'Note (optional)','pressing the microphone keeps the cursor in the field');
@@ -67,6 +72,10 @@ const server=http.createServer((req,res)=>{
   await page.waitForTimeout(1300);await page.getByRole('button',{name:'Done speaking: write it'}).click();await t.until('idle');
   assert.equal(await note.inputValue(),'Ring '+WRITTEN,'the words are written after what was typed, with a space');
   assert.equal(await page.evaluate(()=>navigator.audioSession.type),'playback','the audio session is given back');
+  // A second recording right after (the ✓ tap set 'playback' again): it starts, in play-and-record, and gives the session back.
+  await t.mic.click();await t.until('recording');await page.getByRole('button',{name:'Stop without writing'}).click();await t.until('idle');
+  assert.deepEqual(await page.evaluate(()=>__asked),['play-and-record','play-and-record'],'the microphone is asked for in play-and-record, every time');
+  assert.equal(await page.evaluate(()=>navigator.audioSession.type),'playback');
   assert.equal(heard.length,1);assert.deepEqual(heard[0],{path:'/v1/audio/transcriptions',wave:true,channels:1,rate:16000,form:true},'the computer gets a 16 kHz mono WAV');
   assert.equal(await page.evaluate(()=>PersonalOSDictation.last.where),'laptop');
   await form.getByRole('button',{name:'1h',exact:true}).click();await form.getByRole('button',{name:'Save entry'}).click();await form.waitFor({state:'detached'});
