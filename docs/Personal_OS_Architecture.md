@@ -867,7 +867,7 @@ Step four of four (§11.25): everything an entry has is on its row, so no click 
 - **Carried-over time** ("1h 30m carried over from the previous day · Log it →") is logged at the start of the day at once, as the form's Save entry did, instead of opening a filled form.
 - **Duplicate** has no draft form: a copy that cannot be placed is said in the day's toast ("Duplicate not saved: …") and nothing is saved.
 - **Spirit**: `openEntry` opens a to-do's note on its row (`pos-row-note`), or the long notes as before; "Edit" on a "Did it happen?" card brings the entry's row to the keyboard (`pos-row-editor`).
-- The row's note field is as tall as the 🎙 that sits inside it (30 px, 38 by touch).
+- The row's note field is as tall as the 🎙 that sits inside it (30 px, 38 by touch), and is made anew for each writing (`Stage2RowNoteField`), so it always starts from the saved note.
 - On a phone the row's buttons take 4 px less padding each, so a row logged together keeps its seven buttons and its 🔗 on one line under the text.
 
 The new-entry form remains only as the activity search. The editor's code in the bundle (`or`'s fields), `Stage2DuplicateDraft`, `Stage2CloseAsk` and the editors' auto-save sweep (`Stage2EntryForms`) are unreachable for existing entries and left in place. Test: `tests/row-editor-retired-browser.cjs`; `tests/entry-close-ask-browser.cjs` is retired with what it tested. `dictation`, `read-aloud`, `timer-auto`, `writing-quiet`, `pill-adjust`, `split-insert`, `activity-search`, `row-quick-add-lock`, `row-note-price` and the latency scripts use the row.

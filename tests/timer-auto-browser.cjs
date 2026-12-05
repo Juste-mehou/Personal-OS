@@ -46,7 +46,7 @@ const assert=require('assert/strict'),path=require('path'),{chromium}=require('p
   await writeNote('1:58','edited again');await page.waitForTimeout(400);
   live=await timer();assert.equal(live.sig,sig2,'no restart with the switch off');
   // The switch survives a reload.
-  await page.evaluate(()=>stage2Test.app().set('timer-auto',true));await page.reload();await page.waitForFunction(()=>window.PersonalOSSpirit?.memory&&(()=>{try{return !!stage2Test.app();}catch{return false;}})());
+  await page.evaluate(async()=>{stage2Test.app().set('timer-auto',true);await stage2Test.repository.flush();});await page.reload();await page.waitForFunction(()=>window.PersonalOSSpirit?.memory&&(()=>{try{return !!stage2Test.app();}catch{return false;}})());
   assert.equal(await page.getByRole('button',{name:'Auto-start clock'}).getAttribute('aria-pressed'),'true','remembered across reloads');
   assert.deepEqual(errors,[],'no page errors');
   console.log('PASS auto-start clock: off by default; on, a saved entry happening now (or within 10 min) starts the clock to its scheduled end and a later save of it restarts the clock; later-today plans and saves with the switch off leave the clock alone; remembered on the device');
