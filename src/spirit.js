@@ -2332,7 +2332,7 @@ tailscale serve --bg 11434
  const Todos=SpiritTodos({repo,mem:()=>mem,today,nowMin,dayStartMin,log,planOf,taxonomy,label,toTime,xe,addDays,uuidFrom,journal,version:()=>dataVersion,
   changed:()=>{dataVersion++;if(todoChanged)return;todoChanged=true;queueMicrotask(()=>{todoChanged=false;remember();UI.signal();if(stage2Workspaces.isActive('spirit')&&UI.view==='todos')UI.render();});},
   freeGaps:d=>{const ds=toTime(dayStartMin());return freeGaps(d,ds,ds);},claims:(d,o)=>pendingClaims(d,o),patterns:d=>{try{return analyze(d)||[];}catch{return [];}},placeEntry,
-  openEntry:(date,id,field)=>{if(field==='longNote'&&typeof stage2OpenActivityNotes==='function'){stage2OpenActivityNotes(id);return;}const row=document.getElementById('entryrow-'+id);if(row){row.scrollIntoView({block:'center'});(row.matches('[aria-label="Edit entry"]')?row:row.querySelector('[aria-label="Edit entry"]'))?.click();}else if(typeof stage2OpenActivityNotes==='function')stage2OpenActivityNotes(id);}});
+  openEntry:(date,id,field)=>{if(field==='longNote'&&typeof stage2OpenActivityNotes==='function'){stage2OpenActivityNotes(id);return;}const row=document.getElementById('entryrow-'+id);if(row){row.scrollIntoView({block:'center'});dispatchEvent(new CustomEvent(field==='note'?'pos-row-note':'pos-row-editor',{detail:id}));}else if(typeof stage2OpenActivityNotes==='function')stage2OpenActivityNotes(id);}});
  /* Lines are read 3 seconds after the last change (so after a save, never mid-word), and only when writing changed. */
  let todoTimer=null,todoRefs=null;
  function scanTodosSoon(){clearTimeout(todoTimer);todoTimer=setTimeout(()=>{if(PersonalOSWriting.hold(scanTodosSoon))return;try{const rev=repo().info().revision;if(todoRefs===rev&&mem.todoBaselined)return;todoRefs=rev;Todos.scan();if(leader)Todos.placeDays();}catch(e){console.warn('Spirit could not read to-dos',e);}},3000);}
@@ -2444,7 +2444,7 @@ function Stage2SpiritDay({dateKey}){
    return grip({what:x.add.label||picked?.label||'this',minutes:x.add.minutes,activityId:act,without:x.add.existing||null,run:drop=>S.addSuggested(dateKey,x.noteId,{activityId:picked?.id||null,drop}),disabled:act||x.add.existing?null:'Choose the activity first'});}
   return null;};
  /* Opens the entry itself (its editor), not its notes. */
- const edit=id=>{setOpen(false);const row=document.getElementById('entryrow-'+id);if(!row)return;row.scrollIntoView({block:'center'});const t=row.matches('[aria-label="Edit entry"]')?row:row.querySelector('[aria-label="Edit entry"]');t?.click();};
+ const edit=id=>{setOpen(false);const row=document.getElementById('entryrow-'+id);if(!row)return;row.scrollIntoView({block:'center'});dispatchEvent(new CustomEvent('pos-row-editor',{detail:id}));};
  /* A small in-place correction: start, end and note, then save. */
  const adjustForm=(key,init,save,label)=>adjust?.key===key&&e('div',{className:'sp-day-adjust'},
    e('label',null,'Start ',e('input',{type:'time',value:adjust.start,'aria-label':'Start','onChange':ev=>setAdjust({...adjust,start:ev.target.value})})),

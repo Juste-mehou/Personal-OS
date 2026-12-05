@@ -1,0 +1,59 @@
+/* A day row's own controls (v0.9.126 on), beside the time stub's: see src/entry-lock.js and src/row-pop.js. */
+.pos-row-lock{flex-shrink:0;padding:2px 6px;border:0;border-radius:4px;background:none;font:inherit;font-size:11px;line-height:1.2;color:var(--text3);cursor:pointer}
+.pos-row-lock:hover{background:var(--bg2)}
+.pos-row-lock:focus-visible{outline:2px solid #1D9E75;outline-offset:0}
+/* Unlocked: faint, so there is something to press (the 📌's way). */
+.pos-row-lock[aria-pressed=false]{opacity:.45;filter:grayscale(1)}
+.pos-row-lock[aria-pressed=false]:hover,.pos-row-lock[aria-pressed=false]:focus-visible{opacity:.8}
+.pos-lock-mark{cursor:default}
+.pos-row-pop .pos-stub-field input{font-size:14px}
+.pos-row-pop.is-wide{width:300px}
+/* The price (v0.9.127, src/row-price.js): a "$" among the buttons, faint without a price; never an amount. */
+.pos-row-price{flex-shrink:0;padding:2px 6px;border:0;border-radius:4px;background:none;font:inherit;font-size:12px;font-weight:700;line-height:1.2;color:var(--text2);cursor:pointer}
+.pos-row-price:hover,.pos-row-price[aria-expanded=true]{background:var(--bg2)}
+.pos-row-price:focus-visible{outline:2px solid #1D9E75;outline-offset:0}
+.pos-row-price[aria-pressed=false]{color:var(--text3);opacity:.5;font-weight:500}
+.pos-row-price[aria-pressed=false]:hover,.pos-row-price[aria-pressed=false]:focus-visible,.pos-row-price[aria-pressed=false][aria-expanded=true]{opacity:.9}
+.pos-price-items{display:flex;flex-direction:column;gap:10px}
+.pos-price-item{display:flex;flex-direction:column;gap:5px}
+.pos-price-item .pos-stub-field input{width:6.5em;flex:0 0 auto}
+.pos-price-item .pos-stub-field select{flex:1;font-size:13px}
+.pos-price-note{width:100%;box-sizing:border-box;padding:6px 9px;border:1px solid var(--border);border-radius:var(--rad);background:var(--bg);color:var(--text);font:inherit;font-size:13px}
+.pos-price-note:focus{outline:2px solid #1D9E75;outline-offset:-1px}
+.pos-price-remove{flex:0 0 auto;padding:0 9px;border:1px solid var(--border);border-radius:var(--rad);background:transparent;color:var(--text2);font-size:14px;cursor:pointer}
+.pos-price-foot{display:flex;align-items:center;justify-content:space-between;margin-top:8px}
+.pos-price-add{padding:3px 9px;border:1px dashed var(--border2);border-radius:99px;background:transparent;color:var(--text2);font-size:11px;cursor:pointer}
+.pos-price-total{font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+/* The name: only the words take the click (the editor until v0.9.128's activity popover). */
+.pos-row-name{display:inline-block;max-width:100%;vertical-align:top;border-radius:4px}
+.pos-row-name:hover{text-decoration:underline;text-decoration-color:var(--border2);text-underline-offset:2px}
+.pos-row-name:focus-visible{outline:2px solid #1D9E75;outline-offset:1px}
+/* The note, written on the row (v0.9.127, src/row-note.js), with the long notes' ⤢ at the end of its line. */
+.pos-row-note{display:flex;align-items:flex-start;gap:4px;margin-top:2px;min-height:18px;font-size:11px;line-height:1.45;color:var(--text2)}
+.pos-row-note-text{min-width:0;overflow-wrap:anywhere}
+.pos-row-note textarea{flex:1;min-width:0;min-height:30px;box-sizing:border-box;margin:-4px 0 0 -6px;padding:5px 34px 5px 6px;border:1px solid var(--border2);border-radius:5px;background:var(--bg);color:var(--text);font:inherit;font-size:12px;line-height:1.45;resize:none;overflow:hidden}
+.pos-row-note textarea:focus{outline:2px solid #1D9E75;outline-offset:-1px}
+@media(hover:hover){.pos-entry-row:hover .pos-row-note.is-empty:before{content:"Add a note";color:var(--text3);font-style:italic}}
+.pos-row-note .pos-activity-notes,[id^=entryrow-] .pos-row-note .pos-activity-notes{flex-shrink:0;display:inline-block;width:auto!important;min-height:0!important;margin:0!important;padding:0 5px!important;border:0;border-radius:4px;background:none;color:var(--text3);font-size:12px!important;line-height:18px;cursor:pointer;opacity:.55}
+.pos-row-note .pos-activity-notes.has-notes{opacity:1;color:var(--text2)}
+.pos-row-note .pos-activity-notes:hover,.pos-row-note .pos-activity-notes:focus-visible{opacity:1;background:var(--bg2)}
+@media(max-width:600px){.pos-row-note{font-size:12px}.pos-row-note textarea{font-size:16px}}
+/* Room at the end for the microphone, which sits inside a field's right end. */
+/* The field is as tall as the 🎙 (28 px, 34 by touch), which sits inside it. */
+@media(pointer:coarse){.pos-row-note textarea{min-height:38px;padding-right:42px}}
+/* The activity popover (v0.9.128, src/row-activity.js). */
+.pos-act-path{margin:-4px 0 8px;font-size:11px;color:var(--text3)}
+.pos-row-pop .pos-activity-picker input{font-size:14px}
+.pos-act-together{margin-top:10px;padding-top:9px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:5px}
+.pos-act-head{font-size:11px;color:var(--text3)}
+.pos-act-part{display:flex;align-items:center;gap:4px;font-size:12px}
+.pos-act-part.is-this .pos-act-name{font-weight:600}
+.pos-act-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pos-act-part button{min-width:24px;padding:1px 6px;border:1px solid var(--border);border-radius:6px;background:transparent;color:var(--text2);font-size:12px;line-height:1.3;cursor:pointer}
+.pos-act-part button:disabled{opacity:.35;cursor:not-allowed}
+.pos-act-share{min-width:28px;text-align:center;font-size:11px;font-weight:600;font-variant-numeric:tabular-nums}
+.pos-act-first{min-width:24px;font-size:10px;color:var(--text3);text-align:center}
+.pos-act-together .pos-price-add{align-self:flex-start;margin-top:2px}
+.pos-act-together .pos-price-add:disabled{opacity:.4;cursor:not-allowed}
+/* A phone: seven buttons and a 🔗 share one line under the text (v0.9.129), so each takes a little less room. */
+@media(max-width:600px){[id^=entryrow-]>.pos-entry-row>button,[id^=entryrow-] .pos-row-price,[id^=entryrow-] .pos-row-lock{padding-left:4px!important;padding-right:4px!important}}

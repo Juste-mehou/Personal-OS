@@ -25,8 +25,11 @@ const TODAY='2026-11-10';
 
   /* (1) The clock: start it the owner's way (⏳▶ on, save an entry happening now). */
   const toggle=page.getByRole('button',{name:'Auto-start clock'});await toggle.click();
-  await page.getByRole('button',{name:'+ Add entry'}).click();const nf=page.locator('[data-pos-entry-form=new]');await nf.waitFor();await page.keyboard.type('writ');await page.keyboard.press('Enter');
-  await nf.getByRole('button',{name:'1h',exact:true}).click();await nf.locator('input[type=time]').first().fill('13:58');await nf.getByRole('button',{name:'Save entry'}).click();await nf.waitFor({state:'detached'});
+  // A pick saves Writing at once (v0.9.126); its length and start are set on its stub (the start pins it, and saves it as Update entry did).
+  await page.getByRole('button',{name:'+ Add entry'}).click();const nf=page.locator('[data-pos-entry-form=new]');await nf.waitFor();await page.keyboard.type('writ');await page.keyboard.press('Enter');await nf.waitFor({state:'detached'});
+  const wid=await page.evaluate(k=>stage2Test.repository.read('log:'+k).find(e=>e.activityId==='writing').id,TODAY),stub=page.locator('#entryrow-'+wid+' .pos-stub');
+  await stub.locator('.pos-stub-duration').click();await page.locator('[data-pos-stub-editor=duration]').getByRole('button',{name:'1h',exact:true}).click();await page.locator('[data-pos-stub-editor]').waitFor({state:'detached'});
+  await stub.locator('.pos-stub-start').click();await page.locator('[data-pos-stub-editor=start] input[type=time]').fill('13:58');await page.keyboard.press('Enter');await page.locator('[data-pos-stub-editor]').waitFor({state:'detached'});
   await page.waitForFunction(()=>stage2Test.repository.read('timer-live')?.running);await page.waitForTimeout(1200);
   const bar=page.locator('button[title="Stop"]').locator('xpath=..');
   // Count what an app-wide redraw runs: the pill's day reading and the budget bar's expense pass.
@@ -69,7 +72,8 @@ const TODAY='2026-11-10';
   // A background model job is under way before writing starts; it must be left to finish.
   await page.evaluate(()=>{window.__job=PersonalOSSpirit.ModelQueue.run('background',signal=>new Promise((res,rej)=>{window.__endJob=res;window.__jobSignal=signal;signal.addEventListener('abort',()=>rej(signal.reason));}),null,'Reading your note');window.__job.catch(()=>{});});
   await page.waitForFunction(()=>document.querySelector('section.sp-day .sp-day-mark')?.dataset.state==='working');
-  await row().click();const form=page.locator('[data-pos-entry-form]').first();await form.waitFor();const note=form.getByPlaceholder('Note (optional)');await note.click();
+  // The note is written on the row (v0.9.127): a click on the row opens it in place.
+  await row().click();const note=page.locator('.pos-row-note textarea');await note.waitFor();
   assert.deepEqual(await W(),{on:false,attr:false},'focus alone is not writing');await page.keyboard.press('End');
   await page.keyboard.type(', then stretching',{delay:30});
   assert.deepEqual(await W(),{on:true,attr:true},'typing in the entry note is writing');
@@ -91,12 +95,12 @@ const TODAY='2026-11-10';
   await page.waitForFunction(()=>window.__renders.pill>0,null,{timeout:5000});
   assert.equal(await W().then(w=>w.attr),false);
   // A minute without typing ends it too, even with the focus still in the field.
-  await note.click();await page.keyboard.type('!',{delay:30});assert.equal((await W()).on,true);
+  await row().click();await note.waitFor();await page.keyboard.type('!',{delay:30});assert.equal((await W()).on,true);
   const before2=await started('rules');await page.evaluate(()=>PersonalOSSpirit.Agenda.runNow('rules'));await page.waitForTimeout(300);assert.equal(await started('rules'),before2);
   await page.clock.runFor(30000);assert.equal((await W()).on,true,'30 s without typing: still writing');
   await page.clock.runFor(31000);await page.waitForFunction(()=>!PersonalOSWriting.active());
   await page.waitForFunction(([id,b])=>PersonalOSSpirit.Agenda.st(PersonalOSSpirit.JOBS.find(j=>j.id===id)).lastStart!==b,['rules',before2],{timeout:5000});
-  assert.equal(await page.evaluate(()=>document.activeElement?.placeholder),'Note (optional)','the focus was never taken');
+  assert.equal(await page.evaluate(()=>document.activeElement?.placeholder),'Add a note','the focus was never taken');
   assert.deepEqual(errors,[],'no page errors');
   console.log('PASS quiet while writing: the running clock redraws only its bar; long notes copy no workspace per key and still save and notice changes elsewhere; Spirit starts nothing and its pill waits while you write, a job under way finishes, and what waited runs when you leave the field or after a minute without typing');
  }finally{await browser.close();}

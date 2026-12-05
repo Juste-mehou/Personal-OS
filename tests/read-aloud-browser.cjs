@@ -44,11 +44,12 @@ const TAX=[node('work','Work','work',0,node('writing','Writing','work',1)),node(
  try{
   /* (1)-(4) On a laptop. */
   let t=await open();const {page}=t;
-  await page.getByRole('button',{name:'+ Add entry'}).click();const form=page.locator('[data-pos-entry-form=new]');await form.waitFor();
-  const find=form.getByLabel('Search activities');await find.fill('writ');await find.press('Enter');
-  await form.getByPlaceholder('Note (optional)').click();await t.mic.waitFor();
+  // An entry's note, written on its row (v0.9.129): a one-line field.
+  {const row=page.locator('[data-pos-day]').first().locator('div[style*="cursor: pointer"]').filter({hasText:'Exercise'}).first(),b=await row.locator('.pos-row-note').boundingBox();
+   await page.mouse.click(b.x+b.width-8,b.y+b.height/2);await row.locator('.pos-row-note textarea').waitFor();}
+  await t.mic.waitFor();
   assert.equal(await t.speaker.count(),0,'a one-line field keeps the microphone alone');
-  await form.getByRole('button',{name:'Cancel'}).click().catch(()=>page.keyboard.press('Escape'));await page.waitForTimeout(200);
+  await page.keyboard.press('Escape');await page.waitForTimeout(200);
   const ed=await longNotes(page);await page.keyboard.type('First sentence here. Then a second one.');
   await t.speaker.waitFor();await t.mic.waitFor();
   const [s,m]=[await t.speaker.boundingBox(),await t.mic.boundingBox()];assert.ok(s.x+s.width<=m.x+1&&Math.abs(s.y-m.y)<2,'🔊 sits just left of 🎙');

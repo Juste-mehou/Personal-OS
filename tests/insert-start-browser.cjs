@@ -3,6 +3,7 @@
 // them used to suggest 8:30 PM (the start of the entry below); it now suggests 7 PM, where the entry
 // above ends. Before the first entry it suggests the start of the day (v0.9.89), not that entry's own
 // start: on a day that begins with a pinned Sleep at 8:30 PM, + above it suggests 6:30 AM.
+// Since v0.9.126 picking the activity saves the entry at once, following the entry above: the same starts, saved.
 const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');
 const node=(id,label,bucket,level,...children)=>({id,label,bucket,color:'#378ADD',level,archived:false,children});
 const tax=[node('self','Self','self',0,node('scroll','Dumb scrolling','self',1),node('sleep','Sleep Night','self',1),node('read','Reading','self',1))];
@@ -14,24 +15,22 @@ const E=(id,a,t,m,x={})=>({id,date:'2026-11-18',activityId:a,startTime:t,duratio
   await page.goto('file://'+path.resolve(__dirname,'../dist/test.html'));await page.waitForFunction(()=>window.PersonalOSSpirit?.memory);
   await page.evaluate(async([t,day])=>{const app=stage2Test.app();app.set('taxonomy',t);app.set('settings',{...stage2Test.repository.read('settings'),dayStart:'06:30'});app.set('log:2026-11-18',day);app.set('log-index',['2026-11-18']);await stage2Test.repository.flush();},
    [tax,[E('s','scroll','17:30',90),E('n','sleep','20:30',420,{locked:true})]]);
-  const start=async row=>{await page.locator('#entryrow-'+row).evaluate(x=>x.scrollIntoView({block:'center'}));
+  // Since v0.9.126 a pick saves the new entry at once: it follows the entry above (no start of its own), so where it
+  // lands is the check, and no remembered start can come back from another position (there is no form left).
+  const rows=()=>page.evaluate(()=>stage2Test.repository.read('log:2026-11-18'));
+  const starts=()=>page.evaluate(()=>stage2Test.Kernel.plan(stage2Test.repository.read('log:2026-11-18'),'06:30').map(r=>[r.entry.activityId,stage2Test.Kernel.formatTime(r.startMin)]));
+  const insert=async row=>{await page.locator('#entryrow-'+row).evaluate(x=>x.scrollIntoView({block:'center'}));
    await page.locator('#entryrow-'+row).locator('xpath=..').getByTitle('Insert entry here').click();
-   const form=page.locator('[data-pos-entry-form=new]');await form.waitFor();await form.getByRole('combobox',{name:'Search activities'}).fill('read');await page.keyboard.press('Enter');
-   const v=await form.locator('input[type=time]').first().inputValue();await form.getByRole('button',{name:'Close'}).first().click();await form.waitFor({state:'detached'});return v;};
-  assert.equal(await start('n'),'19:00','between the two: where the entry above ends');
-  assert.equal(await start('s'),'06:30','before the first: the start of the day (v0.9.89; it was that entry\'s own start)');
-  // v0.9.93: the form remembers what was written per day, and its remembered start used to come back at any
-  // other insert position (the start from above Sleep showed up above the first entry, and the other way).
-  const plus=async row=>{await page.locator('#entryrow-'+row).evaluate(x=>x.scrollIntoView({block:'center'}));await page.locator('#entryrow-'+row).locator('xpath=..').getByTitle('Insert entry here').click();};
-  const form=page.locator('[data-pos-entry-form=new]');
-  await plus('n');await form.waitFor();await form.getByRole('combobox',{name:'Search activities'}).fill('read');await page.keyboard.press('Enter');
-  assert.equal(await form.locator('input[type=time]').first().inputValue(),'19:00');
-  await plus('s');await form.getByText('Reading').first().waitFor();
-  assert.equal(await form.locator('input[type=time]').first().inputValue(),'06:30','another position: its own start, not the one remembered from above Sleep');
-  await plus('n');await form.getByText('Reading').first().waitFor();
-  assert.equal(await form.locator('input[type=time]').first().inputValue(),'19:00','and back above Sleep: where the entry above ends');
-  await form.getByRole('button',{name:'Close'}).first().click();await page.getByRole('alertdialog').getByRole('button',{name:'Discard'}).click();await form.waitFor({state:'detached'});
-  console.log('PASS moving the + to another position gives that position\'s start, never one remembered from elsewhere');
+   const form=page.locator('[data-pos-entry-form=new]');await form.waitFor();await form.getByRole('combobox',{name:'Search activities'}).fill('read');await page.keyboard.press('Enter');await form.waitFor({state:'detached'});};
+  await insert('n');
+  assert.deepEqual(await starts(),[['scroll','17:30'],['read','19:00'],['sleep','20:30']],'between the two: where the entry above ends');
+  assert.equal((await rows())[1].startTime,null,'it follows the entry above');
+  await insert('s');
+  assert.deepEqual((await starts())[0],['read','06:30'],'before the first: the start of the day (v0.9.89; it was that entry\'s own start)');
+  await insert('n');
+  assert.deepEqual((await starts()).map(x=>x[0]),['read','scroll','read','read','sleep'],'and above Sleep again: after the entry above');
+  assert.equal((await starts())[3][1],'19:30');
+  console.log('PASS each + gives its own position; nothing is remembered from another');
   assert.equal(errors.length,0,errors.join('\n'));
   console.log('PASS a new entry inserted between two others starts where the one above ends; above the first entry, at the start of the day');
   await ctx.close();

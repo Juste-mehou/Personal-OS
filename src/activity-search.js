@@ -104,5 +104,5 @@ function Stage2ActivityResults({find,setFind,taxonomy,buckets,onPick,listId}){co
 
 /* The picker inside React (Spirit's day panel). */
 function Stage2ActivityPicker(props){const host=g.useRef(null),latest=g.useRef(props);latest.current=props;
- g.useEffect(()=>{const el=ActivitySearch.picker({...props,onPick:o=>latest.current.onPick?.(o)});host.current.replaceChildren(el);},[props.value||'',props.query||'',JSON.stringify(props.taxonomy||[])]);
+ g.useEffect(()=>{const el=ActivitySearch.picker({...props,onPick:o=>latest.current.onPick?.(o)});host.current.replaceChildren(el);if(props.autoFocus)el.querySelector('input')?.focus({preventScroll:true});},[props.value||'',props.query||'',JSON.stringify(props.taxonomy||[])]);
  return g.createElement('div',{ref:host,className:'pos-activity-picker-host'});}

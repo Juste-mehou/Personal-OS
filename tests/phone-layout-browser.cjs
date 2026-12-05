@@ -11,7 +11,7 @@ const tax=[node('work','Work','work',node('immig','Immigration paperwork','work'
    app.set('log:2026-11-12',[{id:'b',activityId:'immig',startTime:'08:00',durationMin:90,requestedDurationMin:90,locked:false,pending:false,note:'Gather evidence for the petition',cost:null,loggedAt:'x'}]);app.set('log-index',['2026-11-12']);await repo.flush();
    PersonalOSSpirit.memory.todoBaselined=new Date().toISOString();PersonalOSSpirit.todos.create('NIW cover letter immigration paperwork 6h nov20!');},{tax});
   const row=p.locator('#entryrow-b');await row.waitFor();
-  const text=await row.evaluate(r=>{const d=r.querySelector('[aria-label="Edit entry"]>div:not(.pos-stub)');const first=d.firstElementChild;return {w:d.getBoundingClientRect().width,full:first.scrollWidth<=first.clientWidth+1,txt:first.textContent};});
+  const text=await row.evaluate(r=>{const d=r.querySelector('.pos-entry-row>div:not(.pos-stub)');const first=d.firstElementChild;return {w:d.getBoundingClientRect().width,full:first.scrollWidth<=first.clientWidth+1,txt:first.textContent};});
   // Since v0.9.112 the times sit in the stub at the row's left, so this line holds the name alone (it used to share ~50 px with the start time).
   assert.ok(text.w>=200&&text.full&&/Immigration paperwork/.test(text.txt)&&!/AM|PM/.test(text.txt),JSON.stringify(text));
   const hit=(a,c)=>a.x<c.x+c.width&&c.x<a.x+a.width&&a.y<c.y+c.height&&c.y<a.y+a.height;
