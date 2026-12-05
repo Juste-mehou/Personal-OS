@@ -109,7 +109,7 @@ window.Stage2Reorder=Stage2Reorder;
    ends. A click pins it at the time it shows now, or unpins it, which can move it earlier (never anything later);
    the note that follows says where it is and can undo it. A locked entry keeps its time anyway: its pin is shown,
    as before, but is not a switch. Faint while unpinned, so there is something to press.
-   A locked entry shows 🔒 in its place (v0.9.124); the lock's switch is among the row's buttons (src/entry-lock.js). */
+   A locked entry shows 🔒 in its place (v0.9.126); the lock's switch is among the row's buttons (src/entry-lock.js). */
 function Stage2PinToggle({entry,dateKey,row}){
  const el=g.createElement,pinned=!!entry.startTime,name=Stage2Split.label(entry.activityId);
  if(entry.locked)return el('span',{className:'pos-lock-mark',title:'Locked: it keeps this time',role:'img','aria-label':'Locked'},'\xA0🔒');

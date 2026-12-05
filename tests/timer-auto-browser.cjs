@@ -2,7 +2,7 @@
 // within 10 minutes) on today starts the clock for it, from its scheduled start to its end, and a
 // later save of an entry happening now moves the clock to that entry. Entries planned for later
 // today, past entries, other days, and saves with the switch off leave the clock alone. The switch
-// is remembered on the device. (Since v0.9.124 a pick saves a new entry at once; its start is then set on its stub.)
+// is remembered on the device. (Since v0.9.126 a pick saves a new entry at once; its start is then set on its stub.)
 const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');
 (async()=>{
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--disable-gpu']});
@@ -15,7 +15,7 @@ const assert=require('assert/strict'),path=require('path'),{chromium}=require('p
   const today='2026-11-10',minute=(h,m)=>String(h).padStart(2,'0')+':'+String(m).padStart(2,'0');
   await page.evaluate(async t=>{const app=stage2Test.app();app.set('taxonomy',t);app.set('log:2026-11-10',[]);app.set('log-index',['2026-11-10']);await stage2Test.repository.flush();},[node('work','Work','work',0,node('writing','Writing','work',1),node('deep','Deep work','work',1)),node('overhead','Overhead','overhead',0)]);
   const timer=()=>page.evaluate(()=>stage2Test.repository.read('timer-live'));
-  // A pick saves a new entry at once (v0.9.124), following the entry above, with Writing's last length (30m); its start
+  // A pick saves a new entry at once (v0.9.126), following the entry above, with Writing's last length (30m); its start
   // is then set on its stub, which pins it there and goes through the same save (the auto-start clock included).
   const ids=()=>page.evaluate(k=>(stage2Test.repository.read('log:'+k)||[]).map(e=>e.id),today);
   const addEntry=async start=>{const before=new Set(await ids());await page.getByRole('button',{name:'+ Add entry'}).click();const form=page.locator('[data-pos-entry-form=new]');await form.waitFor();
@@ -37,7 +37,7 @@ const assert=require('assert/strict'),path=require('path'),{chromium}=require('p
   live=await timer();assert.equal(live.sig,sig,'an entry planned 40 minutes from now leaves the running clock alone');assert.equal(live.entryId,third);
   // Editing the entry happening now restarts the clock for it (new signal); editing a later one does not steal it.
   const day=page.locator('[data-pos-day]').first();
-  // The note is written on the row (v0.9.125): a click on the row, Enter saves, through the same onEdit.
+  // The note is written on the row (v0.9.127): a click on the row, Enter saves, through the same onEdit.
   const writeNote=async(timeText,text)=>{await day.locator('div[style*="cursor: pointer"]').filter({hasText:'Writing'}).filter({hasText:timeText}).first().click();const note=page.locator('.pos-row-note textarea');await note.waitFor({timeout:5000});await note.fill(text);await page.keyboard.press('Enter');await note.waitFor({state:'detached'});};
   await writeNote('1:58','edited now');await page.waitForTimeout(400);
   live=await timer();assert.ok(live&&live.running&&live.sig!==sig,'the clock restarted for the edited entry');assert.equal(live.entryId,third);

@@ -2,7 +2,7 @@
 // stand-in for Whisper on the owner's computer (whisper.cpp's server API). (1) The microphone appears in
 // the corner of the text field that has the cursor, not in number or time fields; pressing it keeps the
 // cursor in the field. (2) What was said is written where the cursor was, with a space where needed, in
-// an entry's note (written on its row since v0.9.127, a React field: Enter saves it) and in an activity's long notes (a rich editor);
+// an entry's note (written on its row since v0.9.129, a React field: Enter saves it) and in an activity's long notes (a rich editor);
 // the computer gets a 16 kHz mono WAV and Whisper's silence markers are dropped. (3) ✕ and Escape stop
 // without writing. (4) Spirit waits while the owner speaks. (5) The computer out of reach: the recording
 // is kept (Try again works once it answers), and kept across a reload (Write it here). (6) This device's
@@ -43,7 +43,7 @@ const server=http.createServer((req,res)=>{
   const until=want=>page.waitForFunction(w=>w.includes(PersonalOSDictation.state),[].concat(want),{timeout:15000});
   const kept=()=>page.evaluate(()=>new Promise(ok=>{const r=indexedDB.open('personal-os-dictation',1);r.onupgradeneeded=()=>r.result.createObjectStore('clips',{keyPath:'id'});r.onsuccess=()=>{const q=r.result.transaction('clips').objectStore('clips').count();q.onsuccess=()=>{ok(q.result);r.result.close();};};}));
   const setting=s=>page.evaluate(s=>localStorage.setItem('pos:dictation:v1',JSON.stringify({...JSON.parse(localStorage.getItem('pos:dictation:v1')||'{}'),...s})),s);
-  /* Writing's note, written on its row (v0.9.127: no entry form has a note): the one open, or opened empty with a
+  /* Writing's note, written on its row (v0.9.129: no entry form has a note): the one open, or opened empty with a
      click on the row. */
   const newEntry=async()=>{const form=page.locator('#entryrow-w-1'),note=form.locator('.pos-row-note textarea');
    if(!await note.count()){const b=await form.locator('.pos-row-note').boundingBox();await page.mouse.click(b.x+b.width-8,b.y+b.height/2);await note.waitFor();await note.fill('');}

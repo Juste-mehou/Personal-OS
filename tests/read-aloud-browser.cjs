@@ -39,7 +39,7 @@ const TAX=[node('work','Work','work',0,node('writing','Writing','work',1)),node(
  try{
   /* (1)-(4) On a laptop. */
   let t=await open();const {page}=t;
-  // An entry's note, written on its row (v0.9.127): a one-line field.
+  // An entry's note, written on its row (v0.9.129): a one-line field.
   {const row=page.locator('[data-pos-day]').first().locator('div[style*="cursor: pointer"]').filter({hasText:'Exercise'}).first(),b=await row.locator('.pos-row-note').boundingBox();
    await page.mouse.click(b.x+b.width-8,b.y+b.height/2);await row.locator('.pos-row-note textarea').waitFor();}
   await t.mic.waitFor();

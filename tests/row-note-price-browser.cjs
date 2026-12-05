@@ -1,9 +1,9 @@
-// The note and the price, on the row (v0.9.125), with made-up data and the clock on Wednesday 2026-11-18 10:10 New
+// The note and the price, on the row (v0.9.127), with made-up data and the clock on Wednesday 2026-11-18 10:10 New
 // York, day start 06:30.
 // Note: a click on a row (not its stub, name or buttons) writes its note in place; Enter or a click elsewhere saves
 // through the day's onEdit, Escape leaves it, a click on the same row that ends the writing does not start it again.
 // A locked entry's note is written without unlocking (its "✎ note" is gone); its stub still asks for "unlock". The
-// name opens the activity popover (v0.9.126; there is no editor since v0.9.127). The long notes open from the ⤢.
+// name opens the activity popover (v0.9.128; there is no editor since v0.9.129). The long notes open from the ⤢.
 // Price: a "$" among the buttons, faint without a price and solid with one, never an amount (not in its label, its
 // tooltip or anywhere on the row). Its popover takes an amount, a budget category (the activity's last one, else
 // the default) and an item note, "+ item" for several with their total; Enter or a click elsewhere saves, Escape

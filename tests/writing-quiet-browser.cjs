@@ -25,7 +25,7 @@ const TODAY='2026-11-10';
 
   /* (1) The clock: start it the owner's way (⏳▶ on, save an entry happening now). */
   const toggle=page.getByRole('button',{name:'Auto-start clock'});await toggle.click();
-  // A pick saves Writing at once (v0.9.124); its length and start are set on its stub (the start pins it, and saves it as Update entry did).
+  // A pick saves Writing at once (v0.9.126); its length and start are set on its stub (the start pins it, and saves it as Update entry did).
   await page.getByRole('button',{name:'+ Add entry'}).click();const nf=page.locator('[data-pos-entry-form=new]');await nf.waitFor();await page.keyboard.type('writ');await page.keyboard.press('Enter');await nf.waitFor({state:'detached'});
   const wid=await page.evaluate(k=>stage2Test.repository.read('log:'+k).find(e=>e.activityId==='writing').id,TODAY),stub=page.locator('#entryrow-'+wid+' .pos-stub');
   await stub.locator('.pos-stub-duration').click();await page.locator('[data-pos-stub-editor=duration]').getByRole('button',{name:'1h',exact:true}).click();await page.locator('[data-pos-stub-editor]').waitFor({state:'detached'});
@@ -72,7 +72,7 @@ const TODAY='2026-11-10';
   // A background model job is under way before writing starts; it must be left to finish.
   await page.evaluate(()=>{window.__job=PersonalOSSpirit.ModelQueue.run('background',signal=>new Promise((res,rej)=>{window.__endJob=res;window.__jobSignal=signal;signal.addEventListener('abort',()=>rej(signal.reason));}),null,'Reading your note');window.__job.catch(()=>{});});
   await page.waitForFunction(()=>document.querySelector('section.sp-day .sp-day-mark')?.dataset.state==='working');
-  // The note is written on the row (v0.9.125): a click on the row opens it in place.
+  // The note is written on the row (v0.9.127): a click on the row opens it in place.
   await row().click();const note=page.locator('.pos-row-note textarea');await note.waitFor();
   assert.deepEqual(await W(),{on:false,attr:false},'focus alone is not writing');await page.keyboard.press('End');
   await page.keyboard.type(', then stretching',{delay:30});

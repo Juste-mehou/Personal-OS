@@ -1,8 +1,8 @@
-// Adding saves at once, planned/unplanned is gone, and the lock is on the row (v0.9.124), with made-up data and the
+// Adding saves at once, planned/unplanned is gone, and the lock is on the row (v0.9.126), with made-up data and the
 // clock on Wednesday 2026-11-18 10:10 New York, day start 06:30.
 // Picking an activity for a new entry saves it there and then: it follows the entry above, with the length that
 // activity had the last time it was logged (the nearest earlier day first), or 30 minutes if it never was; the +
-// between two entries inserts it there. (Logging several together is on the entry's name, v0.9.127.)
+// between two entries inserts it there. (Logging several together is on the entry's name, v0.9.129.)
 // The ✓ Planned / ⚡ Unplanned toggle, the ⚡ on a row and Analytics' Show: All / Planned / Unplanned are gone (old
 // entries keep their field). A faint 🔓 among a row's buttons locks the entry where it is (pinned at the start it
 // shows; the stub shows 🔒 where the 📌 was); its 🔒 asks for "unlock" before unlocking (it stays pinned). Both can
@@ -47,7 +47,7 @@ const DAYS={
   assert.deepEqual((await plan(page))[1],['read','10:00',30],'30 minutes when it was never logged, right after Writing');
   console.log('PASS the + between two entries inserts it there; an activity never logged gets 30 minutes');
 
-  // 3. No form after a pick, so no planned/unplanned toggle; logging together is on the entry's name (v0.9.127).
+  // 3. No form after a pick, so no planned/unplanned toggle; logging together is on the entry's name (v0.9.129).
   await page.getByRole('button',{name:'+ Add entry'}).click();await form(page).waitFor();
   assert.equal(await form(page).getByRole('button',{name:'Log several activities together'}).count(),0,'no "+ with…" in the add search');
   await form(page).getByRole('button',{name:'Close'}).click();await form(page).waitFor({state:'detached'});

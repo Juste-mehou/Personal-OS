@@ -3,7 +3,7 @@
 // them used to suggest 8:30 PM (the start of the entry below); it now suggests 7 PM, where the entry
 // above ends. Before the first entry it suggests the start of the day (v0.9.89), not that entry's own
 // start: on a day that begins with a pinned Sleep at 8:30 PM, + above it suggests 6:30 AM.
-// Since v0.9.124 picking the activity saves the entry at once, following the entry above: the same starts, saved.
+// Since v0.9.126 picking the activity saves the entry at once, following the entry above: the same starts, saved.
 const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');
 const node=(id,label,bucket,level,...children)=>({id,label,bucket,color:'#378ADD',level,archived:false,children});
 const tax=[node('self','Self','self',0,node('scroll','Dumb scrolling','self',1),node('sleep','Sleep Night','self',1),node('read','Reading','self',1))];
@@ -15,7 +15,7 @@ const E=(id,a,t,m,x={})=>({id,date:'2026-11-18',activityId:a,startTime:t,duratio
   await page.goto('file://'+path.resolve(__dirname,'../dist/test.html'));await page.waitForFunction(()=>window.PersonalOSSpirit?.memory);
   await page.evaluate(async([t,day])=>{const app=stage2Test.app();app.set('taxonomy',t);app.set('settings',{...stage2Test.repository.read('settings'),dayStart:'06:30'});app.set('log:2026-11-18',day);app.set('log-index',['2026-11-18']);await stage2Test.repository.flush();},
    [tax,[E('s','scroll','17:30',90),E('n','sleep','20:30',420,{locked:true})]]);
-  // Since v0.9.124 a pick saves the new entry at once: it follows the entry above (no start of its own), so where it
+  // Since v0.9.126 a pick saves the new entry at once: it follows the entry above (no start of its own), so where it
   // lands is the check, and no remembered start can come back from another position (there is no form left).
   const rows=()=>page.evaluate(()=>stage2Test.repository.read('log:2026-11-18'));
   const starts=()=>page.evaluate(()=>stage2Test.Kernel.plan(stage2Test.repository.read('log:2026-11-18'),'06:30').map(r=>[r.entry.activityId,stage2Test.Kernel.formatTime(r.startMin)]));

@@ -4,7 +4,7 @@
 // the arrow keys move, Escape brings the layers back. A pick sets the same breadcrumb as clicking
 // through, and searching does not count as editing the entry. On a
 // computer the field has the keyboard as soon as the form opens; on a phone it waits for a tap.
-// Since v0.9.124 a pick saves a new entry at once; logging together is on the entry's name since v0.9.127.
+// Since v0.9.126 a pick saves a new entry at once; logging together is on the entry's name since v0.9.129.
 const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');
 const node=(id,label,bucket,level,...children)=>({id,label,bucket,color:'#378ADD',level,archived:false,children});
 const gone=n=>({...n,archived:true});
@@ -33,8 +33,8 @@ const tax=[
   assert.equal(await form.getByText('Work',{exact:true}).count(),0,'the layers make way for the matches');
   assert.equal(await page.evaluate(()=>Stage2EntryForms.touched.has(document.querySelector('[data-pos-entry-form=new]'))),false,'searching is not editing');
   await page.keyboard.press('Enter');await form.waitFor({state:'detached'});
-  assert.deepEqual((await page.evaluate(()=>stage2Test.repository.read('log:2026-11-10'))).map(e=>e.activityId),['writing'],'a pick saves the new entry (v0.9.124)');
-  // (Logging together moved to the entry's name, v0.9.127: tests/row-activity-browser.cjs.)
+  assert.deepEqual((await page.evaluate(()=>stage2Test.repository.read('log:2026-11-10'))).map(e=>e.activityId),['writing'],'a pick saves the new entry (v0.9.126)');
+  // (Logging together moved to the entry's name, v0.9.129: tests/row-activity-browser.cjs.)
   // Matches: words in any order across the layers, accents ignored, archived left out, best first.
   await page.getByRole('button',{name:'+ Add entry'}).click();await form.waitFor();
   await field.fill('projects');assert.deepEqual(await names(),['WritingWork › Projects › Thesis','AnalysisWork › Projects › Thesis','Personal OSWork › Projects'],'a layer lists what is under it');

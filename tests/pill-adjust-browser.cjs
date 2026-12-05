@@ -1,6 +1,6 @@
 // The pill acts in place (v0.9.57), with the clock fixed on Tuesday 2026-11-10 14:00 New York.
 // "Did it happen?": Adjust corrects start, end and note, then saves it as happened (undoable); Edit
-// brings the entry's row to the keyboard (there is no entry editor since v0.9.127). A keep-in-mind note
+// brings the entry's row to the keyboard (there is no entry editor since v0.9.129). A keep-in-mind note
 // suggests an entry with a time (Add, or Adjust first); once its time has passed it is only noted (OK).
 const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');
 const node=(id,label,bucket,level,...children)=>({id,label,bucket,color:'#378ADD',level,archived:false,children});
@@ -24,7 +24,7 @@ const entry=(id,activityId,startTime,durationMin,extra={})=>({id,activityId,star
   const undo=await page.evaluate(()=>Object.values(PersonalOSSpirit.memory.undos).find(u=>u.edited)?.id);assert.ok(undo);
   await page.evaluate(id=>PersonalOSSpirit.undoBatch(id),undo);
   assert.deepEqual(await page.evaluate(()=>(e=>[e.startTime,e.durationMin,e.note,e.pending])(stage2Test.repository.read('log:2026-11-10').find(e=>e.id==='w'))),['09:00',60,null,true],'undo puts it back');
-  // Edit brings the entry's row to the keyboard (not its notes; no editor since v0.9.127).
+  // Edit brings the entry's row to the keyboard (not its notes; no editor since v0.9.129).
   await page.evaluate(()=>dispatchEvent(new Event('pos-spirit-change')));if(!(await strip.locator('.sp-day-body').count()))await strip.locator('.sp-day-toggle').click();
   await strip.locator('.sp-day-confirm').first().getByRole('button',{name:/^Edit entry Deep work/}).click();
   await page.waitForFunction(()=>!!document.activeElement?.closest?.('#entryrow-w'));assert.equal(await page.locator('.an-body, [role=dialog].an').count()+await page.locator('[data-pos-entry-form]').count(),0,'not the notes, no editor');
@@ -39,7 +39,7 @@ const entry=(id,activityId,startTime,durationMin,extra={})=>({id,activityId,star
   await n1.getByRole('button',{name:'Adjust'}).click();await n1.getByLabel('Start').fill('18:00');await n1.getByLabel('End').fill('19:30');await n1.getByLabel('Note').fill('Gym, legs');await n1.getByRole('button',{name:'Add',exact:true}).click();
   const g=await page.evaluate(()=>stage2Test.repository.read('log:2026-11-10').find(e=>e.activityId==='gym'));assert.deepEqual([g.startTime,g.durationMin,g.note,g.pending],['18:00',90,'Gym, legs',true]);
   assert.equal(await page.evaluate(()=>PersonalOSSpirit.dayInfo('2026-11-10').notices.some(n=>n.noteId==='n1')),false,'done');
-  // (The entry editor's own notices, left open or unable to close, went with the editor, v0.9.127.)
+  // (The entry editor's own notices, left open or unable to close, went with the editor, v0.9.129.)
   const open=async()=>{await page.evaluate(()=>dispatchEvent(new Event('pos-spirit-change')));if(!(await strip.locator('.sp-day-body').count()))await strip.locator('.sp-day-toggle').click();};
   // A rule turned down 3 times: hidden until it is turned down again (or changed), and on every device.
   await page.evaluate(()=>{const m=PersonalOSSpirit.memory;m.rules.r1={id:'r1',kind:'judgment',text:'Exercise after 12pm every day',activityId:'gym',active:true,origin:'owner',createdAt:'2026-10-01T00:00:00.000Z',updatedAt:'2026-10-01T00:00:00.000Z'};

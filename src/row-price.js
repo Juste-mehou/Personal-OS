@@ -1,4 +1,4 @@
-/* The price, on the row (v0.9.125). A price is for the budget, not for the day: the row never shows an amount,
+/* The price, on the row (v0.9.127). A price is for the budget, not for the day: the row never shows an amount,
    not even in a tooltip or to a screen reader. Among the row's buttons a "$" is faint on an entry without a
    price and solid on one with a price, like the 📌. Pressing it opens a small popover: an amount, its budget
    category and an optional item note per expense, "+ item" for several, the total when there are several.

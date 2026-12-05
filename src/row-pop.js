@@ -1,4 +1,4 @@
-/* The small popover a row's control opens (v0.9.124), shared by the lock, the price and the activity: the time
+/* The small popover a row's control opens (v0.9.126), shared by the lock, the price and the activity: the time
    stub's own editor look (.pos-stub-pop), placed under its button or above it when there is no room, following
    the page as it scrolls. A press anywhere else calls onOutside (the caller decides whether that saves or
    cancels); Escape calls onEscape and gives the focus back to the button. Events stay inside, so the row under

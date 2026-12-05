@@ -34,7 +34,7 @@ const PersonalOSDictation=window.PersonalOSDictation=(()=>{
   return false;};
 
  /* Read aloud is for editors: places with paragraphs to hear, not one-line fields (nor a row's note, which wraps
-    but is one line: data-one-line, v0.9.125). */
+    but is one line: data-one-line, v0.9.127). */
  const editor=el=>!!el&&(el.isContentEditable||el.tagName==='TEXTAREA'&&!el.hasAttribute('data-one-line'));
  const speech=()=>window.PersonalOSSpeech;
  const micOn=()=>settings().engine!=='off'&&supported();

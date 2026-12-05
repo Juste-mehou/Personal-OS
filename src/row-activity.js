@@ -1,4 +1,4 @@
-/* The activity, on the row (v0.9.126). A click on an entry's name (or Enter on it) opens a small popover: the
+/* The activity, on the row (v0.9.128). A click on an entry's name (or Enter on it) opens a small popover: the
    activity's place in the taxonomy, a search to change it, and the activities logged together with it.
    - Changing the activity saves at once through the day's onEdit (long form, the rest unchanged): validation,
      Ctrl+Z and the question about recurring entries apply.
@@ -46,7 +46,7 @@ window.stage2PatchDay=stage2PatchDay;
 function Stage2RowActivity({entry,dateKey,onEdit}){
  const [open,setOpen]=g.useState(false),anchor=g.useRef(null);
  g.useEffect(()=>{const on=ev=>{if(ev.detail!==entry.id)return;anchor.current=document.querySelector('#entryrow-'+CSS.escape(entry.id)+' [data-pos-name]');setOpen(o=>!o);};
-  /* Spirit's "Edit" brings the entry's row to the keyboard (there is no editor since v0.9.127). */
+  /* Spirit's "Edit" brings the entry's row to the keyboard (there is no editor since v0.9.129). */
   const full=ev=>{if(ev.detail===entry.id)document.getElementById('entryrow-'+entry.id)?.querySelector('.pos-entry-row')?.focus({preventScroll:true});};
   addEventListener('pos-row-activity',on);addEventListener('pos-row-editor',full);return()=>{removeEventListener('pos-row-activity',on);removeEventListener('pos-row-editor',full);};},[entry.id]);
  return open?g.createElement(Stage2ActivityPop,{entry,dateKey,onEdit,anchor,onDone:()=>setOpen(false)}):null;

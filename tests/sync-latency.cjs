@@ -56,7 +56,7 @@ const owner='11111111-1111-4111-8111-111111111111';const REPO=path.resolve(__dir
     const lays=idbLayouts.filter(r=>r.workspaceId===id);let idbLayOk=lays.length===S.persistedLayouts.size;for(const r of lays)if(!eq(r,S.persistedLayouts.get(r.key)))idbLayOk=false;
     return {idbDiff,rowsDiff,dataDiff,dataOk,layoutsOk,rowsOk,idbRowsOk,baseOk,idbLayOk,rows:S.persistedRows.size,diff:S.differences(S.baseCache.map).length};});console.log('   consistency '+label+': '+JSON.stringify(r));};
   const today=await page.evaluate(()=>new Date().toISOString().slice(0,10));
-  // Since v0.9.127 an entry's note is written on its row (no editor): a click on the row opens it, Enter or a click elsewhere saves.
+  // Since v0.9.129 an entry's note is written on its row (no editor): a click on the row opens it, Enter or a click elsewhere saves.
   const openNote=async()=>{const row=page.locator('[data-pos-day]').first().locator('div[style*="cursor: pointer"]').filter({hasText:'Writing'}).first(),b=await row.locator('.pos-row-note').boundingBox();
    await page.mouse.click(b.x+b.width-8,b.y+b.height/2);const note=row.locator('.pos-row-note textarea');await note.waitFor({timeout:5000});await page.keyboard.press('End');return note;};
   // A. One entry edit through the UI, then everything that follows for 6 s (including the sync pass).

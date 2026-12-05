@@ -1,4 +1,4 @@
-// The entry editor is retired (v0.9.127), with made-up data and the clock on Wednesday 2026-11-18 10:10 New York, day
+// The entry editor is retired (v0.9.129), with made-up data and the clock on Wednesday 2026-11-18 10:10 New York, day
 // start 06:30. Everything an entry has is on its row, so no click opens an editor: the row writes the note, the name
 // opens the activity, the stub the times. A locked entry's times or name ask for "unlock", and typing it unlocks the
 // entry (it stays pinned), with a note that can undo it. A day's carried-over time is logged at the start of the day

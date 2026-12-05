@@ -1,4 +1,4 @@
-/* Adding saves at once (v0.9.124). Picking an activity for a new entry (with + Add entry, or the + between two
+/* Adding saves at once (v0.9.126). Picking an activity for a new entry (with + Add entry, or the + between two
    entries) saves it there and then: it follows the entry above, with the length that activity had the last time
    it was logged, or 30 minutes if it never was. Its times are changed on its stub afterwards, as any entry's.
    The form still opens for what is not a single pick: an entry brought back from a carried-over timer, and

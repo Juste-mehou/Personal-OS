@@ -1,11 +1,11 @@
-/* The note, written on the row (v0.9.125). A click on an entry's row (anywhere but its stub, its name and its
+/* The note, written on the row (v0.9.127). A click on an entry's row (anywhere but its stub, its name and its
    buttons), or Enter on it, writes its note in place, under the name: Enter or a click elsewhere saves, Escape
    leaves it as it was, and nothing changed saves nothing. Saving is the same as changing the note in the entry's
    editor and pressing Update entry (the day's onEdit, short form, as the time stub's editors): validation, Ctrl+Z,
    the question about recurring entries and the auto-start clock apply. A locked entry's note is written without
    unlocking, as its "✎ note" allowed. With a mouse, an empty note line says "Add a note" while the pointer is on
    the row. The long notes' editor opens from the ⤢ at the end of the line. Each writing starts from the note as it
-   is saved: the field is a component of its own, made anew each time (v0.9.127). */
+   is saved: the field is a component of its own, made anew each time (v0.9.129). */
 function Stage2RowNote({entry,label,editing,onOpen,onClose,onEdit}){
  const el=g.createElement,opener=g.useRef(onOpen);opener.current=onOpen;
  /* Spirit opens a note from elsewhere (a to-do written in it): pos-row-note with the entry's id. */

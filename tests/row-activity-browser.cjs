@@ -1,4 +1,4 @@
-// The activity, on the row (v0.9.126), with made-up data and the clock on Wednesday 2026-11-18 10:10 New York, day
+// The activity, on the row (v0.9.128), with made-up data and the clock on Wednesday 2026-11-18 10:10 New York, day
 // start 06:30. A click on an entry's name (or Enter on it) opens a small popover: the activity's place in the
 // taxonomy, a search to change it (saved through the day's onEdit), and the activities logged together with it.
 // "+ with…" adds one to the block with 1/5, taken from the largest part; − and + move a fifth between a part and the

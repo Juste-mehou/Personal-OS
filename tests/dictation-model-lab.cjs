@@ -30,7 +30,7 @@ const server=http.createServer((req,res)=>{
   await page.evaluate(async t=>{stage2Test.app().set('taxonomy',t);await stage2Test.repository.flush();},TAX);await page.reload();await ready();
   await page.evaluate(({base,model})=>{localStorage.setItem('pos:dictation:lab',JSON.stringify({libUrl:base+'/lib/transformers.min.js',wasmPaths:base+'/ort/',remoteHost:base+'/models/',model,dtype:'q8',noGpu:true}));
    localStorage.setItem('pos:dictation:v1',JSON.stringify({engine:'device'}));},{base,model:MODEL});
-  // A new Writing entry (saved on pick, v0.9.124), then its note, written on its row (v0.9.125).
+  // A new Writing entry (saved on pick, v0.9.126), then its note, written on its row (v0.9.127).
   await page.getByRole('button',{name:'+ Add entry'}).click();const form=page.locator('[data-pos-entry-form=new]');await form.waitFor();
   await page.keyboard.type('writ');await page.keyboard.press('Enter');await form.waitFor({state:'detached'});
   const row=page.locator('.pos-entry-row').filter({hasText:'Writing'}).last(),nb=await row.locator('.pos-row-note').boundingBox();await page.mouse.click(nb.x+nb.width-8,nb.y+nb.height/2);

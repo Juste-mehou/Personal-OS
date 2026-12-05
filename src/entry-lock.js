@@ -1,4 +1,4 @@
-/* The lock on the row (v0.9.124). A locked entry keeps its time, and nothing moves, changes or removes it until
+/* The lock on the row (v0.9.126). A locked entry keeps its time, and nothing moves, changes or removes it until
    it is unlocked. Its stub shows 🔒 where an entry shows its 📌 (a locked entry always keeps its time, so its pin
    was never a switch). Among the row's buttons:
    - a faint 🔓 locks the entry where it is now, pinning it at the start it shows;
@@ -25,7 +25,7 @@ function Stage2LockToggle({entry,dateKey,row}){
    el('div',{className:'pos-stub-actions'},el('button',{type:'button',onClick:()=>{close();anchor.current?.focus();}},'Cancel'),
     el('button',{type:'button',className:'is-primary',disabled:!ok,onClick:()=>{unlock();anchor.current?.focus();}},'Unlock'))));
 }
-/* Unlocking, from the 🔒 or from the prompt a click on a locked entry's times or name opens (v0.9.127: there is no
+/* Unlocking, from the 🔒 or from the prompt a click on a locked entry's times or name opens (v0.9.129: there is no
    editor to open once unlocked, so typing "unlock" unlocks it). */
 Stage2LockToggle.unlock=function(dateKey,entry,row){const name=Stage2Split.label(entry.activityId),at=row?Stage2Split.clock(row.startMin):'';
  return stage2PatchEntry(dateKey,entry.id,{locked:false},`Unlocked ${name}. It stays pinned at ${at}; the 📌 unpins it.`);};
