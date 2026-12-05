@@ -113,8 +113,8 @@ const PersonalOSDictation=window.PersonalOSDictation=(()=>{
  /* Whisper large on the owner's computer: whisper.cpp's server (or any server with the same API). */
  async function reachable(base,ms=2500){const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);
   try{await fetch(base+'/',{mode:'no-cors',cache:'no-store',signal:c.signal});return true;}catch{return false;}finally{clearTimeout(t);}}
- async function onLaptop(base,audio){
-  const form=new FormData();form.append('file',wav(audio),'speech.wav');form.append('model','whisper-1');form.append('response_format','json');form.append('temperature','0');
+ async function onLaptop(base,audio,language){
+  const form=new FormData();form.append('file',wav(audio),'speech.wav');form.append('model','whisper-1');form.append('response_format','json');form.append('temperature','0');if(language)form.append('language',language);
   const r=await fetch(base+'/v1/audio/transcriptions',{method:'POST',body:form});
   if(!r.ok)throw new Error(`your computer answered ${r.status}`);
   const j=await r.json().catch(()=>null);if(!j||typeof j.text!=='string')throw new Error('your computer sent no words back');
@@ -137,9 +137,9 @@ const PersonalOSDictation=window.PersonalOSDictation=(()=>{
      if(p?.status!=='progress'||!p.total)return;files[p.file]=[p.loaded,p.total];let a=0,b=0;for(const [l,t] of Object.values(files)){a+=l;b+=t;}progress?.(b?a/b:0);}});
     return device;},
    /* Whisper names the language itself in its first step; transformers.js would otherwise assume English. */
-   async run(audio){
-    const m=pipe.model,gc=m.generation_config||{};let language=null;
-    if(gc.is_multilingual&&gc.lang_to_id){
+   async run(audio,opts){
+    const m=pipe.model,gc=m.generation_config||{};let language=opts?.language||null;
+    if(!language&&gc.is_multilingual&&gc.lang_to_id){
      const {input_features}=await pipe.processor(audio.subarray(0,16000*30));
      const out=await m({input_features,decoder_input_ids:new lib.Tensor('int64',BigInt64Array.from([BigInt(gc.decoder_start_token_id)]),[1,1])});
      const logits=out.logits,V=logits.dims.at(-1),base=logits.data.length-V;let best=-Infinity;
@@ -163,8 +163,8 @@ const PersonalOSDictation=window.PersonalOSDictation=(()=>{
    try{this.device=await this.call('load',args,progress);}
    catch(e){if(!inWorker)throw e;console.info('Voice model: not in a worker on this device ('+e.message+'); running on the page.');this.stop();this.page=core();this.device=await this.call('load',args,progress);}
    save({modelReady:true});return this.device;},
-  async run(audio){clearTimeout(this.idle);const copy=new Float32Array(audio);
-   try{return await this.call('run',[copy],null,[copy.buffer]);}finally{this.idle=setTimeout(()=>this.stop(),IDLE_MS);}},
+  async run(audio,opts){clearTimeout(this.idle);const copy=new Float32Array(audio);
+   try{return await this.call('run',opts?[copy,opts]:[copy],null,[copy.buffer]);}finally{this.idle=setTimeout(()=>this.stop(),IDLE_MS);}},
   /* Free the memory a while after the last use (phones close pages that hold too much). */
   stop(){clearTimeout(this.idle);try{this.page?.dispose();}catch{}this.page=null;try{this.worker?.terminate();}catch{}this.worker=null;
    for(const c of this.calls.values())c.no(new Error('stopped'));this.calls.clear();}};
@@ -279,6 +279,25 @@ const PersonalOSDictation=window.PersonalOSDictation=(()=>{
    else if(st==='error')fail(d);}});
   if(job&&['reading','voice-ask','said','error'].includes(job.state))job.reader=mine;}
 
+ /* Words from sound (16 kHz, one channel) for other features: review by voice (src/voice-review.js).
+    The same order as the microphone: the computer when it answers (checked once a minute, not for every
+    piece), else this page's model. ask(mb) is called before that model's first download; without a yes,
+    no download. language: 'en' and so on, or nothing to detect it. Returns {text, where}. */
+ let reach={base:'',ok:false,at:0};
+ async function transcribe(audio,{ask,language}={}){
+  const s=settings(),base=laptop();
+  if(s.engine==='off')throw new Error('Voice to text is off (Spirit › Settings › Voice to text)');
+  if(!heard(audio))return {text:'',where:'none'};
+  let why='';
+  if(s.engine!=='device'&&base){
+   if(reach.base!==base||Date.now()-reach.at>60000)reach={base,ok:await reachable(base,1500),at:Date.now()};
+   if(reach.ok){try{return {text:await onLaptop(base,audio,language),where:'laptop'};}catch(e){why=e.message;reach.ok=false;}}else why='your computer cannot be reached';
+   if(s.engine==='laptop')throw new Error(why);}
+  else if(s.engine==='laptop')throw new Error('No computer is set up for voice to text (Spirit › Settings › Voice to text)');
+  if(!Engine.worker&&!Engine.page&&!settings().modelReady){if(!ask||!(await ask(MODEL_MB)))throw new Error('Whisper is not on this device yet');}
+  if(!Engine.worker&&!Engine.page)await Engine.load();
+  const r=await Engine.run(audio,language?{language}:null);return {text:clean(r.text),where:'device',language:r.language};}
+
  /* Words from the kept recording: the computer first when it can be reached, then this page. */
  async function write(){
   const {clip}=job;set({...job,state:'working',loading:null,where:null});
@@ -358,7 +377,7 @@ tailscale serve --bg --https=8443 8178
 # For the full large-v3, download ggml-large-v3.bin instead (slower).
 # This page's origin, if your server asks: ${origin}`)));}
 
- return Object.freeze({settings,save,settingsCard,writable,refresh:()=>{if(!job)show();},
+ return Object.freeze({settings,save,settingsCard,writable,transcribe,refresh:()=>{if(!job)show();},
   get state(){return job?.state||(root&&!root.hidden?'idle':'hidden');},
   /* The last words written: where, and for this device's model the language it heard and how long it took. */
   get last(){return last;},
