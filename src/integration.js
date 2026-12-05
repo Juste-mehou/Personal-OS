@@ -88,6 +88,7 @@ async function stage2Initialize() {
   stage2Status();
   stage2Workspaces.ready();
   Stage2DayUndo.start();
+  Stage2SpiritFrom.start();
   stage2InitNotifications();
 
   return ee;
