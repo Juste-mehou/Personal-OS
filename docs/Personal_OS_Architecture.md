@@ -831,6 +831,10 @@ Measured (`tests/speech-model-lab.cjs`, outside the suite: the real model from l
 
 The same `speak()` is the voice of the next feature, review by voice in the Anki tab (§ to come): it reads a card's front, listens with Whisper until the owner says the code word, checks the words against the deletion, reads the answer back, and takes the rating by voice. Its design and the owner's choices are in the project note of 2026-12-04.
 
+### 11.24 An entry Spirit placed says where it came from (v0.9.123)
+
+The row of an entry Spirit put in the day by itself used to say only "✦ added by Spirit": true, but not where it came from, so the owner had to open Activity to know. It now says in one phrase which recorded fact it came from, read from the entry's own record (`PersonalOSSpirit.placedFrom`): *from your rule "deep work after lunch"*, *from your calendar "Family"*, *from your to-do in Deep work · 2026-11-09 (note)*, *to continue your note of 2026-11-09*, *usual on Tuesdays: 5 of the last 8* (the habit's count from the day's ledger), *as you asked in Chat*, *from your note "…"* (a keep-in-mind note's guidance). A rule, calendar or to-do since removed is said so; a record that names nothing keeps "added by Spirit" and no more (principle 6: an inference labelled with what it is inferred from, never dressed up). The phrase follows the record: a renamed rule renames it. A long rule is cut to 48 characters in the phrase. `src/spirit-from.js` watches the day list from outside (no edit to `legacy/`), sets `data-spirit-from` on each marked row when rows arrive or days, rules or to-dos change, and the stylesheet shows it. The mark is now at the type scale's floor (12 px, 13 on a phone; it was 9.5 px) on a line of its own under the row's content, so on a phone it no longer sits over the 🗑 and 📝 buttons. Lesson from Muse (Inc., 2026-09-23): an explanation found later in a log is not the same as seeing the source where the thing happens. Test: `tests/spirit-from-browser.cjs` (laptop and phone).
+
 ## 12. Interface
 
 ### 12.1 Design system
