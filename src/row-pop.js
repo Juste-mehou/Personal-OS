@@ -25,10 +25,11 @@ function Stage2RowPop({anchor,title,label,name,wide,onOutside,onEscape,children}
 window.Stage2RowPop=Stage2RowPop;
 
 /* Changing one entry of a day directly, with the note that follows offering Undo while the day is as it left it
-   (the pin's way, v0.9.110). Returns the entry as saved, or null when it is no longer in the day. */
+   (the pin's way, v0.9.110). `patch` is the fields to change, or a function from the entry to the whole new entry.
+   Returns the entry as saved, or null when it is no longer in the day. */
 function stage2PatchEntry(dateKey,id,patch,text){
  const before=Stage2Split.log(dateKey),i=before.findIndex(e=>e.id===id);if(i<0)return null;
- const next=before.slice();next[i]={...before[i],...(typeof patch==='function'?patch(before[i]):patch)};
+ const next=before.slice();next[i]=typeof patch==='function'?patch(before[i]):{...before[i],...patch};
  stage2Repository.commit({['log:'+dateKey]:next});
  if(text)Stage2Split.note(text,()=>{if(JSON.stringify(Stage2Split.log(dateKey))!==JSON.stringify(next))return 'The day has changed since, so this can no longer be undone here.';stage2Repository.commit({['log:'+dateKey]:before});return '';});
  return next[i];

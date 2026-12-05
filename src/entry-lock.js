@@ -9,7 +9,7 @@ function Stage2LockToggle({entry,dateKey,row}){
  const el=g.createElement,anchor=g.useRef(null),[asking,setAsking]=g.useState(false),[typed,setTyped]=g.useState('');
  const name=Stage2Split.label(entry.activityId),at=row?Stage2Split.clock(row.startMin):'',locked=!!entry.locked;
  const close=()=>{setAsking(false);setTyped('');};
- const lock=()=>stage2PatchEntry(dateKey,entry.id,e=>({locked:true,startTime:e.startTime||(row?PersonalOSKernel.formatTime(row.startMin):null)}),
+ const lock=()=>stage2PatchEntry(dateKey,entry.id,e=>({...e,locked:true,startTime:e.startTime||(row?PersonalOSKernel.formatTime(row.startMin):null)}),
   `Locked ${name} at ${at}: nothing moves, changes or removes it until you unlock it.`);
  const unlock=()=>{close();stage2PatchEntry(dateKey,entry.id,{locked:false},`Unlocked ${name}. It stays pinned at ${at}; the 📌 unpins it.`);};
  const ok=typed.trim().toLowerCase()==='unlock';
