@@ -16,12 +16,13 @@ const tax=[node('work','Work','work',node('writing','Writing','work')),node('sel
   const form=page.locator('[data-pos-entry-form=new]'),ask=page.getByRole('alertdialog',{name:'Close without saving?'});
   const rows=()=>page.evaluate(()=>stage2Test.repository.read('log:2026-11-10')||[]);
   const openWith=async(text)=>{await page.getByRole('button',{name:'+ Add entry'}).click();await form.waitFor();
-   await page.keyboard.type('writ');await page.keyboard.press('Enter');await form.getByRole('button',{name:'30m'}).click();
+   await form.getByRole('button',{name:'Log several activities together'}).click();await page.keyboard.type('writ');await page.keyboard.press('Enter');await form.getByRole('button',{name:'Cancel'}).click();await form.getByRole('button',{name:'30m'}).click();
    if(text!=null){const note=form.getByPlaceholder('Note (optional)');await note.click();await note.fill(text);}};
 
-  // 1. Nothing written: closes at once.
-  await page.getByRole('button',{name:'+ Add entry'}).click();await form.waitFor();await page.keyboard.type('writ');await page.keyboard.press('Enter');
+  // 1. Nothing written: closes at once. (Since v0.9.124 a single pick saves the entry; the form stays only with + with….)
+  await page.getByRole('button',{name:'+ Add entry'}).click();await form.waitFor();await form.getByRole('button',{name:'Log several activities together'}).click();await page.keyboard.type('writ');await page.keyboard.press('Enter');await form.getByRole('button',{name:'Cancel'}).click();
   await form.getByRole('button',{name:'Close'}).click();await form.waitFor({state:'detached'});
+  assert.equal((await rows()).length,0,'nothing saved');
   console.log('PASS nothing written (only an activity picked): ✕ closes at once');
 
   // 2. Written: ✕ asks, in the editor; the keyboard is on Keep editing; Escape keeps editing.

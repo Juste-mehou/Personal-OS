@@ -4,6 +4,7 @@
 // the arrow keys move, Escape brings the layers back. A pick sets the same breadcrumb as clicking
 // through, works for "Log together with…", and searching does not count as editing the entry. On a
 // computer the field has the keyboard as soon as the form opens; on a phone it waits for a tap.
+// Since v0.9.124 a pick saves a new entry at once; "+ with…" (Log several activities together) keeps the form.
 const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');
 const node=(id,label,bucket,level,...children)=>({id,label,bucket,color:'#378ADD',level,archived:false,children});
 const gone=n=>({...n,archived:true});
@@ -31,16 +32,17 @@ const tax=[
   assert.equal(await list.getByRole('option').first().locator('b').textContent(),'Writ','typed letters in bold');
   assert.equal(await form.getByText('Work',{exact:true}).count(),0,'the layers make way for the matches');
   assert.equal(await page.evaluate(()=>Stage2EntryForms.touched.has(document.querySelector('[data-pos-entry-form=new]'))),false,'searching is not editing');
-  await page.keyboard.press('Enter');await form.getByText('Work → Projects → Writing').waitFor();
-  assert.equal(await field.count(),0,'chosen: the top line is the breadcrumb again');
+  await page.keyboard.press('Enter');await form.waitFor({state:'detached'});
+  assert.deepEqual((await page.evaluate(()=>stage2Test.repository.read('log:2026-11-10'))).map(e=>e.activityId),['writing'],'a pick saves the new entry (v0.9.124)');
   // Log together with…: the search adds a second activity and keeps the first.
-  await form.getByRole('button',{name:'+ Log together with…'}).click();
+  await page.getByRole('button',{name:'+ Add entry'}).click();await form.waitFor();await form.getByRole('button',{name:'Log several activities together'}).click();
+  await field.fill('writ');await page.keyboard.press('Enter');
   assert.equal(await field.getAttribute('placeholder'),'Add another activity to log together…');
   await field.fill('admin');await page.keyboard.press('Enter');
   await form.getByText('Work → Projects → Writing').waitFor();await form.getByText('Admin',{exact:true}).waitFor();
   await form.getByRole('button',{name:'30m'}).click();await form.getByRole('button',{name:'Save entry'}).click();await form.waitFor({state:'detached'});
   const saved=await page.evaluate(()=>stage2Test.repository.read('log:2026-11-10'));
-  assert.deepEqual(saved.map(e=>e.activityId).sort(),['admin','writing'],'saved as chosen, together');
+  assert.deepEqual(saved.filter(e=>e.groupId).map(e=>e.activityId).sort(),['admin','writing'],'saved as chosen, together');
   // Matches: words in any order across the layers, accents ignored, archived left out, best first.
   await page.getByRole('button',{name:'+ Add entry'}).click();await form.waitFor();
   await field.fill('projects');assert.deepEqual(await names(),['WritingWork › Projects › Thesis','AnalysisWork › Projects › Thesis','Personal OSWork › Projects'],'a layer lists what is under it');
@@ -54,15 +56,16 @@ const tax=[
   await page.keyboard.press('Escape');assert.equal(await field.inputValue(),'');await form.getByRole('button',{name:'Work'}).waitFor();
   // Mid-way through the layers, the field still searches everything.
   await form.getByRole('button',{name:'Self'}).click();assert.equal(await field.getAttribute('placeholder'),'Self');
-  await field.fill('deep');await list.getByRole('option').first().click();await form.getByText('Work → Deep work').waitFor();
+  await field.fill('deep');await list.getByRole('option').first().click();await form.waitFor({state:'detached'});
+  assert.equal((await page.evaluate(()=>stage2Test.repository.read('log:2026-11-10'))).at(-1).activityId,'deep');
   assert.equal(errors.length,0,errors.join('\n'));await ctx.close();
   // A phone: no keyboard until the field is tapped.
   const phone=await start({viewport:{width:390,height:844},hasTouch:true,isMobile:true});
   await phone.page.getByRole('button',{name:'+ Add entry'}).tap();const pf=phone.page.locator('[data-pos-entry-form=new]').getByRole('combobox',{name:'Search activities'});await pf.waitFor();
   assert.equal(await pf.evaluate(x=>x===document.activeElement),false,'a phone: no keyboard until tapped');
   assert.equal(await pf.evaluate(x=>getComputedStyle(x).fontSize),'16px','large enough that the phone does not zoom');
-  await pf.tap();await pf.fill('exer');await phone.page.getByRole('option',{name:/^Exercise/}).tap();await phone.page.getByText('Self → Exercise').waitFor();
+  await pf.tap();await pf.fill('exer');await phone.page.getByRole('option',{name:/^Exercise/}).tap();await phone.page.locator('[data-pos-entry-form=new]').waitFor({state:'detached'});
   assert.equal(phone.errors.length,0,phone.errors.join('\n'));await phone.ctx.close();
-  console.log('PASS searching for an activity in the entry form: the top line searches every layer (accents ignored, archived left out, best first), Enter or a tap picks with the usual breadcrumb, Log together with… works too, Escape brings the layers back, searching is not editing; the field has the keyboard on a computer and waits for a tap on a phone');
+  console.log('PASS searching for an activity in the entry form: the top line searches every layer (accents ignored, archived left out, best first), Enter or a tap picks (and saves a new entry at once), Log together with… works through + with…, Escape brings the layers back, searching is not editing; the field has the keyboard on a computer and waits for a tap on a phone');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

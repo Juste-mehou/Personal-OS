@@ -40,7 +40,7 @@ const TAX=[node('work','Work','work',0,node('writing','Writing','work',1)),node(
   /* (1)-(4) On a laptop. */
   let t=await open();const {page}=t;
   await page.getByRole('button',{name:'+ Add entry'}).click();const form=page.locator('[data-pos-entry-form=new]');await form.waitFor();
-  const find=form.getByLabel('Search activities');await find.fill('writ');await find.press('Enter');
+  await form.getByRole('button',{name:'Log several activities together'}).click();const find=form.getByLabel('Search activities');await find.fill('writ');await find.press('Enter');await form.getByRole('button',{name:'Cancel'}).click();
   await form.getByPlaceholder('Note (optional)').click();await t.mic.waitFor();
   assert.equal(await t.speaker.count(),0,'a one-line field keeps the microphone alone');
   await form.getByRole('button',{name:'Cancel'}).click().catch(()=>page.keyboard.press('Escape'));await page.waitForTimeout(200);

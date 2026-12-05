@@ -35,7 +35,7 @@ const pct=(a,q)=>{if(!a.length)return 0;const s=[...a].sort((x,y)=>x-y);return s
    await page.waitForTimeout(8000);/* let Spirit's first pass settle */
    // Start the clock the way the owner does: ⏳▶ on, then save an entry happening now (13:58, 1h).
    const toggle=page.getByRole('button',{name:'Auto-start clock'});await toggle.waitFor();if(await toggle.getAttribute('aria-pressed')!=='true')await toggle.click();
-   await page.getByRole('button',{name:'+ Add entry'}).click();const nf=page.locator('[data-pos-entry-form=new]');await nf.waitFor();await page.keyboard.type('writ');await page.keyboard.press('Enter');
+   await page.getByRole('button',{name:'+ Add entry'}).click();const nf=page.locator('[data-pos-entry-form=new]');await nf.waitFor();await nf.getByRole('button',{name:'Log several activities together'}).click();await page.keyboard.type('writ');await page.keyboard.press('Enter');await nf.getByRole('button',{name:'Cancel'}).click();
    await nf.getByRole('button',{name:'1h',exact:true}).click().catch(async()=>{await nf.getByRole('button',{name:'30m'}).click();});await nf.locator('input[type=time]').first().fill('13:58');
    await nf.getByRole('button',{name:'Save entry'}).click();await nf.waitFor({state:'detached',timeout:5000});await page.waitForTimeout(1500);
    const live=await page.evaluate(()=>stage2Test.repository.read('timer-live'));if(!live?.running)throw new Error('the clock did not start');

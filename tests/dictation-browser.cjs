@@ -44,7 +44,7 @@ const server=http.createServer((req,res)=>{
   const setting=s=>page.evaluate(s=>localStorage.setItem('pos:dictation:v1',JSON.stringify({...JSON.parse(localStorage.getItem('pos:dictation:v1')||'{}'),...s})),s);
   /* A new entry's form: the one open (a reload restores it), or a new one for Writing. */
   const newEntry=async()=>{const form=page.locator('[data-pos-entry-form=new]');
-   if(!await form.count()){await page.getByRole('button',{name:'+ Add entry'}).click();await form.waitFor();const find=form.getByLabel('Search activities');await find.fill('writ');await find.press('Enter');}
+   if(!await form.count()){await page.getByRole('button',{name:'+ Add entry'}).click();await form.waitFor();await form.getByRole('button',{name:'Log several activities together'}).click();const find=form.getByLabel('Search activities');await find.fill('writ');await find.press('Enter');await form.getByRole('button',{name:'Cancel'}).click();}
    const note=form.getByPlaceholder('Note (optional)');await note.waitFor();return {form,note};};
   return {ctx,page,errors,state,until,kept,setting,newEntry,mic:page.locator('.pos-dict-mic')};}
  const say=async(t,ms=1300)=>{await t.mic.click();await t.until('recording');await t.page.waitForTimeout(ms);await t.page.getByRole('button',{name:'Done speaking: write it'}).click();};

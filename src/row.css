@@ -1,0 +1,10 @@
+/* A day row's own controls (v0.9.124 on), beside the time stub's: see src/entry-lock.js and src/row-pop.js. */
+.pos-row-lock{flex-shrink:0;padding:2px 6px;border:0;border-radius:4px;background:none;font:inherit;font-size:11px;line-height:1.2;color:var(--text3);cursor:pointer}
+.pos-row-lock:hover{background:var(--bg2)}
+.pos-row-lock:focus-visible{outline:2px solid #1D9E75;outline-offset:0}
+/* Unlocked: faint, so there is something to press (the 📌's way). */
+.pos-row-lock[aria-pressed=false]{opacity:.45;filter:grayscale(1)}
+.pos-row-lock[aria-pressed=false]:hover,.pos-row-lock[aria-pressed=false]:focus-visible{opacity:.8}
+.pos-lock-mark{cursor:default}
+.pos-row-pop .pos-stub-field input{font-size:14px}
+.pos-row-pop.is-wide{width:300px}

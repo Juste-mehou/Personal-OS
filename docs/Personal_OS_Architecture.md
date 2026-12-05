@@ -831,6 +831,16 @@ Measured (`tests/speech-model-lab.cjs`, outside the suite: the real model from l
 
 The same `speak()` is the voice of the next feature, review by voice in the Anki tab (§ to come): it reads a card's front, listens with Whisper until the owner says the code word, checks the words against the deletion, reads the answer back, and takes the rating by voice. Its design and the owner's choices are in the project note of 2026-12-04.
 
+### 11.25 Adding saves at once; planned/unplanned gone; the lock on the row (v0.9.124)
+
+The first of four steps that move everything an entry has onto its closed row, so the entry editor can go (the owner's plan, 2026-12-05: `claude/OS_entry_row_everything_outside_2026-12-05.md` in the project). The row control's small popover (`Stage2RowPop`, `src/row-pop.js`) is the time stub's editor look, placed under its button; `stage2PatchEntry` changes one entry of a day directly with a note that can undo it while the day is as it left it, the pin's way (§11.14).
+
+**Adding saves at once** (`Stage2QuickAdd`, `src/quick-add.js`). Picking an activity for a new entry, with + Add entry or the + between two entries, saves it there and then through the form's own save (same checks, draft and closing as Save entry): it follows the entry above, with the length the activity had the last time it was logged (the nearest day on or before this one, the last entry of it that day; else the nearest later day; its requested length), or 30 minutes if it never was. Its times are then changed on its stub. **+ with…** beside the search keeps the form for several activities logged together: pick the first, then the others (Cancel there leaves the form with the first). An entry brought back from a carried-over timer still opens the form, since nothing is picked. A person's activity saves at once too; its row's 📝 stays red until the note is written.
+
+**Planned/unplanned is gone**: the editor's ✓ Planned / ⚡ Unplanned, the ⚡ on a row and in Analytics' notes, and Analytics' Show: All / Planned / Unplanned (its three views always get all). Old entries keep `planned: false`; nothing is migrated, and new entries are saved planned. The ⏳︎ "not yet reconciled" mark (`pending`) is a different thing and stays.
+
+**The lock** (`Stage2LockToggle`, `src/entry-lock.js`). A locked entry's stub shows 🔒 where an entry shows its 📌 (it always keeps its time, so its pin was never a switch). Among the row's buttons a faint 🔓 locks the entry where it is, pinning it at the start it shows; a 🔒 opens the small popover that asks for "unlock" to be typed, then unlocks it, and it stays pinned (the 📌 unpins it). Escape or a click elsewhere leaves it locked; the note that follows can undo either. A click on a locked entry still asks for "unlock" before its editor opens. Test: `tests/row-quick-add-lock-browser.cjs` (laptop and phone); the tests that added entries through the form use + with… (`activity-search`, `insert-start`, `timer-auto`, `entry-close-ask`, `dictation`, `read-aloud`, `writing-quiet`).
+
 ## 12. Interface
 
 ### 12.1 Design system

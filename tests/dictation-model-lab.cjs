@@ -31,7 +31,7 @@ const server=http.createServer((req,res)=>{
   await page.evaluate(({base,model})=>{localStorage.setItem('pos:dictation:lab',JSON.stringify({libUrl:base+'/lib/transformers.min.js',wasmPaths:base+'/ort/',remoteHost:base+'/models/',model,dtype:'q8',noGpu:true}));
    localStorage.setItem('pos:dictation:v1',JSON.stringify({engine:'device'}));},{base,model:MODEL});
   await page.getByRole('button',{name:'+ Add entry'}).click();const form=page.locator('[data-pos-entry-form=new]');await form.waitFor();
-  await page.keyboard.type('writ');await page.keyboard.press('Enter');
+  await form.getByRole('button',{name:'Log several activities together'}).click();await page.keyboard.type('writ');await page.keyboard.press('Enter');await form.getByRole('button',{name:'Cancel'}).click();
   const note=form.getByPlaceholder('Note (optional)');await note.click();
   const mic=page.locator('.pos-dict-mic');await mic.waitFor();await mic.click();
   await page.waitForFunction(()=>PersonalOSDictation.state==='recording');

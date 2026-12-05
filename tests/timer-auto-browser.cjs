@@ -2,7 +2,8 @@
 // within 10 minutes) on today starts the clock for it, from its scheduled start to its end, and a
 // later save of an entry happening now moves the clock to that entry. Entries planned for later
 // today, past entries, other days, and saves with the switch off leave the clock alone. The switch
-// is remembered on the device.
+// is remembered on the device. (Since v0.9.124 a pick saves a new entry at once; these entries go through the
+// form with + with… and Cancel, to set their start and length before saving.)
 const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');
 (async()=>{
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--disable-gpu']});
@@ -15,7 +16,7 @@ const assert=require('assert/strict'),path=require('path'),{chromium}=require('p
   const today='2026-11-10',minute=(h,m)=>String(h).padStart(2,'0')+':'+String(m).padStart(2,'0');
   await page.evaluate(async t=>{const app=stage2Test.app();app.set('taxonomy',t);app.set('log:2026-11-10',[]);app.set('log-index',['2026-11-10']);await stage2Test.repository.flush();},[node('work','Work','work',0,node('writing','Writing','work',1),node('deep','Deep work','work',1)),node('overhead','Overhead','overhead',0)]);
   const timer=()=>page.evaluate(()=>stage2Test.repository.read('timer-live'));
-  const addEntry=async(start,durationLabel='30m')=>{await page.getByRole('button',{name:'+ Add entry'}).click();const form=page.locator('[data-pos-entry-form=new]');await form.waitFor();await page.keyboard.type('writ');await page.keyboard.press('Enter');await form.getByRole('button',{name:durationLabel}).click();
+  const addEntry=async(start,durationLabel='30m')=>{await page.getByRole('button',{name:'+ Add entry'}).click();const form=page.locator('[data-pos-entry-form=new]');await form.waitFor();await form.getByRole('button',{name:'Log several activities together'}).click();await page.keyboard.type('writ');await page.keyboard.press('Enter');await form.getByRole('button',{name:'Cancel'}).click();await form.getByRole('button',{name:durationLabel}).click();
    if(start){const field=form.locator('input[type=time]').first();await field.fill(start);}
    await form.getByRole('button',{name:'Save entry'}).click();await form.waitFor({state:'detached',timeout:5000});await page.waitForTimeout(200);
    return page.evaluate(k=>{const r=stage2Test.repository.read('log:'+k);if(!r)throw Error('no day '+k+'; keys '+Object.keys(stage2Test.repository.active.data).filter(x=>x.startsWith('log:'))+'; form open '+!!document.querySelector('[data-pos-entry-form]')+' '+(document.querySelector('[data-pos-entry-form]')?.innerText||'').slice(0,200));return r.map(e=>e.id);},today);};
