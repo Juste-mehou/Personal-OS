@@ -69,7 +69,8 @@ const TODAY='2026-11-10';
   // A background model job is under way before writing starts; it must be left to finish.
   await page.evaluate(()=>{window.__job=PersonalOSSpirit.ModelQueue.run('background',signal=>new Promise((res,rej)=>{window.__endJob=res;window.__jobSignal=signal;signal.addEventListener('abort',()=>rej(signal.reason));}),null,'Reading your note');window.__job.catch(()=>{});});
   await page.waitForFunction(()=>document.querySelector('section.sp-day .sp-day-mark')?.dataset.state==='working');
-  await row().click();const form=page.locator('[data-pos-entry-form]').first();await form.waitFor();const note=form.getByPlaceholder('Note (optional)');await note.click();
+  // The note is written on the row (v0.9.125): a click on the row opens it in place.
+  await row().click();const note=page.locator('.pos-row-note textarea');await note.waitFor();
   assert.deepEqual(await W(),{on:false,attr:false},'focus alone is not writing');await page.keyboard.press('End');
   await page.keyboard.type(', then stretching',{delay:30});
   assert.deepEqual(await W(),{on:true,attr:true},'typing in the entry note is writing');
@@ -91,12 +92,12 @@ const TODAY='2026-11-10';
   await page.waitForFunction(()=>window.__renders.pill>0,null,{timeout:5000});
   assert.equal(await W().then(w=>w.attr),false);
   // A minute without typing ends it too, even with the focus still in the field.
-  await note.click();await page.keyboard.type('!',{delay:30});assert.equal((await W()).on,true);
+  await row().click();await note.waitFor();await page.keyboard.type('!',{delay:30});assert.equal((await W()).on,true);
   const before2=await started('rules');await page.evaluate(()=>PersonalOSSpirit.Agenda.runNow('rules'));await page.waitForTimeout(300);assert.equal(await started('rules'),before2);
   await page.clock.runFor(30000);assert.equal((await W()).on,true,'30 s without typing: still writing');
   await page.clock.runFor(31000);await page.waitForFunction(()=>!PersonalOSWriting.active());
   await page.waitForFunction(([id,b])=>PersonalOSSpirit.Agenda.st(PersonalOSSpirit.JOBS.find(j=>j.id===id)).lastStart!==b,['rules',before2],{timeout:5000});
-  assert.equal(await page.evaluate(()=>document.activeElement?.placeholder),'Note (optional)','the focus was never taken');
+  assert.equal(await page.evaluate(()=>document.activeElement?.placeholder),'Add a note','the focus was never taken');
   assert.deepEqual(errors,[],'no page errors');
   console.log('PASS quiet while writing: the running clock redraws only its bar; long notes copy no workspace per key and still save and notice changes elsewhere; Spirit starts nothing and its pill waits while you write, a job under way finishes, and what waited runs when you leave the field or after a minute without typing');
  }finally{await browser.close();}

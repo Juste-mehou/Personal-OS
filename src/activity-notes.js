@@ -141,4 +141,7 @@ class ActivityNoteEditor {
 }
 let activityNoteOpen=null;
 function stage2OpenActivityNotes(id){if(activityNoteOpen){activityNoteOpen.editor.focus();return;}const editor=new ActivityNoteEditor(id);try{editor.open();activityNoteOpen=editor;if(!stage2Session?.restoring)stage2Session?.rememberActivity(editor);}catch(error){editor.dialog?.remove();alert(error.message);}}
-function Stage2ActivityNoteButton({entry,label}){return g.createElement('button',{type:'button',className:'pos-activity-notes',title:'Open long notes for '+label,onClick:event=>{event.stopPropagation();stage2OpenActivityNotes(entry.id);}},entry.longNote?.text?'Open editor · notes':'Open editor');}
+/* On the row it is a small ⤢ at the end of the note line (v0.9.125), solid when long notes are written. */
+function Stage2ActivityNoteButton({entry,label}){const has=!!entry.longNote?.text?.trim();return g.createElement('button',{type:'button',className:'pos-activity-notes'+(has?' has-notes':''),
+ title:(has?'Long notes written: open them':'Write long notes')+' for '+label,'aria-label':has?'Open editor · long notes for '+label:'Open editor for long notes on '+label,
+ onClick:event=>{event.stopPropagation();stage2OpenActivityNotes(entry.id);},onKeyDown:event=>event.stopPropagation()},'⤢');}

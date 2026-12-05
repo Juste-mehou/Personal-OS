@@ -134,12 +134,12 @@ async function touchDragOn(page,cdp,P,what,to){const grip=P.getByRole('button',{
 
   // 9. The 📌 is a switch: pin Meetings' first part where it shows, unpin Writing (it moves up to where the to-do block ends), undo; a locked entry has none.
   const mId=(await page.evaluate(D=>stage2Test.repository.read('log:'+D).find(e=>e.activityId==='meet'&&!e.startTime),D))?.id;
-  const sId='w',editorBefore=await page.locator('[aria-label="Edit entry"]').count();
+  const sId='w',editorBefore=await page.locator('[data-pos-name][aria-label]').count();
   const meet=page.locator('#entryrow-'+(mId||'m')+' .pos-pin');
   if(mId){assert.equal(await meet.getAttribute('aria-pressed'),'false');await meet.click();
    const pinned=await page.evaluate(([D,id])=>stage2Test.repository.read('log:'+D).find(e=>e.id===id).startTime,[D,mId]);assert.equal(pinned,'10:30');
    assert.equal(await meet.getAttribute('aria-pressed'),'true');assert.match(await page.locator('#pos-split-note').textContent(),/^Pinned Meetings at 10:30 AM: it keeps this time\./);}
-  assert.equal(await page.locator('[aria-label="Edit entry"]').count(),editorBefore,'the pin does not open the editor');
+  assert.equal(await page.locator('[data-pos-name][aria-label]').count(),editorBefore,'the pin does not open the editor');
   before=await page.evaluate(D=>stage2Test.repository.read('log:'+D),D);
   await page.locator('#entryrow-'+sId+' .pos-pin').click();
   const sNow=await page.evaluate(D=>stage2Test.repository.read('log:'+D).find(e=>e.id==='w'),D);assert.equal(sNow.startTime,null);

@@ -56,7 +56,7 @@ const owner='11111111-1111-4111-8111-111111111111';const REPO=path.resolve(__dir
     const lays=idbLayouts.filter(r=>r.workspaceId===id);let idbLayOk=lays.length===S.persistedLayouts.size;for(const r of lays)if(!eq(r,S.persistedLayouts.get(r.key)))idbLayOk=false;
     return {idbDiff,rowsDiff,dataDiff,dataOk,layoutsOk,rowsOk,idbRowsOk,baseOk,idbLayOk,rows:S.persistedRows.size,diff:S.differences(S.baseCache.map).length};});console.log('   consistency '+label+': '+JSON.stringify(r));};
   const today=await page.evaluate(()=>new Date().toISOString().slice(0,10));
-  const openForm=async()=>{const day=page.locator('[data-pos-day]').first();await day.locator('div[style*="cursor: pointer"]').filter({hasText:'Writing'}).first().click();const form=page.locator('[data-pos-entry-form]').first();await form.waitFor({timeout:5000});return form;};
+  const openForm=async()=>{const day=page.locator('[data-pos-day]').first();await day.locator('div[style*="cursor: pointer"]').filter({hasText:'Writing'}).first().locator('[data-pos-name]').click();const form=page.locator('[data-pos-entry-form]').first();await form.waitFor({timeout:5000});return form;};
   // A. One entry edit through the UI, then everything that follows for 6 s (including the sync pass).
   await reset();let form=await openForm();const note=form.getByPlaceholder('Note (optional)');await note.click();await page.keyboard.type(' edited',{delay:30});
   await reset();await form.getByRole('button',{name:/Update entry|Save entry/}).click();await page.waitForTimeout(6000);

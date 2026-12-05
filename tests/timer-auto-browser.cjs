@@ -34,12 +34,13 @@ const assert=require('assert/strict'),path=require('path'),{chromium}=require('p
   live=await timer();assert.equal(live.sig,sig,'an entry planned 40 minutes from now leaves the running clock alone');assert.equal(live.entryId,third);
   // Editing the entry happening now restarts the clock for it (new signal); editing a later one does not steal it.
   const day=page.locator('[data-pos-day]').first();
-  const openRow=async timeText=>{await day.locator('div[style*="cursor: pointer"]').filter({hasText:'Writing'}).filter({hasText:timeText}).first().click();const form=page.locator('[data-pos-entry-form]').first();await form.waitFor({timeout:5000});return form;};
-  let form=await openRow('1:58');let note=form.getByPlaceholder('Note (optional)');await note.click();await note.fill('edited now');await form.getByRole('button',{name:/Update entry|Save entry/}).click();await page.waitForTimeout(400);
+  // The note is written on the row (v0.9.125): a click on the row, Enter saves, through the same onEdit.
+  const writeNote=async(timeText,text)=>{await day.locator('div[style*="cursor: pointer"]').filter({hasText:'Writing'}).filter({hasText:timeText}).first().click();const note=page.locator('.pos-row-note textarea');await note.waitFor({timeout:5000});await note.fill(text);await page.keyboard.press('Enter');await note.waitFor({state:'detached'});};
+  await writeNote('1:58','edited now');await page.waitForTimeout(400);
   live=await timer();assert.ok(live&&live.running&&live.sig!==sig,'the clock restarted for the edited entry');assert.equal(live.entryId,third);
   // Switch off again: saving leaves the clock alone.
   await toggle.click();assert.equal(await toggle.getAttribute('aria-pressed'),'false');const sig2=live.sig;
-  form=await openRow('1:58');note=form.getByPlaceholder('Note (optional)');await note.click();await note.fill('edited again');await form.getByRole('button',{name:/Update entry|Save entry/}).click();await page.waitForTimeout(400);
+  await writeNote('1:58','edited again');await page.waitForTimeout(400);
   live=await timer();assert.equal(live.sig,sig2,'no restart with the switch off');
   // The switch survives a reload.
   await page.evaluate(()=>stage2Test.app().set('timer-auto',true));await page.reload();await page.waitForFunction(()=>window.PersonalOSSpirit?.memory&&(()=>{try{return !!stage2Test.app();}catch{return false;}})());

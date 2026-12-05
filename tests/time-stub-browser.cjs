@@ -31,7 +31,7 @@ const DAY=[E('w','write','09:00',60),E('r','read',null,30),E('k','gym','18:00',6
   assert.deepEqual(await stub(page,'s'),['10:30 PM','8h','6:30 AM+1'],'an end past midnight says +1');
   assert.equal(await page.locator('#entryrow-w .pos-stub .pos-pin').getAttribute('aria-pressed'),'true','the 📌 sits with the start');
   assert.equal(await page.locator('#entryrow-r .pos-stub .pos-pin').getAttribute('aria-pressed'),'false');
-  const rest=clean(await page.locator('#entryrow-w [aria-label="Edit entry"]>div:not(.pos-stub)').first().textContent());
+  const rest=clean(await page.locator('#entryrow-w .pos-entry-row>div:not(.pos-stub)').first().textContent());
   assert.ok(!/AM|PM/.test(rest)&&/Writing/.test(rest),'no time beside the name: '+rest);
   assert.equal(await page.locator('#entryrow-w').evaluate(r=>[...r.querySelectorAll('span')].some(s=>/–/.test(s.textContent))),false,'no start–end pill');
   assert.equal(await page.locator('#entryrow-w .pos-stub-fill').count(),0,'nothing is happening at 10:10');
@@ -107,7 +107,7 @@ const DAY=[E('w','write','09:00',60),E('r','read',null,30),E('k','gym','18:00',6
 
   // 10. Phone: the strip stays full height while the buttons go under the text.
   ({ctx,page}=await open('2026-11-18T10:10:00-05:00',390));
-  const p=await page.locator('#entryrow-w .pos-stub').boundingBox(),c=await page.locator('#entryrow-w').boundingBox(),t=await page.locator('#entryrow-w [aria-label="Edit entry"]>div:not(.pos-stub)').first().boundingBox();
+  const p=await page.locator('#entryrow-w .pos-stub').boundingBox(),c=await page.locator('#entryrow-w').boundingBox(),t=await page.locator('#entryrow-w .pos-entry-row>div:not(.pos-stub)').first().boundingBox();
   assert.ok(Math.abs(p.height-(c.height-2))<=1&&t.x>=p.x+p.width,'full height, text beside it');
   await page.locator('#entryrow-w .pos-stub-start').click();const pop=await editor(page).boundingBox();assert.ok(pop.x>=0&&pop.x+pop.width<=390,'the editor fits the screen');
   await ctx.close();
