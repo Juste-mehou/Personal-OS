@@ -1165,6 +1165,23 @@ ${list}`;
   return {kind:'away',count:items.length,since:mem.away.since,text:`Since you last looked (${when}): ${items.length===1?'one thing':items.length+' things'} in Spirit's journal${others?`, ${others} from another device`:''}.`,
    lines:items.slice(0,AWAY_LINES).reverse().map(i=>i.text),more:Math.max(0,items.length-AWAY_LINES)};}
  function awaySeen(){if(!mem)return;mem.away=null;mem.awaySeenAt=Date.now();remember();dataVersion++;UI.signal();}
+ /* ── where an entry Spirit placed came from (v0.9.123) ─────────────────────
+    An entry Spirit put in the day by itself says on its row, in one phrase, which recorded fact it
+    came from: the rule, the calendar, the note the to-do was written in, the note it continues,
+    the habit (with its count), or the request in Chat. Only what the entry records is named; when
+    nothing is, the row says "added by Spirit" and no more (principle 6: an inference labelled with
+    what it is inferred from, never dressed up). */
+ const quote=(s,n=48)=>{s=String(s||'').replace(/\s+/g,' ').trim();return s.length>n?'“'+s.slice(0,n-1).trimEnd()+'…”':'“'+s+'”';};
+ function placedFrom(e,date){if(!e||!mem||e.spiritSession)return null;
+  if(e.spiritRule){const r=mem.rules[e.spiritRule];return r?.text?`from your rule ${quote(r.text)}`:'from a rule since removed';}
+  if(e.calendarId||e.calendarKey){const c=e.calendarId&&mem.rules[e.calendarId],name=c?.name||String(e.note||'').match(/^\[Calendar · ([^\]]*)\]/)?.[1];return name?`from your calendar ${quote(name)}`:'from a calendar since removed';}
+  if(e.todoId){const t=Todos.get(e.todoId);if(!t)return 'from a to-do since removed';const where=t.source?.label;return (e.todoSwapped?'for your to-do':'from your to-do')+(where?' in '+where:'');}
+  if(e.continues)return `to continue your note of ${e.continues.date||'another day'}`;
+  const key=String(e.spiritKey||'');
+  if(key.startsWith('chat|'))return 'as you asked in Chat';
+  if(key.startsWith('judge|')){const id=key.slice(6),n=[mem.decisions,...Object.values(mem.peerDecisions||{})].map(d=>d?.judged?.[date]).filter(Boolean).flatMap(j=>j.notes||[]).find(x=>x.id===id);return n?.rule?`from your note ${quote(n.rule)}`:'from a keep-in-mind note';}
+  if(key){const p=mem.ledger?.[date]?.planned?.find(x=>x.id===e.id||x.key===key),m=String(p?.why||'').match(/^(\d+) of the last (\d+) (.+?) you logged/);return m?`usual on ${m[3]}: ${m[1]} of the last ${m[2]}`:p?.why?'from what you usually do':null;}
+  return null;}
  /* ── follow-ups and drafted tasks ───────────────────────────────────────────
     A finished entry whose companion says a concrete next step remains gets that step added to its
     plan at the next free time, running on its own, tagged as added by Spirit, and the owner is told
@@ -2216,7 +2233,7 @@ tailscale serve --bg 11434
 #    Then on the phone, set the server address to https://<computer>.<tailnet>.ts.net
 #    Keep port 11434 closed to your local network in the firewall.`}))),
     h('section',{class:'sp-card'},h('h4',{text:'In-browser model (fallback)'}),bstat,field('Model',bsel),progress,h('div',{class:'sp-actions'},loadBtn)),
-    ...[window.PersonalOSDictation?.settingsCard?.(),window.PersonalOSSpeech?.settingsCard?.()].filter(Boolean),
+    ...[window.PersonalOSDictation?.settingsCard?.(),window.PersonalOSSpeech?.settingsCard?.(),window.PersonalOSVoiceReview?.settingsCard?.()].filter(Boolean),
     h('section',{class:'sp-card'},h('h4',{text:'Suggested rules'}),
      field('Suggest a rule when I do something at least this often',num('threshold',0.3,0.95,0.05),'0.6 means about 3 of every 5 matching days, recent weeks counting more.'),
      field('Needs at least this many occurrences',num('minOccurrences',2,10,1)),field('Look back (days)',num('lookbackDays',14,180,7)),field('Recent weeks count more: half-life (days)',num('halfLifeDays',7,90,7))),
@@ -2334,7 +2351,7 @@ tailscale serve --bg 11434
   catch(e){console.warn('Spirit could not start',e);}}
  start();
  return {analyze:(d)=>analyze(d),planDay,undoPlan,nudges,briefing,ask,runTool,graduationCandidates,graduate,open:v=>UI.open(v),Runtime,get memory(){return mem;},
-  rules:()=>rulesList(),takenAt,pendingClaims,addEntry,previewDrop,dayStartMin:()=>dayStartMin(),judgedAgainst,adjustEntry,addSuggested,suggestedAdd,redraftTask,workerGeneration,applyRunOutputs,draftTask,reviewDraft,companionSlot,companionClient,replyToRun,readRun,companionState:id=>companionQ.states.get(id)||null,startClock,clockOnPurpose,clockNotice,checkClock,awayNotice,awaySeen,checkAway,startNow,idleOf,openNotes,scheduleWriting,settleWriting,writingIntent,writingInWindow,refreshQuestions,predraft,learnFrom,learnPending,stripMarks,keptShare:kept,openReview,draftAnswer,draftWaiting,answerQuestion,companionQuestions:()=>companionQ,evidence,resolveRuleConflict,linkRuleEntry,importRecurring,retireRecurring,autoAdd,exchanges:()=>mem.exchanges.slice(),refreshCalendars,acceptCalendarEvent,linkCalendarEvent,activities:()=>activityList().sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))),taxonomyTree:()=>repo().read('taxonomy')||[],layers:()=>[...taxonomy().values()].filter(r=>!r.gone).sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))).map(r=>({id:r.id,label:r.label,path:r.path})),choosable:id=>choosable(taxonomy(),id),autoAddCalendar,followCalendars,quickNotes,addQuickNote,setRuleActivity,allowLocked,settleHeldSession,applyCalendarChange,rejectCalendarEvent,calendarProposals:d=>calendarProposals(d,taxonomy()),reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
+  rules:()=>rulesList(),takenAt,pendingClaims,addEntry,previewDrop,dayStartMin:()=>dayStartMin(),judgedAgainst,adjustEntry,addSuggested,suggestedAdd,redraftTask,workerGeneration,applyRunOutputs,draftTask,reviewDraft,companionSlot,companionClient,replyToRun,readRun,companionState:id=>companionQ.states.get(id)||null,startClock,clockOnPurpose,clockNotice,checkClock,awayNotice,awaySeen,checkAway,placedFrom,startNow,idleOf,openNotes,scheduleWriting,settleWriting,writingIntent,writingInWindow,refreshQuestions,predraft,learnFrom,learnPending,stripMarks,keptShare:kept,openReview,draftAnswer,draftWaiting,answerQuestion,companionQuestions:()=>companionQ,evidence,resolveRuleConflict,linkRuleEntry,importRecurring,retireRecurring,autoAdd,exchanges:()=>mem.exchanges.slice(),refreshCalendars,acceptCalendarEvent,linkCalendarEvent,activities:()=>activityList().sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))),taxonomyTree:()=>repo().read('taxonomy')||[],layers:()=>[...taxonomy().values()].filter(r=>!r.gone).sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))).map(r=>({id:r.id,label:r.label,path:r.path})),choosable:id=>choosable(taxonomy(),id),autoAddCalendar,followCalendars,quickNotes,addQuickNote,setRuleActivity,allowLocked,settleHeldSession,applyCalendarChange,rejectCalendarEvent,calendarProposals:d=>calendarProposals(d,taxonomy()),reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
   putInOrder,leaveOrder,orderIssues,todos:Todos,newRule:text=>{UI.editing={kind:'schedule',days:[],start:'',minutes:null,text};UI.open('rules');},logSession,endSession,withSpiritId,get leader(){return leader;},ModelQueue,Agenda,JOBS,pump,tick,get session(){return session;},
   judgeDay,dismissNote,dismissNotice,dismissComment,now:()=>({...ModelQueue.list(),calendar:calendarReading}),openStrip:date=>{stripRequest=date;},takeStripRequest:date=>{if(stripRequest!==date)return false;stripRequest=null;return true;},
   discussNotice:(text)=>{mem.chat.push({role:'assistant',text,at:Date.now()});remember();UI.open('ask');}};

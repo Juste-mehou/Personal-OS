@@ -106,6 +106,20 @@ file or pasted, in Anki's own text format, so the same file also imports in Anki
   only if asked), *Delete* (the deck, its subdecks, their cards, and notes left without cards).
 - **Browse**: plain-text search over text, extra, tags and deck; each row shows the cards' state.
 
+## Review by voice (v0.9.125)
+
+In a deck's review, **🎧 Voice** in the review bar (or **V**) turns the review into a conversation; **■ Voice**, **Stop** in the strip, **Decks**, or saying "stop" ends it. Code: `src/voice-review.js` (the loop and the strip), `src/kernel/voice.js` (the pure parts); the architecture is §11.24.
+
+- **The question** is read with the deletion said as "blank" (its hint after it). A deletion alone on its line (a Basic note made a cloze: question, line break, answer) is not said at all, so only the question is read.
+- **The answer**: the OS listens while the owner thinks and speaks, for as long as it takes; pauses never end the answer. It ends with the **code word** ("final answer", Spirit › Settings › Review by voice), or with **Done**. "Pass" (or "I don't know", "skip") alone shows the answer without one; "repeat" alone reads the question again.
+- **The check** compares what Whisper wrote with the deletion, word by word, by spelling and by sound (consonants in order; "my decaundria" is mitochondria), also across words Whisper split ("mito chondria", "a t p"); extra words do not count against. Right, close, or not it, said aloud and shown in the strip with what was heard. **The check never rates**: the rating is always the owner's.
+- **The answer read back** (a setting): the answer only, the sentence with the answer (the default), or the sentence and the extra; "more" reads the extra, "repeat" the answer again.
+- **The rating** by voice: again, hard, good, easy (also one to four, and the ways Whisper hears them: "heart", "could", "for"), or the buttons and keys as always. "Previous" (or "undo") goes back a card. A phrase that is no rating is asked about once ("Again, hard, good, or easy?"), then the strip waits for a voice or a tap.
+- **Image occlusion cards** are said to be image cards; the owner looks, taps Show answer and the rating; the voice carries on with the next card.
+- **Taps and keys keep working** throughout, and the voice follows them: Show answer while it listens goes straight to the rating; a rating tapped while it reads goes to the next card.
+
+What is said aloud is made ahead while the owner answers (the verdicts, this card's answer, the likely next question), so the replies come without the wait of making speech.
+
 ## Sync of an import
 
 Sync refuses to send more than 1,000 changed records unannounced (a guard against a bad

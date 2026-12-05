@@ -372,8 +372,10 @@ const PersonalOSAnki=(()=>{
   renderReview(body){const s=Session.active,m=model();if(!s){this.view='decks';return this.renderDecks(body);}
    const deck=m.deckById.get(s.rootId),c=Session.counts();
    const bar=h('div',{class:'ak-review-bar'},h('span',{class:'ak-deckname',text:deck?.name||''}),h('span',{class:'ak-counts'},h('b',{class:'ak-c-new'+(s.current?.queue===0?' ak-c-on':''),text:c.newCards}),h('b',{class:'ak-c-learn'+(s.current&&(s.current.queue===1||s.current.queue===3)?' ak-c-on':''),text:c.learning}),h('b',{class:'ak-c-review'+(s.current?.queue===2?' ak-c-on':''),text:c.review})),
-    h('span',{class:'ak-review-tools'},h('button',{type:'button',disabled:!s.undo.length,onclick:()=>{if(Session.undo())this.render();},title:'Back to the previous card (Ctrl+Z)',text:'↶ Previous'}),s.current?h('button',{type:'button',onclick:()=>this.openEditor(s.current.noteId),title:'Edit this card (E)',text:'Edit'}):null,s.current?h('button',{type:'button',onclick:e=>this.moveMenu(e.currentTarget,s.current),title:'Move this card to another deck (D)','aria-haspopup':'dialog',text:'Move'}):null,h('button',{type:'button',onclick:()=>{Session.end();this.view='decks';this.render();},text:'Decks'})));
-   body.append(bar);
+    h('span',{class:'ak-review-tools'},h('button',{type:'button',disabled:!s.undo.length,onclick:()=>{if(Session.undo())this.render();},title:'Back to the previous card (Ctrl+Z)',text:'↶ Previous'}),s.current?h('button',{type:'button',onclick:()=>this.openEditor(s.current.noteId),title:'Edit this card (E)',text:'Edit'}):null,s.current?h('button',{type:'button',onclick:e=>this.moveMenu(e.currentTarget,s.current),title:'Move this card to another deck (D)','aria-haspopup':'dialog',text:'Move'}):null,
+     window.PersonalOSVoiceReview?h('button',{type:'button',class:PersonalOSVoiceReview.active?'ak-voice-on':'','aria-pressed':String(PersonalOSVoiceReview.active),onclick:()=>PersonalOSVoiceReview.toggle(),title:'Review by voice: the question is read, you answer aloud (V)',text:PersonalOSVoiceReview.active?'■ Voice':'🎧 Voice'}):null,
+     h('button',{type:'button',onclick:()=>{window.PersonalOSVoiceReview?.stop();Session.end();this.view='decks';this.render();},text:'Decks'})));
+   body.append(bar);const voice=window.PersonalOSVoiceReview?.strip?.();if(voice)body.append(voice);
    const area=h('div',{class:'ak-review',tabIndex:0,'aria-label':'Review'});body.append(area);
    if(!s.current){const learnLater=s.queue.learning.length?s.queue.learning[0]:null;area.append(h('div',{class:'ak-done'},h('h3',{text:s.done?'Done for now':'Nothing due'}),h('p',{class:'ak-muted',text:s.done?`You answered ${s.done} card${s.done===1?'':'s'} in ${deck?.name||'this deck'}.`:`No cards are due in ${deck?.name||'this deck'} right now.`}),learnLater?h('p',{class:'ak-muted',text:'A learning card comes back at '+new Date(learnLater.due*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+'.'}):null,h('button',{type:'button',onclick:()=>{Session.end();this.view='decks';this.render();},text:'Back to decks'})));return;}
    const card=s.current;area.append(cardFace(m,card,s.side==='front'?'front':'back'));
@@ -389,6 +391,7 @@ const PersonalOSAnki=(()=>{
    if(e.key===' '||e.key==='Enter'){e.preventDefault();if(s.side==='front')this.reveal();else this.answer(3);return;}
    if(/^[1-4]$/.test(e.key)&&s.side==='back'){e.preventDefault();this.answer(+e.key);return;}
    if(e.key.toLowerCase()==='e'&&s.current){e.preventDefault();this.openEditor(s.current.noteId);return;}
+   if(e.key.toLowerCase()==='v'&&window.PersonalOSVoiceReview){e.preventDefault();PersonalOSVoiceReview.toggle();return;}
    if(e.key.toLowerCase()==='d'&&s.current){e.preventDefault();const b=this.host.querySelector('.ak-review-tools button[title^="Move"]');if(b)this.moveMenu(b,s.current);}},
   /* Browse: search over notes, with each card's state; tap to edit. */
   renderBrowse(body){const m=model(),t=timing(m);
