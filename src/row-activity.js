@@ -43,17 +43,17 @@ function stage2PatchDay(dateKey,change,text){
 window.stage2PatchDay=stage2PatchDay;
 
 /* Rendered beside each row's name; opens when the row says its name was pressed (pos-row-activity). */
-function Stage2RowActivity({entry,dateKey,onEdit,openEditor}){
- const [open,setOpen]=g.useState(false),anchor=g.useRef(null),latest=g.useRef(openEditor);latest.current=openEditor;
+function Stage2RowActivity({entry,dateKey,onEdit}){
+ const [open,setOpen]=g.useState(false),anchor=g.useRef(null);
  g.useEffect(()=>{const on=ev=>{if(ev.detail!==entry.id)return;anchor.current=document.querySelector('#entryrow-'+CSS.escape(entry.id)+' [data-pos-name]');setOpen(o=>!o);};
-  /* Spirit's "Edit" opens the entry's editor (until the editor goes, v0.9.127). */
-  const full=ev=>{if(ev.detail===entry.id)latest.current?.();};
+  /* Spirit's "Edit" brings the entry's row to the keyboard (there is no editor since v0.9.127). */
+  const full=ev=>{if(ev.detail===entry.id)document.getElementById('entryrow-'+entry.id)?.querySelector('.pos-entry-row')?.focus({preventScroll:true});};
   addEventListener('pos-row-activity',on);addEventListener('pos-row-editor',full);return()=>{removeEventListener('pos-row-activity',on);removeEventListener('pos-row-editor',full);};},[entry.id]);
- return open?g.createElement(Stage2ActivityPop,{entry,dateKey,onEdit,openEditor,anchor,onDone:()=>setOpen(false)}):null;
+ return open?g.createElement(Stage2ActivityPop,{entry,dateKey,onEdit,anchor,onDone:()=>setOpen(false)}):null;
 }
 window.Stage2RowActivity=Stage2RowActivity;
 
-function Stage2ActivityPop({entry,dateKey,onEdit,openEditor,anchor,onDone}){
+function Stage2ActivityPop({entry,dateKey,onEdit,anchor,onDone}){
  const hm=m=>{const h=Math.floor(m/60),n=m%60;return h&&n?h+'h '+n+'m':h?h+'h':n+'m';};
  const el=g.createElement,taxonomy=stage2Repository.read('taxonomy')||[],[adding,setAdding]=g.useState(false);
  const rows=Stage2Split.log(dateKey),parts=Stage2Together.members(rows,entry),w=Stage2Together.fifths(parts);
@@ -79,6 +79,5 @@ function Stage2ActivityPop({entry,dateKey,onEdit,openEditor,anchor,onDone}){
     i>0&&el('button',{type:'button','aria-label':'More of '+name(p.activityId),disabled:w[0]<=1,onClick:()=>move(p,1)},'+'),
     i===0?el('span',{className:'pos-act-first'},'first'):el('button',{type:'button',className:'pos-act-x','aria-label':'Stop logging '+name(p.activityId)+' together',onClick:()=>remove(p)},'✕'))),
    adding?el(Stage2ActivityPicker,{taxonomy,label:'Log together with',placeholder:'Log together with… search',autoFocus:true,onPick:add})
-    :el('button',{type:'button',className:'pos-price-add',disabled:full,title:full?'A block holds at most five activities, each at least a fifth':undefined,onClick:()=>setAdding(true)},'+ with…')),
-  openEditor&&el('button',{type:'button',className:'pos-act-full',onClick:()=>{close();openEditor();}},'All fields…'));
+    :el('button',{type:'button',className:'pos-price-add',disabled:full,title:full?'A block holds at most five activities, each at least a fifth':undefined,onClick:()=>setAdding(true)},'+ with…')));
 }

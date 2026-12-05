@@ -3,7 +3,7 @@
 // Note: a click on a row (not its stub, name or buttons) writes its note in place; Enter or a click elsewhere saves
 // through the day's onEdit, Escape leaves it, a click on the same row that ends the writing does not start it again.
 // A locked entry's note is written without unlocking (its "✎ note" is gone); its stub still asks for "unlock". The
-// name opens the activity popover, whose "All fields…" opens the editor (v0.9.126). The long notes open from the ⤢.
+// name opens the activity popover (v0.9.126; there is no editor since v0.9.127). The long notes open from the ⤢.
 // Price: a "$" among the buttons, faint without a price and solid with one, never an amount (not in its label, its
 // tooltip or anywhere on the row). Its popover takes an amount, a budget category (the activity's last one, else
 // the default) and an item note, "+ item" for several with their total; Enter or a click elsewhere saves, Escape
@@ -53,9 +53,9 @@ const DAYS={
   await blank(page,'k');await field(page).waitFor();await page.keyboard.type('Legs');await page.keyboard.press('Enter');await field(page).waitFor({state:'detached'});
   let k=await entry(page,'k');assert.deepEqual([k.note,k.locked,k.startTime],['Legs',true,'18:00'],'written, still locked');
   await page.locator('#entryrow-k .pos-stub-end').click();await page.getByText(/This entry is locked\. Type “unlock”/).waitFor();assert.equal(await field(page).count(),0);
-  await page.locator('#entryrow-w [data-pos-name]').click();await page.locator('[data-pos-row-pop=activity]').getByRole('button',{name:'All fields…'}).click();await page.locator('[data-pos-entry-form=w]').waitFor();
-  await page.locator('[data-pos-entry-form=w]').getByRole('button',{name:'Close'}).click();await page.locator('[data-pos-entry-form=w]').waitFor({state:'detached'});
-  console.log('PASS a locked entry\'s note is written without unlocking (no ✎ note); its times still ask for "unlock"; the name\'s All fields… opens the editor');
+  await page.keyboard.press('Escape');await page.locator('#entryrow-w [data-pos-name]').click();await page.locator('[data-pos-row-pop=activity]').waitFor();
+  await page.keyboard.press('Escape');await page.locator('[data-pos-row-pop=activity]').waitFor({state:'detached'});
+  console.log('PASS a locked entry\'s note is written without unlocking (no ✎ note); its times still ask for "unlock"; the name opens the activity popover');
 
   // 3. Long notes from the ⤢.
   const longBtn=page.locator('#entryrow-r .pos-activity-notes');assert.match(await longBtn.getAttribute('aria-label'),/^Open editor for long notes on Reading$/);

@@ -25,8 +25,11 @@ const TODAY='2026-11-10';
 
   /* (1) The clock: start it the owner's way (⏳▶ on, save an entry happening now). */
   const toggle=page.getByRole('button',{name:'Auto-start clock'});await toggle.click();
-  await page.getByRole('button',{name:'+ Add entry'}).click();const nf=page.locator('[data-pos-entry-form=new]');await nf.waitFor();await nf.getByRole('button',{name:'Log several activities together'}).click();await page.keyboard.type('writ');await page.keyboard.press('Enter');await nf.getByRole('button',{name:'Cancel'}).click();
-  await nf.getByRole('button',{name:'1h',exact:true}).click();await nf.locator('input[type=time]').first().fill('13:58');await nf.getByRole('button',{name:'Save entry'}).click();await nf.waitFor({state:'detached'});
+  // A pick saves Writing at once (v0.9.124); its length and start are set on its stub (the start pins it, and saves it as Update entry did).
+  await page.getByRole('button',{name:'+ Add entry'}).click();const nf=page.locator('[data-pos-entry-form=new]');await nf.waitFor();await page.keyboard.type('writ');await page.keyboard.press('Enter');await nf.waitFor({state:'detached'});
+  const wid=await page.evaluate(k=>stage2Test.repository.read('log:'+k).find(e=>e.activityId==='writing').id,TODAY),stub=page.locator('#entryrow-'+wid+' .pos-stub');
+  await stub.locator('.pos-stub-duration').click();await page.locator('[data-pos-stub-editor=duration]').getByRole('button',{name:'1h',exact:true}).click();await page.locator('[data-pos-stub-editor]').waitFor({state:'detached'});
+  await stub.locator('.pos-stub-start').click();await page.locator('[data-pos-stub-editor=start] input[type=time]').fill('13:58');await page.keyboard.press('Enter');await page.locator('[data-pos-stub-editor]').waitFor({state:'detached'});
   await page.waitForFunction(()=>stage2Test.repository.read('timer-live')?.running);await page.waitForTimeout(1200);
   const bar=page.locator('button[title="Stop"]').locator('xpath=..');
   // Count what an app-wide redraw runs: the pill's day reading and the budget bar's expense pass.

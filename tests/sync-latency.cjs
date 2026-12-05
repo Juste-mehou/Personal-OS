@@ -56,16 +56,18 @@ const owner='11111111-1111-4111-8111-111111111111';const REPO=path.resolve(__dir
     const lays=idbLayouts.filter(r=>r.workspaceId===id);let idbLayOk=lays.length===S.persistedLayouts.size;for(const r of lays)if(!eq(r,S.persistedLayouts.get(r.key)))idbLayOk=false;
     return {idbDiff,rowsDiff,dataDiff,dataOk,layoutsOk,rowsOk,idbRowsOk,baseOk,idbLayOk,rows:S.persistedRows.size,diff:S.differences(S.baseCache.map).length};});console.log('   consistency '+label+': '+JSON.stringify(r));};
   const today=await page.evaluate(()=>new Date().toISOString().slice(0,10));
-  const openForm=async()=>{const day=page.locator('[data-pos-day]').first();await day.locator('div[style*="cursor: pointer"]').filter({hasText:'Writing'}).first().locator('[data-pos-name]').click();const form=page.locator('[data-pos-entry-form]').first();await form.waitFor({timeout:5000});return form;};
+  // Since v0.9.127 an entry's note is written on its row (no editor): a click on the row opens it, Enter or a click elsewhere saves.
+  const openNote=async()=>{const row=page.locator('[data-pos-day]').first().locator('div[style*="cursor: pointer"]').filter({hasText:'Writing'}).first(),b=await row.locator('.pos-row-note').boundingBox();
+   await page.mouse.click(b.x+b.width-8,b.y+b.height/2);const note=row.locator('.pos-row-note textarea');await note.waitFor({timeout:5000});await page.keyboard.press('End');return note;};
   // A. One entry edit through the UI, then everything that follows for 6 s (including the sync pass).
-  await reset();let form=await openForm();const note=form.getByPlaceholder('Note (optional)');await note.click();await page.keyboard.type(' edited',{delay:30});
-  await reset();await form.getByRole('button',{name:/Update entry|Save entry/}).click();await page.waitForTimeout(6000);
-  await report('A. click "Update entry" on one entry, then 6 s (sync pass included)');
+  await reset();await openNote();await page.keyboard.type(' edited',{delay:30});
+  await reset();await page.keyboard.press('Enter');await page.waitForTimeout(6000);
+  await report('A. Enter on one entry\'s note, then 6 s (sync pass included)');
   await consistency('after A');
   const status=await page.evaluate(()=>stage2Test.sync.status);console.log('   sync status: '+status+'; server calls: '+calls.slice(-6).map(c=>c.action).join(','));
   // B. Typing while the sync pass triggered by a save is running.
-  form=await openForm();await form.getByPlaceholder('Note (optional)').click();await page.keyboard.type(' x',{delay:30});await form.getByRole('button',{name:/Update entry|Save entry/}).click();
-  await page.waitForTimeout(1500);form=await openForm();await form.getByPlaceholder('Note (optional)').click();await reset();
+  await openNote();await page.keyboard.type(' x',{delay:30});await page.keyboard.press('Enter');
+  await page.waitForTimeout(1500);await openNote();await reset();
   await page.evaluate(()=>{window.__k=[];new PerformanceObserver(l=>{for(const x of l.getEntries())if(x.name==='input')window.__k.push(Math.round(x.duration));}).observe({type:'event',durationThreshold:0});});
   await page.keyboard.type('The quick brown fox jumps over the lazy dog and keeps going',{delay:40});await page.waitForTimeout(300);
   const k=await page.evaluate(()=>window.__k);const sorted=[...k].sort((a,b)=>a-b);console.log(`\n-- B. typing while the sync pass runs: keystroke-to-paint p50 ${sorted[Math.floor(sorted.length*.5)]} ms, p95 ${sorted[Math.floor(sorted.length*.95)]} ms, max ${sorted.at(-1)} ms (${k.length} keys)`);
@@ -75,12 +77,12 @@ const owner='11111111-1111-4111-8111-111111111111';const REPO=path.resolve(__dir
   const frames=await page.evaluate(async()=>{const panel=document.getElementById('pos-panel-daily');const sc=panel.scrollHeight>panel.clientHeight?panel:document.scrollingElement;const gaps=[];let last=performance.now();let run=true;const tick=t=>{gaps.push(Math.round(t-last));last=t;if(run)requestAnimationFrame(tick);};requestAnimationFrame(tick);
     for(let i=0;i<40;i++){sc.scrollTop+=120;await new Promise(r=>setTimeout(r,25));}for(let i=0;i<40;i++){sc.scrollTop-=120;await new Promise(r=>setTimeout(r,25));}run=false;return gaps;});
   const bad=frames.filter(g=>g>34);console.log(`\n-- C. scroll 80 steps: frames ${frames.length}, max gap ${Math.max(...frames)} ms, gaps>34ms: ${bad.length} (${bad.slice(0,10).join(',')})`);await report('C. (same window)');
-  // D. Blur-then-click: type in the note, then click Update right away (mousedown blurs the textarea).
-  form=await openForm();await form.getByPlaceholder('Note (optional)').click();await page.keyboard.type(' D',{delay:30});
+  // D. Blur-then-click: type in the note, then press elsewhere right away (the press blurs the field, which saves).
+  await openNote();await page.keyboard.type(' D',{delay:30});
   const before=await page.evaluate(()=>JSON.stringify(stage2Test.repository.read('log:'+new Date().toISOString().slice(0,10)).map(e=>e.note)));
-  const btn=form.getByRole('button',{name:/Update entry|Save entry/});const box=await btn.boundingBox();await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.down();await page.waitForTimeout(60);await page.mouse.up();await page.waitForTimeout(800);
+  await page.mouse.move(5,300);await page.mouse.down();await page.waitForTimeout(60);await page.mouse.up();await page.waitForTimeout(800);
   const after=await page.evaluate(()=>JSON.stringify(stage2Test.repository.read('log:'+new Date().toISOString().slice(0,10)).map(e=>e.note)));
-  const stillOpen=await page.locator('[data-pos-entry-form]').count();console.log(`\n-- D. type then click Update (60 ms press): saved=${before!==after}, form still open=${stillOpen>0}`);
+  const stillOpen=await page.locator('.pos-row-note textarea').count();console.log(`\n-- D. type then press elsewhere (60 ms press): saved=${before!==after}, note still open=${stillOpen>0}`);
   // E. Idle 30 s.
   await reset();await page.waitForTimeout(30000);await report('E. idle 30 s');await consistency('after E');
  }finally{await browser.close();}

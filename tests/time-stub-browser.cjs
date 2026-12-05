@@ -82,7 +82,7 @@ const DAY=[E('w','write','09:00',60),E('r','read',null,30),E('k','gym','18:00',6
   // 7. A locked entry: plain values; a click asks to unlock, as anywhere on it.
   assert.equal(await page.locator('#entryrow-k .pos-stub button').count(),0,'no editable values on a locked entry');
   await page.locator('#entryrow-k .pos-stub-start').click();
-  await page.getByText('This entry is locked. Type “unlock” to edit or delete it.',{exact:false}).waitFor();assert.equal(await editor(page).count(),0);
+  await page.getByText('This entry is locked. Type “unlock” to unlock it.',{exact:false}).waitFor();assert.equal(await editor(page).count(),0);
   console.log('PASS a locked entry shows its times as text; a click on them asks to type "unlock", like a click on the entry');
 
   // 8. The same path as Update entry: with the ⏳▶ switch on, changing the length of the entry happening now moves the clock.

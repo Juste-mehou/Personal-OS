@@ -5,8 +5,10 @@
    the question about recurring entries and the auto-start clock apply. A locked entry's note is written without
    unlocking, as its "✎ note" allowed. With a mouse, an empty note line says "Add a note" while the pointer is on
    the row. The long notes' editor opens from the ⤢ at the end of the line. */
-function Stage2RowNote({entry,label,editing,onClose,onEdit}){
- const el=g.createElement,field=g.useRef(null),[text,setText]=g.useState(entry.note||''),done=g.useRef(false);
+function Stage2RowNote({entry,label,editing,onOpen,onClose,onEdit}){
+ const el=g.createElement,field=g.useRef(null),[text,setText]=g.useState(entry.note||''),done=g.useRef(false),opener=g.useRef(onOpen);opener.current=onOpen;
+ /* Spirit opens a note from elsewhere (a to-do written in it): pos-row-note with the entry's id. */
+ g.useEffect(()=>{const on=ev=>{if(ev.detail===entry.id)opener.current?.();};addEventListener('pos-row-note',on);return()=>removeEventListener('pos-row-note',on);},[entry.id]);
  g.useEffect(()=>{if(!editing)return;done.current=false;setText(entry.note||'');
   const f=field.current;if(f){if(document.activeElement!==f)f.focus({preventScroll:true});f.setSelectionRange(f.value.length,f.value.length);grow();}},[editing]);
  const grow=()=>{const f=field.current;if(f){f.style.height='auto';f.style.height=f.scrollHeight+'px';}};

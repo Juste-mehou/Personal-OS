@@ -2,8 +2,8 @@
    it is unlocked. Its stub shows 🔒 where an entry shows its 📌 (a locked entry always keeps its time, so its pin
    was never a switch). Among the row's buttons:
    - a faint 🔓 locks the entry where it is now, pinning it at the start it shows;
-   - a 🔒 asks for "unlock" to be typed, as a click on a locked entry always has, then unlocks it. It stays
-     pinned at its time; the 📌 unpins it.
+   - a 🔒 asks for "unlock" to be typed, as a click on a locked entry's times or name does, then unlocks it.
+     It stays pinned at its time; the 📌 unpins it.
    The note that follows says what happened and can undo it while the day is as it left it. */
 function Stage2LockToggle({entry,dateKey,row}){
  const el=g.createElement,anchor=g.useRef(null),[asking,setAsking]=g.useState(false),[typed,setTyped]=g.useState('');
@@ -11,7 +11,7 @@ function Stage2LockToggle({entry,dateKey,row}){
  const close=()=>{setAsking(false);setTyped('');};
  const lock=()=>stage2PatchEntry(dateKey,entry.id,e=>({...e,locked:true,startTime:e.startTime||(row?PersonalOSKernel.formatTime(row.startMin):null)}),
   `Locked ${name} at ${at}: nothing moves, changes or removes it until you unlock it.`);
- const unlock=()=>{close();stage2PatchEntry(dateKey,entry.id,{locked:false},`Unlocked ${name}. It stays pinned at ${at}; the 📌 unpins it.`);};
+ const unlock=()=>{close();Stage2LockToggle.unlock(dateKey,entry,row);};
  const ok=typed.trim().toLowerCase()==='unlock';
  return el(g.Fragment,null,
   el('button',{type:'button',ref:anchor,className:'pos-row-lock','aria-pressed':String(locked),'aria-haspopup':locked?'dialog':undefined,'aria-expanded':locked?String(asking):undefined,
@@ -25,4 +25,8 @@ function Stage2LockToggle({entry,dateKey,row}){
    el('div',{className:'pos-stub-actions'},el('button',{type:'button',onClick:()=>{close();anchor.current?.focus();}},'Cancel'),
     el('button',{type:'button',className:'is-primary',disabled:!ok,onClick:()=>{unlock();anchor.current?.focus();}},'Unlock'))));
 }
+/* Unlocking, from the 🔒 or from the prompt a click on a locked entry's times or name opens (v0.9.127: there is no
+   editor to open once unlocked, so typing "unlock" unlocks it). */
+Stage2LockToggle.unlock=function(dateKey,entry,row){const name=Stage2Split.label(entry.activityId),at=row?Stage2Split.clock(row.startMin):'';
+ return stage2PatchEntry(dateKey,entry.id,{locked:false},`Unlocked ${name}. It stays pinned at ${at}; the 📌 unpins it.`);};
 window.Stage2LockToggle=Stage2LockToggle;

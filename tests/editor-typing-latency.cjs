@@ -1,6 +1,6 @@
 // Typing in an entry while the clock runs (assessment, not pass/fail; v0.9.111). A year of entries
 // with notes and 3,000 Anki records; today has an entry happening now with the clock running for it
-// (⏳▶ on). Types into an existing entry's quick note (the entry form) and its long notes (Open editor),
+// (⏳▶ on). Types into an existing entry's quick note (on its row since v0.9.125) and its long notes (Open editor),
 // with the clock running and then stopped, at laptop speed and with the CPU 4x slower ("phone"), and
 // prints per run: keys slower than one frame from key to paint, long tasks, whole-workspace copies
 // (repository.snapshot), recovery-draft writes and commits. LOAF=1 adds long-animation-frame scripts.
@@ -35,9 +35,11 @@ const pct=(a,q)=>{if(!a.length)return 0;const s=[...a].sort((x,y)=>x-y);return s
    await page.waitForTimeout(8000);/* let Spirit's first pass settle */
    // Start the clock the way the owner does: ⏳▶ on, then save an entry happening now (13:58, 1h).
    const toggle=page.getByRole('button',{name:'Auto-start clock'});await toggle.waitFor();if(await toggle.getAttribute('aria-pressed')!=='true')await toggle.click();
-   await page.getByRole('button',{name:'+ Add entry'}).click();const nf=page.locator('[data-pos-entry-form=new]');await nf.waitFor();await nf.getByRole('button',{name:'Log several activities together'}).click();await page.keyboard.type('writ');await page.keyboard.press('Enter');await nf.getByRole('button',{name:'Cancel'}).click();
-   await nf.getByRole('button',{name:'1h',exact:true}).click().catch(async()=>{await nf.getByRole('button',{name:'30m'}).click();});await nf.locator('input[type=time]').first().fill('13:58');
-   await nf.getByRole('button',{name:'Save entry'}).click();await nf.waitFor({state:'detached',timeout:5000});await page.waitForTimeout(1500);
+   // A pick saves Writing at once (v0.9.124); its length and start are set on its stub.
+   await page.getByRole('button',{name:'+ Add entry'}).click();const nf=page.locator('[data-pos-entry-form=new]');await nf.waitFor();await page.keyboard.type('writ');await page.keyboard.press('Enter');await nf.waitFor({state:'detached',timeout:5000});
+   const wid=await page.evaluate(k=>stage2Test.repository.read('log:'+k).find(e=>e.activityId==='writing').id,TODAY),stub=page.locator('#entryrow-'+wid+' .pos-stub');
+   await stub.locator('.pos-stub-duration').click();await page.locator('[data-pos-stub-editor=duration]').getByRole('button',{name:'1h',exact:true}).click();await page.locator('[data-pos-stub-editor]').waitFor({state:'detached'});
+   await stub.locator('.pos-stub-start').click();await page.locator('[data-pos-stub-editor=start] input[type=time]').fill('13:58');await page.keyboard.press('Enter');await page.locator('[data-pos-stub-editor]').waitFor({state:'detached'});await page.waitForTimeout(1500);
    const live=await page.evaluate(()=>stage2Test.repository.read('timer-live'));if(!live?.running)throw new Error('the clock did not start');
    const cdp=await ctx.newCDPSession(page);await cdp.send('Emulation.setCPUThrottlingRate',{rate});
    // Instruments: event timing (key to next paint), long tasks, long animation frames with scripts,
@@ -51,7 +53,7 @@ const pct=(a,q)=>{if(!a.length)return 0;const s=[...a].sort((x,y)=>x-y);return s
     try{new PerformanceObserver(l=>{for(const x of l.getEntries())window.__m.loaf.push({d:Math.round(x.duration),block:Math.round(x.blockingDuration),scripts:x.scripts.map(s=>({inv:s.invoker,src:(s.sourceFunctionName||'')+'@'+(s.sourceCharPosition||0),d:Math.round(s.duration)}))});}).observe({type:'long-animation-frame'});}catch{}});
    const row=()=>page.locator('[data-pos-day]').first().locator('div[style*="cursor: pointer"]').filter({hasText:'Exercise'}).filter({hasText:/\b10\s*AM/}).first();
    const openQuick=async()=>{await row().click();const note=page.locator('.pos-row-note textarea');await note.waitFor({timeout:5000});await page.keyboard.press('End');};/* the row's own note since v0.9.125 */
-   const closeQuick=async()=>{const form=page.locator('[data-pos-entry-form]').first();await form.getByRole('button',{name:'Update entry'}).click();await form.waitFor({state:'detached',timeout:5000});await page.waitForTimeout(1500);};
+   const closeQuick=async()=>{await page.keyboard.press('Enter');await page.locator('.pos-row-note textarea').waitFor({state:'detached',timeout:5000});await page.waitForTimeout(1500);};
    const openLong=async()=>{await row().getByRole('button',{name:/Open editor/}).click();const ed=page.getByRole('textbox',{name:'Activity long notes'});await ed.waitFor({timeout:5000});await ed.click();await page.keyboard.press('Control+End');};
    const closeLong=async()=>{await page.waitForTimeout(2500);await page.getByRole('button',{name:'Close activity editor'}).click();await page.getByRole('dialog',{name:'Activity notes editor'}).waitFor({state:'detached',timeout:5000});};
    const results=[];

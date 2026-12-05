@@ -857,6 +857,21 @@ Changing the activity saves at once through the day's `onEdit` (long form, every
 
 **Logged together** (`Stage2Together`). Entries that share a `groupId` split one block of time, the first holding its start, as "+ Log together with…" has always saved them. The popover lists the parts with their share in fifths of the block (each later part rounded, at least 1/5; the first has the rest). "+ with…" adds an activity to the block with 1/5, taken from the largest part (at most five parts); − and + move a fifth between a part and the first one; ✕ gives a part's time back to the first, and a block left with one part is no longer a block. The block's length never changes, so nothing else in the day moves. An entry that was alone becomes the first part of a new block, so any entry can now be logged together, not only a new one. These changes go to the day directly (`stage2PatchDay`) with a note that can undo them. The popover's "All fields…" opens the entry's editor until it goes (step four); Spirit's "Edit" and `openEntry` open it through a `pos-row-editor` event. A row popover now also closes with Escape when the button that had the focus was removed. Test: `tests/row-activity-browser.cjs` (laptop and phone); `entry-close-ask`, `split-insert`, `pill-adjust` and `row-note-price` reach the editor through "All fields…".
 
+### 11.28 The entry editor is retired (v0.9.127)
+
+Step four of four (§11.25): everything an entry has is on its row, so no click opens an editor any more. The row writes the note (§11.26), the name opens the activity and the activities logged with it (§11.27), the stub the times and the pin (§11.17, §11.14), the buttons the price, the lock, the timer, duplicate, split, move and remove, and the ⤢ the long notes.
+
+- The day no longer opens or restores an entry's editor: `We` only brings the entry into view, and the day's session starts with no open editors or duplicate drafts (ones saved by an older version are not restored).
+- **Unlocking unlocks.** A click on a locked entry's times or name still asks for "unlock" ("Type “unlock” to unlock it."); typing it now unlocks the entry (`Stage2LockToggle.unlock`, the 🔒's own path) instead of opening its editor once. It stays pinned, and the note that follows can undo it.
+- **Logging together is on the name only.** The "+ with…" beside the Add search (v0.9.124) is gone: add the entry (it saves on pick), then "+ with…" in its name's popover.
+- **Carried-over time** ("1h 30m carried over from the previous day · Log it →") is logged at the start of the day at once, as the form's Save entry did, instead of opening a filled form.
+- **Duplicate** has no draft form: a copy that cannot be placed is said in the day's toast ("Duplicate not saved: …") and nothing is saved.
+- **Spirit**: `openEntry` opens a to-do's note on its row (`pos-row-note`), or the long notes as before; "Edit" on a "Did it happen?" card brings the entry's row to the keyboard (`pos-row-editor`).
+- The row's note field is as tall as the 🎙 that sits inside it (30 px, 38 by touch).
+- On a phone the row's buttons take 4 px less padding each, so a row logged together keeps its seven buttons and its 🔗 on one line under the text.
+
+The new-entry form remains only as the activity search. The editor's code in the bundle (`or`'s fields), `Stage2DuplicateDraft`, `Stage2CloseAsk` and the editors' auto-save sweep (`Stage2EntryForms`) are unreachable for existing entries and left in place. Test: `tests/row-editor-retired-browser.cjs`; `tests/entry-close-ask-browser.cjs` is retired with what it tested. `dictation`, `read-aloud`, `timer-auto`, `writing-quiet`, `pill-adjust`, `split-insert`, `activity-search`, `row-quick-add-lock`, `row-note-price` and the latency scripts use the row.
+
 ## 12. Interface
 
 ### 12.1 Design system

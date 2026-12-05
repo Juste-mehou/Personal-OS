@@ -53,7 +53,20 @@ const E=(id,date,a,t,m,x={})=>({id,date,activityId:a,startTime:t,durationMin:m,r
   await page.evaluate(()=>dispatchEvent(new CustomEvent('pos-row-editor',{detail:'w'})));
   await page.waitForFunction(()=>document.activeElement?.matches?.('#entryrow-w .pos-entry-row'));assert.equal(await forms(),0);
   console.log('PASS Spirit opens an entry\'s note on its row, and "Edit" brings the row to the keyboard, never an editor');
-  assert.deepEqual(errors,[]);console.log('page errors: []');
   await ctx.close();
+
+  // 5. A phone: a row logged together (🔗) keeps its seven buttons and 🔗 on one line under the text.
+  const phone=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true,timezoneId:'America/New_York'}),pp=await phone.newPage();pp.on('pageerror',x=>errors.push(x.message));
+  await pp.clock.install({time:new Date('2026-11-18T10:10:00-05:00')});
+  await pp.goto('file://'+path.resolve(__dirname,'../dist/test.html'));await pp.waitForFunction(()=>window.PersonalOSSpirit?.memory&&(()=>{try{return !!stage2Test.app();}catch{return false;}})());
+  await pp.evaluate(async t=>{const app=stage2Test.app();app.set('taxonomy',t);app.set('log:2026-11-18',[{id:'w',date:'2026-11-18',activityId:'write',startTime:'09:00',durationMin:48,requestedDurationMin:48,groupId:'g'},{id:'r',date:'2026-11-18',activityId:'read',startTime:null,durationMin:12,requestedDurationMin:12,groupId:'g'}]);app.set('log-index',['2026-11-18']);await stage2Test.repository.flush();},tax);
+  await pp.locator('#entryrow-w').waitFor();
+  // The 🔗 and the buttons after the text: their middles within a few pixels of the 🗑's.
+  const mids=await pp.locator('#entryrow-w .pos-entry-row').evaluate(r=>{const kids=[...r.children],text=kids.findIndex(c=>c.querySelector?.('[data-pos-name]'));
+   return kids.slice(text+1).filter(c=>c.matches('button,span')).map(c=>{const b=c.getBoundingClientRect();return Math.round(b.top+b.height/2);});});
+  assert.ok(mids.length>=8&&Math.max(...mids)-Math.min(...mids)<=6,'one line: '+mids.join(','));
+  console.log('PASS on a phone a row logged together keeps its buttons on one line');
+  await phone.close();
+  assert.deepEqual(errors,[]);console.log('page errors: []');
  }catch(e){console.log('page errors:',JSON.stringify(errors));console.error(e);process.exitCode=1;}finally{await browser.close();}
 })();

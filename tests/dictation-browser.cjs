@@ -2,7 +2,7 @@
 // stand-in for Whisper on the owner's computer (whisper.cpp's server API). (1) The microphone appears in
 // the corner of the text field that has the cursor, not in number or time fields; pressing it keeps the
 // cursor in the field. (2) What was said is written where the cursor was, with a space where needed, in
-// an entry's note (a React field: the entry saves it) and in an activity's long notes (a rich editor);
+// an entry's note (written on its row since v0.9.127, a React field: Enter saves it) and in an activity's long notes (a rich editor);
 // the computer gets a 16 kHz mono WAV and Whisper's silence markers are dropped. (3) ✕ and Escape stop
 // without writing. (4) Spirit waits while the owner speaks. (5) The computer out of reach: the recording
 // is kept (Try again works once it answers), and kept across a reload (Write it here). (6) This device's
@@ -35,17 +35,19 @@ const server=http.createServer((req,res)=>{
   await page.goto('file://'+path.resolve(__dirname,'../dist/test.html'));
   const ready=()=>page.waitForFunction(()=>window.PersonalOSDictation&&window.PersonalOSWriting&&(()=>{try{return !!stage2Test.app();}catch{return false;}})());await ready();
   await page.evaluate(async ({t,s})=>{const app=stage2Test.app(),today=new Date().toLocaleDateString('en-CA');app.set('taxonomy',t);
-   app.set('log:'+today,[{id:'gym-1',activityId:'gym',startTime:'10:00',durationMin:45,requestedDurationMin:45,locked:false,pending:false,cost:null,loggedAt:today+'T15:00:00.000Z',note:'Legs'}]);
+   app.set('log:'+today,[{id:'gym-1',activityId:'gym',startTime:'10:00',durationMin:45,requestedDurationMin:45,locked:false,pending:false,cost:null,loggedAt:today+'T15:00:00.000Z',note:'Legs'},
+    {id:'w-1',activityId:'writing',startTime:'11:00',durationMin:30,requestedDurationMin:30,locked:false,pending:false,cost:null,loggedAt:today+'T15:00:00.000Z',note:null}]);
    app.set('log-index',[today]);localStorage.setItem('pos:dictation:v1',JSON.stringify(s));await stage2Test.repository.flush();},{t:TAX,s:settings});
   await page.reload();await ready();await page.waitForTimeout(600);
   const state=()=>page.evaluate(()=>PersonalOSDictation.state);
   const until=want=>page.waitForFunction(w=>w.includes(PersonalOSDictation.state),[].concat(want),{timeout:15000});
   const kept=()=>page.evaluate(()=>new Promise(ok=>{const r=indexedDB.open('personal-os-dictation',1);r.onupgradeneeded=()=>r.result.createObjectStore('clips',{keyPath:'id'});r.onsuccess=()=>{const q=r.result.transaction('clips').objectStore('clips').count();q.onsuccess=()=>{ok(q.result);r.result.close();};};}));
   const setting=s=>page.evaluate(s=>localStorage.setItem('pos:dictation:v1',JSON.stringify({...JSON.parse(localStorage.getItem('pos:dictation:v1')||'{}'),...s})),s);
-  /* A new entry's form: the one open (a reload restores it), or a new one for Writing. */
-  const newEntry=async()=>{const form=page.locator('[data-pos-entry-form=new]');
-   if(!await form.count()){await page.getByRole('button',{name:'+ Add entry'}).click();await form.waitFor();await form.getByRole('button',{name:'Log several activities together'}).click();const find=form.getByLabel('Search activities');await find.fill('writ');await find.press('Enter');await form.getByRole('button',{name:'Cancel'}).click();}
-   const note=form.getByPlaceholder('Note (optional)');await note.waitFor();return {form,note};};
+  /* Writing's note, written on its row (v0.9.127: no entry form has a note): the one open, or opened empty with a
+     click on the row. */
+  const newEntry=async()=>{const form=page.locator('#entryrow-w-1'),note=form.locator('.pos-row-note textarea');
+   if(!await note.count()){const b=await form.locator('.pos-row-note').boundingBox();await page.mouse.click(b.x+b.width-8,b.y+b.height/2);await note.waitFor();await note.fill('');}
+   return {form,note};};
   return {ctx,page,errors,state,until,kept,setting,newEntry,mic:page.locator('.pos-dict-mic')};}
  const say=async(t,ms=1300)=>{await t.mic.click();await t.until('recording');await t.page.waitForTimeout(ms);await t.page.getByRole('button',{name:'Done speaking: write it'}).click();};
 
@@ -53,8 +55,9 @@ const server=http.createServer((req,res)=>{
  try{
   /* (1)-(4) On a laptop. */
   let t=await open(browser);const {page}=t;
+  await page.locator('#entryrow-w-1 .pos-row-price').click();await page.getByRole('textbox',{name:'Amount'}).waitFor();await page.waitForTimeout(100);assert.equal(await t.state(),'hidden','no microphone in a number field (a price)');
+  await page.keyboard.press('Escape');
   let {form,note}=await t.newEntry();
-  await form.getByPlaceholder('Duration').focus();await page.waitForTimeout(100);assert.equal(await t.state(),'hidden','no microphone in a number field');
   await note.click();await t.mic.waitFor();
   // Inside the field, at its right end (checked in the page, once the microphone has settled).
   await page.waitForFunction(()=>{const f=document.activeElement.getBoundingClientRect(),m=document.querySelector('.pos-dict-mic')?.getBoundingClientRect();
@@ -66,7 +69,7 @@ const server=http.createServer((req,res)=>{
    navigator.mediaDevices.getUserMedia=c=>{__asked.push(navigator.audioSession.type);return navigator.audioSession.type==='playback'?Promise.reject(new DOMException('AudioSession category is not compatible with audio capture.','InvalidStateError')):real(c);};});
   await note.fill('Ring');await t.mic.click();await t.until('recording');
   await note.click();assert.equal(await page.evaluate(()=>navigator.audioSession.type),'play-and-record','an iPhone keeps recording through a tap');
-  assert.equal(await page.evaluate(()=>document.activeElement?.placeholder),'Note (optional)','pressing the microphone keeps the cursor in the field');
+  assert.equal(await page.evaluate(()=>document.activeElement?.placeholder),'Add a note','pressing the microphone keeps the cursor in the field');
   assert.ok(await page.evaluate(()=>PersonalOSWriting.active()),'Spirit waits while the owner speaks');
   assert.match(await page.locator('.pos-dict-time').textContent(),/^0:0\d$/);
   await page.waitForTimeout(1300);await page.getByRole('button',{name:'Done speaking: write it'}).click();await t.until('idle');
@@ -78,7 +81,7 @@ const server=http.createServer((req,res)=>{
   assert.equal(await page.evaluate(()=>navigator.audioSession.type),'playback');
   assert.equal(heard.length,1);assert.deepEqual(heard[0],{path:'/v1/audio/transcriptions',wave:true,channels:1,rate:16000,form:true},'the computer gets a 16 kHz mono WAV');
   assert.equal(await page.evaluate(()=>PersonalOSDictation.last.where),'laptop');
-  await form.getByRole('button',{name:'1h',exact:true}).click();await form.getByRole('button',{name:'Save entry'}).click();await form.waitFor({state:'detached'});
+  await page.keyboard.press('Enter');await note.waitFor({state:'detached'});
   await page.waitForFunction(w=>{const today=new Date().toLocaleDateString('en-CA');return (stage2Test.repository.read('log:'+today)||[]).some(e=>e.note==='Ring '+w);},WRITTEN);
   assert.equal(await t.kept(),0,'nothing is kept once written');
   console.log('PASS laptop: the microphone sits in the focused text field and writes what was said into an entry\'s note, which saves it');
@@ -137,7 +140,7 @@ const server=http.createServer((req,res)=>{
   ({note}=await t.newEntry());await note.tap();await t.mic.waitFor();
   assert.ok((await t.mic.boundingBox()).width>=34,'a bigger microphone for a finger');
   await t.mic.tap();await t.until('recording');
-  assert.equal(await t.page.evaluate(()=>document.activeElement?.placeholder),'Note (optional)','a tap keeps the field focused, so the keyboard stays');
+  assert.equal(await t.page.evaluate(()=>document.activeElement?.placeholder),'Add a note','a tap keeps the field focused, so the keyboard stays');
   await t.page.waitForTimeout(1300);await t.page.getByRole('button',{name:'Done speaking: write it'}).tap();await t.until('idle');
   assert.equal(await note.inputValue(),WRITTEN);assert.deepEqual(t.errors,[]);await t.ctx.close();
   console.log('PASS phone: a tap on the microphone keeps the keyboard and writes in the note');

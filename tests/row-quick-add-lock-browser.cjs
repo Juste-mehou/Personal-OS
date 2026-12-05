@@ -2,7 +2,7 @@
 // clock on Wednesday 2026-11-18 10:10 New York, day start 06:30.
 // Picking an activity for a new entry saves it there and then: it follows the entry above, with the length that
 // activity had the last time it was logged (the nearest earlier day first), or 30 minutes if it never was; the +
-// between two entries inserts it there. "+ with…" beside the search still logs several together through the form.
+// between two entries inserts it there. (Logging several together is on the entry's name, v0.9.127.)
 // The ✓ Planned / ⚡ Unplanned toggle, the ⚡ on a row and Analytics' Show: All / Planned / Unplanned are gone (old
 // entries keep their field). A faint 🔓 among a row's buttons locks the entry where it is (pinned at the start it
 // shows; the stub shows 🔒 where the 📌 was); its 🔒 asks for "unlock" before unlocking (it stays pinned). Both can
@@ -47,17 +47,11 @@ const DAYS={
   assert.deepEqual((await plan(page))[1],['read','10:00',30],'30 minutes when it was never logged, right after Writing');
   console.log('PASS the + between two entries inserts it there; an activity never logged gets 30 minutes');
 
-  // 3. "+ with…": the form, as before, for several activities logged together.
+  // 3. No form after a pick, so no planned/unplanned toggle; logging together is on the entry's name (v0.9.127).
   await page.getByRole('button',{name:'+ Add entry'}).click();await form(page).waitFor();
-  const together=form(page).getByRole('button',{name:'Log several activities together'});
-  assert.equal(await together.getAttribute('aria-pressed'),'false');await together.click();assert.equal(await together.getAttribute('aria-pressed'),'true');
-  assert.equal(await form(page).getByRole('combobox',{name:'Search activities'}).getAttribute('placeholder'),'First activity to log together…');
-  await pick(page,'writ');assert.equal(await form(page).getByRole('combobox',{name:'Search activities'}).getAttribute('placeholder'),'Add another activity to log together…','the first is kept; the search asks for the next');
-  await pick(page,'admin');await form(page).getByText('Admin',{exact:true}).waitFor();
-  assert.equal(await form(page).getByRole('button',{name:'✓ Planned'}).count()+await form(page).getByRole('button',{name:'⚡ Unplanned'}).count(),0,'no planned/unplanned toggle');
-  await form(page).getByRole('button',{name:'30m'}).click();await form(page).getByRole('button',{name:'Save entry'}).click();await form(page).waitFor({state:'detached'});
-  rows=await day(page);const grp=rows.filter(e=>e.groupId);assert.deepEqual(grp.map(e=>e.activityId),['write','admin'],'logged together');
-  console.log('PASS "+ with…" still logs several activities together through the form; the form has no planned/unplanned toggle');
+  assert.equal(await form(page).getByRole('button',{name:'Log several activities together'}).count(),0,'no "+ with…" in the add search');
+  await form(page).getByRole('button',{name:'Close'}).click();await form(page).waitFor({state:'detached'});
+  console.log('PASS the add search has no "+ with…" (logging together is on the entry\'s name)');
 
   // 4. Planned/unplanned: Writing (planned:false) keeps its field but shows no ⚡; Analytics has no Show: filter.
   assert.equal((await day(page))[0].planned,false,'the old field is kept');

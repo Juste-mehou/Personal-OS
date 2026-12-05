@@ -3,7 +3,7 @@
 // Reading 30m, Exercise 30m.
 // The ✂ on a row opens a panel: search the activity, place it on the bar (click, arrow keys, or the
 // start and length fields), Insert. Deep work is cut around it and nothing else moves; Undo puts the
-// day back. The editor's "Split and insert inside…" opens the same panel. Dragging an entry onto
+// day back. (The editor's "Split and insert inside…" went with the editor, v0.9.127.) Dragging an entry onto
 // another and holding splits that one around it (a dashed block shows where); a quick drop only
 // reorders; too short says so and only reorders. The same with the touch handle on a phone.
 const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');
@@ -66,12 +66,7 @@ const DAY=[E('a','admin',30),E('w','deep',120,{startTime:'08:30',note:'chapter 3
   await note.getByRole('button',{name:'Undo'}).click();await note.waitFor({state:'detached'});
   console.log('PASS the ✂ panel: search, place on the bar (click, arrows, Home/End, fields), at the very start or end too; Insert cuts or trims the entry and nothing else moves; Undo');
 
-  // 2. From the editor.
-  await page.locator('#entryrow-w [data-pos-name]').click();await page.locator('[data-pos-row-pop=activity]').getByRole('button',{name:'All fields…'}).click();
-  await page.getByRole('button',{name:'✂︎ Split and insert inside…'}).click();await panel.waitFor();
-  assert.equal(await page.locator('[data-pos-entry-form="w"]').count(),0,'the editor makes way for the panel');
-  await panel.getByRole('button',{name:'Close'}).click();await panel.waitFor({state:'detached'});
-  console.log('PASS the editor\'s "Split and insert inside…" opens the same panel');
+  // 2. (The editor and its "Split and insert inside…" are gone since v0.9.127; the ✂ on the row is the way in.)
 
   // 3. Dragging onto another entry and holding.
   const drag=async(from,to,{hold,frac=0.5,shot}={})=>{const s=page.locator('#entryrow-'+from),d=page.locator('#entryrow-'+to);await d.evaluate(x=>x.scrollIntoView({block:'center'}));
