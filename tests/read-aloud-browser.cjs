@@ -7,7 +7,10 @@
 // with the device's own voice, only a voice on the device. (6) What is read: no Markdown marks, cloze braces,
 // links or emoji; "Dr." and "3.5" do not end a sentence; a long first sentence is cut at a comma so the first
 // sound comes sooner. (7) Spirit › Settings › Read aloud: voice, speed, Off hides the 🔊 and leaves the 🎙.
-// (8) On a phone, a tap on 🔊 keeps the cursor in the editor.
+// (8) On a phone, a tap on 🔊 keeps the cursor in the editor. (9) Ready ahead (v0.9.124): when an editor gets the
+// cursor Kokoro is loaded, only if it was downloaded before and is still in the browser's storage (never a
+// download); when the owner pauses, the first piece is made, so 🔊 starts at once; typing further on does not
+// remake it, another voice does; Spirit › Settings › Read aloud says how long the last reading took to start.
 const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');
 const node=(id,label,bucket,level,...children)=>({id,label,bucket,color:'#378ADD',level,archived:false,children});
 const TAX=[node('work','Work','work',0,node('writing','Writing','work',1)),node('self','Self','self',0,node('gym','Exercise','self',1)),node('overhead','Overhead','overhead',0)];
@@ -30,7 +33,9 @@ const TAX=[node('work','Work','work',0,node('writing','Writing','work',1)),node(
    /* The device's own voices, stood in: one on the device, one that is a cloud service. */
    window.__said=[];const local={name:'Samantha',lang:'en-US',localService:true,default:true},cloud={name:'Google US English',lang:'en-US',localService:false,default:false};
    Object.defineProperty(window,'speechSynthesis',{configurable:true,value:{getVoices:()=>[cloud,local],speak(u){__said.push({text:u.text,voice:u.voice?.name,rate:u.rate});setTimeout(()=>u.onend?.(),20);},cancel(){}}});
-   window.SpeechSynthesisUtterance=class{constructor(text){this.text=text;}};});
+   window.SpeechSynthesisUtterance=class{constructor(text){this.text=text;}};
+   /* Sections (1)-(8) are about the 🔊 itself: nothing made ahead there (section 9 is). */
+   localStorage.setItem('pos:speech:lab',JSON.stringify({noAhead:true}));});
   const state=()=>page.evaluate(()=>PersonalOSDictation.state);
   const until=want=>page.waitForFunction(w=>w.includes(PersonalOSDictation.state),[].concat(want),{timeout:15000});
   return {ctx,page,errors,state,until,speaker:page.locator('.pos-dict-read'),mic:page.locator('.pos-dict-mic')};}
@@ -111,6 +116,39 @@ const TAX=[node('work','Work','work',0,node('writing','Writing','work',1)),node(
   await longNotes(page);await t.mic.waitFor();assert.equal(await t.speaker.count(),0,'Off: no 🔊, the 🎙 stays');
   assert.deepEqual(t.errors,[]);await t.ctx.close();
   console.log('PASS laptop: Spirit › Settings › Read aloud sets the voice and speed (Hear it uses them); Off hides the 🔊 and keeps the 🎙');
+
+  /* (9) Ready ahead. */
+  t=await open();
+  await t.page.evaluate(()=>{localStorage.removeItem('pos:speech:lab');const E=PersonalOSSpeech._test.Engine,load=E.load;window.__loads=0;E.load=async p=>{__loads++;return load(p);};
+   window.__stored=true;PersonalOSSpeech._test.Store.has=async()=>__stored;PersonalOSSpeech.save({modelReady:true});__delay=1200;});
+  let ed9=await longNotes(t.page);await t.page.keyboard.type('Alpha beta. Gamma delta.');
+  await t.page.waitForFunction(()=>__made.some(m=>m.text==='Alpha beta.'),null,{timeout:8000});
+  assert.equal(await t.page.evaluate(()=>__loads),1,'Kokoro was loaded when the editor got the cursor, without a 🔊');
+  await t.page.waitForFunction(()=>PersonalOSSpeech._test.prepared&&__made.length===1,null,{timeout:5000});await t.page.waitForTimeout(1300);
+  let t0=Date.now();await t.speaker.click();await t.page.waitForFunction(()=>document.querySelector('.pos-dict-msg')?.textContent==='Reading');
+  const startMs=Date.now()-t0;assert.ok(startMs<700,'🔊 starts at once although a piece takes 1.2 s to make: '+startMs+' ms');
+  await t.until('idle');
+  assert.equal(await t.page.evaluate(()=>__made.filter(m=>m.text==='Alpha beta.').length),1,'the first piece is not made twice');
+  assert.deepEqual(await t.page.evaluate(()=>[PersonalOSSpeech.last.ahead,PersonalOSSpeech.last.pieces]),[true,2]);
+  await t.page.keyboard.press('End');await t.page.keyboard.type(' Epsilon.');await t.page.waitForTimeout(2300);
+  assert.equal(await t.page.evaluate(()=>__made.filter(m=>m.text==='Alpha beta.').length),1,'typing further on does not remake the first piece');
+  await t.page.evaluate(()=>PersonalOSSpeech.save({voice:'am_michael'}));await t.page.keyboard.press('Home');
+  await t.page.waitForFunction(()=>__made.some(m=>m.text==='Alpha beta.'&&m.voice==='am_michael'),null,{timeout:6000});
+  /* The settings say how long the last reading took to start. */
+  const dlg=t.page.locator('.activity-note-editor');await dlg.getByRole('button',{name:'Close activity editor'}).click();await dlg.waitFor({state:'detached'});
+  await t.page.evaluate(()=>PersonalOSSpirit.open('settings'));const last=t.page.locator('[data-pos-speech-last]');await last.waitFor();
+  assert.match(await last.textContent(),/^Last reading: the first sound came after 0\.\d s \(its first sentence was made ahead\); speech is made at [\d.]+× real time on the processor/);
+  assert.deepEqual(t.errors,[]);await t.ctx.close();
+  /* Never a download: not downloaded before, or cleared from the browser's storage. */
+  for(const [ready,stored,why] of [[false,true,'never downloaded'],[true,false,'cleared by the browser']]){
+   t=await open();
+   await t.page.evaluate(([ready,stored])=>{localStorage.removeItem('pos:speech:lab');const E=PersonalOSSpeech._test.Engine,load=E.load;window.__loads=0;E.load=async p=>{__loads++;return load(p);};
+    PersonalOSSpeech._test.Store.has=async()=>stored;PersonalOSSpeech.save({modelReady:ready});},[ready,stored]);
+   await longNotes(t.page);await t.page.keyboard.type('Hello there.');await t.page.waitForTimeout(2600);
+   assert.equal(await t.page.evaluate(()=>__loads+__made.length),0,'nothing loaded or made when '+why);
+   assert.equal(await t.page.evaluate(()=>PersonalOSSpeech.settings().modelReady),false,'the next 🔊 asks before downloading ('+why+')');
+   assert.deepEqual(t.errors,[]);await t.ctx.close();}
+  console.log('PASS ready ahead: Kokoro loads when an editor gets the cursor and the first sentence is made in a pause, so 🔊 starts at once; never a download; the settings say how long the start took');
 
   /* (8) Phone. */
   t=await open({viewport:{width:390,height:844},isMobile:true,hasTouch:true});

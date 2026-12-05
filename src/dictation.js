@@ -304,7 +304,11 @@ const PersonalOSDictation=window.PersonalOSDictation=(()=>{
   forget(clip.id);end();}
 
  /* Following the cursor. */
- function focusin(e){const t=host(e.target);if(!writable(t))return;field=t;if(!job)show();else anchor();}
+ /* Ahead of the 🔊 (v0.9.124): when an editor gets the cursor, and when the owner pauses in it, the reading
+    voice gets ready (PersonalOSSpeech.warm: loads Kokoro if it was downloaded before, makes the first piece). */
+ let aheadT=0;
+ function ahead(ms){clearTimeout(aheadT);aheadT=setTimeout(()=>{aheadT=0;if(job||!field||!readOn(field))return;try{speech().warm(speech().textOf(field)).catch(()=>{});}catch{}},ms);}
+ function focusin(e){const t=host(e.target);if(!writable(t))return;field=t;if(!job)show();else anchor();if(readOn(t))ahead(800);}
  function focusout(){setTimeout(()=>{const a=host(document.activeElement);if(writable(a)){field=a;}else if(!root?.contains(document.activeElement))field=null;if(!job)show();},0);}
  async function boot(){
   document.addEventListener('focusin',focusin,true);document.addEventListener('focusout',focusout,true);
@@ -313,7 +317,7 @@ const PersonalOSDictation=window.PersonalOSDictation=(()=>{
    else if(job?.state==='reading'||job?.state==='voice-ask'){e.preventDefault();e.stopPropagation();act('stop-read');}},true);
   addEventListener('scroll',soon,true);addEventListener('resize',soon);visualViewport?.addEventListener('resize',soon);visualViewport?.addEventListener('scroll',soon);
   /* Typing moves the caret too: only a shown 🔊 is looked at, and only its label changes. */
-  document.addEventListener('selectionchange',()=>{const b=!job&&root&&!root.hidden?root.querySelector('.pos-dict-read'):null;if(!b||!field)return;
+  document.addEventListener('selectionchange',()=>{const b=!job&&root&&!root.hidden?root.querySelector('.pos-dict-read'):null;if(!b||!field)return;ahead(1500);
    const who=speech()?.selected(field)?'Read the selection aloud':'Read aloud';if(b.getAttribute('aria-label')!==who){b.setAttribute('aria-label',who);b.title=who;}});
   try{const kept=(await clips('all'))||[];kept.sort((a,b)=>a.at<b.at?1:-1);pending=kept[0]||null;}catch{}
   const a=host(document.activeElement);if(writable(a))field=a;
