@@ -44,8 +44,8 @@ const entry=(id,activityId,startTime,durationMin,extra={})=>({id,activityId,star
   await page.keyboard.press('Escape');await page.locator('body').click({position:{x:5,y:5}});
   assert.equal(await page.locator('[data-pos-entry-form=w]').count(),1);await page.clock.runFor('11:00');
   await page.locator('[data-pos-entry-form=w]').waitFor({state:'detached',timeout:10000});
-  // An editor left open across a reload saves and closes once the app is back.
-  await page.locator('#entryrow-w').click();await page.locator('[data-pos-entry-form=w]').waitFor();
+  // An editor left open across a reload saves and closes once the app is back. (Its name opens it, v0.9.125.)
+  await page.locator('#entryrow-w [data-pos-name]').click();await page.locator('[data-pos-entry-form=w]').waitFor();
   await page.waitForTimeout(500);
   await page.reload();await page.waitForFunction(()=>window.PersonalOSSpirit?.memory);await page.locator('[data-pos-entry-form=w]').waitFor({timeout:15000});
   await page.clock.runFor('00:20');await page.locator('[data-pos-entry-form=w]').waitFor({state:'detached',timeout:10000});
@@ -54,7 +54,7 @@ const entry=(id,activityId,startTime,durationMin,extra={})=>({id,activityId,star
   assert.match(await page.evaluate(()=>PersonalOSSpirit.dayInfo('2026-11-10').notices.find(n=>n.kind==='form')?.text||''),/^$/,'gone once no such editor is open');
   // Both notices can be dismissed (v0.9.79). An editor that cannot save: hidden until it is edited again.
   const open=async()=>{await page.evaluate(()=>dispatchEvent(new Event('pos-spirit-change')));if(!(await strip.locator('.sp-day-body').count()))await strip.locator('.sp-day-toggle').click();};
-  await page.locator('#entryrow-w').click();await page.locator('[data-pos-entry-form=w]').waitFor();await page.locator('body').click({position:{x:5,y:5}});
+  await page.locator('#entryrow-w [data-pos-name]').click();await page.locator('[data-pos-entry-form=w]').waitFor();await page.locator('body').click({position:{x:5,y:5}});
   await page.evaluate(()=>Stage2EntryForms.flag('w','Deep work'));await open();
   const form=strip.locator('.sp-day-notice[data-kind=form]');await form.getByRole('button',{name:'Show it'}).waitFor();
   await form.getByRole('button',{name:'Dismiss'}).click();await form.waitFor({state:'detached'});
