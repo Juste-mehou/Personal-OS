@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.84, December 6, 2026 (the models on an iPhone, v0.9.132)
+**Revision:** 6.86, December 6, 2026 (the computer prepares, the phone takes, v0.9.134)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -921,6 +921,42 @@ So on WebKit (an iPhone or iPad, or Safari on a Mac; told by the user agent) bot
 A load that stops the page cannot report itself, so each load leaves a mark (`pos:model-loading:whisper`, `pos:model-loading:kokoro`) that a load ending well removes. A mark found at start (less than six hours old) is remembered, and the next question before that download says it: "Last time, loading it stopped the page; it now loads the lighter way", or, if it already was the plain build, that the device may not have the memory for it and the computer's Whisper works instead. Tests: `tests/ios-runtime-browser.cjs` (WebKit told apart by user agent: iPhone Safari and Chrome, Mac Safari; Mac Chrome not; both engines asked for the plain build; the mark said once and cleared).
 
 Not yet tried on the owner's iPhone. If it still stops there, the next steps are one worker for both models (one runtime instance instead of two) and Whisper tiny on the phone.
+
+### 11.33 Every card ready before the session (v0.9.133)
+
+Asked for by the owner on 2026-12-06: "We need to make everything fast. … the voice reads instructions. Can these just be recorded and ready to be played. … can we have the voice for each card being recorded once it's played once? … EVEN that first time, given I review cards every day in the morning … a task at night might be to prep … for the following day? All that has to stay flexible to card change." The owner's choices: prepared on both devices (the computer overnight, the phone filling gaps while the app is open); a short cue to start ("Review by voice."), the full instructions only the first time; every due card in every deck; 50 to 150 cards a day.
+
+Premises:
+1. **What Kokoro says depends only on the words, the voice and the speed** (and the model's version). So a piece made once can be kept and played any number of times, under a key that is a hash of those four. A card whose text changes has other words, so another key: nothing has to be told that a card changed, and the old piece, no longer asked for, is swept away. That is the flexibility to card change.
+2. **A kept piece needs no model.** It plays in milliseconds, without loading Kokoro, without asking to download it, so a reading whose pieces are all kept starts at once (in the test, with Kokoro stood in by something that takes 1.2 s a piece and not even loaded, a kept reading was playing 41 ms after the tap). Kokoro is loaded, or asked for, only for a piece that is missing.
+3. **What a session will say is known the night before.** The question and the read-back of every card that Anki's queue will show today and tomorrow (`ankiBuildQueue` for each top-level deck, with each day's timing and limits), and the phrases every session says (the start, the first instructions, the verdicts, the prompts). Tomorrow is planned as it stands now; cards answered today move, so the plan is made again every ten minutes on a computer and every minute on a phone's Anki tab.
+4. **Making speech is the slow part** (about 2 s of processor work per second of speech in the sandbox; a phone's processor is slower, a computer's graphics chip much faster), so it is done where and when it costs nothing: on a computer whenever the OS is open and the owner is not typing, a hidden tab included, so overnight; on a phone only while the Anki tab shows, and while nobody types.
+5. **Not during a session.** Whisper and Kokoro would share the processor and every reply would come later; a session readies only its next steps, as before (§11.25, premise 7). Preparing resumes a minute after the session ends.
+6. **Size is bounded.** 16-bit sound at 24 kHz is about 48 kB a second; a card's question and read-back, about 10 s, about 0.5 MB; 100 cards a day, about 50 MB. The store keeps at most 300 MB: pieces not heard for 45 days go first, then the least recently heard, down to 80%; the fixed phrases never. The browser is asked to keep the store (`navigator.storage.persist`).
+
+The parts. `src/speech.js`: the store (`personal-os-speech` in IndexedDB, one record per piece: key, its first words, voice, speed, rate, `pcm16` sound, size, when made and last heard, fixed), `read()` playing kept pieces and keeping the pieces it makes, `warm()` keeping what it makes ahead, `prepare(texts)` (one piece at a time, in order, waiting while the OS reads and while its caller says to; a piece being made is one a reading waits for, not makes again; never a download), `kept(texts)`, `load()` (a tap's download), and in Spirit › Settings › Read aloud "Kept on this device: N pieces of speech (M MB)" with **Clear**. `src/kernel/voice.js`: `voicePlan` (the cards due today and tomorrow and their texts; a card due on both days once; image cards with nothing of their own), `voiceBack`, `voicePhrases`, `VOICE_VERDICTS`, and the segmenter's pause set per step. `src/voice-review.js`: `Prep` (the plan, the fixed phrases first then the cards, the waits above) and the line under the decks ("🎧 Voice ready: today 84 of 120 cards, tomorrow 30 of 95.", what it is doing, **Prepare now**, **Stop**); a setting, "Automatically" or "Only when I press Prepare now".
+
+Shorter waits in a session: a rating is one word, so a pause of 450 ms ends it (800 before); an answer ends with the code word, so its pieces are cut after 600 ms. "Um" before a rating, now cut apart from it, is no longer taken for a wrong word.
+
+Tests: `tests/voice-prep-browser.cjs` (a real deck, Kokoro stood in: the line and its counts; the phrases then the cards made on their own and kept, the phrases for good; a session afterwards plays everything from the store with Kokoro not even loaded; an edited card made again, and only it; a card due tomorrow; waiting while typing; "Only when I press Prepare now", the tap's download, Stop; a phone only on the Anki tab), `tests/read-aloud-browser.cjs` section 10 (a kept reading plays with no model and no question; a changed sentence or another speed made anew; Clear), `tests/kernel-voice.mjs` (the plan, the read-back, the phrases, the shorter pause).
+
+Next: the phone gets what the computer made, through the owner's Supabase storage (§11.34).
+
+### 11.34 The computer prepares, the phone takes (v0.9.134)
+
+The owner's choice of 2026-12-06: the computer prepares overnight and sends the audio to the phone through Supabase storage; the phone fills the gaps while the app is open.
+
+Premises:
+1. **A piece's key names its sound** (§11.33, premise 1), so a piece made on one device is right on any device that reads with the same voice and speed: the phone can play what the computer made without knowing anything else about it, and a key never needs a new sound (nothing is updated, only added and deleted).
+2. **The computer is where speech is cheap to make**, and the phone where it is fragile (§11.32: the model may not fit in an iPhone's memory). So a phone that takes everything from the computer need not download or run Kokoro at all.
+3. **The bytes are the cost of sending**: 16-bit sound is about 48 kB a second; 4-bit IMA ADPCM (`voiceClipPack`, in the kernel) is a quarter of that, about 12 kB a second, about 12 MB for 100 cards' question and read-back, and close enough for a voice (38 dB signal to error on a voice-like test sound). The phone keeps it as 16-bit sound once taken.
+4. **Only the owner reaches them.** A private bucket, `pos-voice-clips` (migration 049): one object per piece, `<owner id>/<key>.clip`, at most 1 MB, binary only; insert, read and delete only in the owner's own folder, by an account in `pos_private.owner_access`, and only well-named pieces; no updates; restrictive guards keep the bucket the owner's whatever other policies are added (as for the companion files, migration 023).
+
+How it runs (`Prep.start` in `src/voice-review.js`, `shareDown`, `shareUp` and `sharePrune` in `src/speech.js`): first, any device signed in takes the pieces of today's and tomorrow's plan that the server has and it lacks (one listing of the owner's folder, then six downloads at a time); then it makes what is still missing (§11.33; a phone only if Kokoro is already on it, or on a tap); then a computer sends the planned pieces it made and has not sent (three at a time; one the server already has counts as sent), and once a day deletes from the server the pieces no longer planned and older than two days. A phone looks a few seconds after it opens and each time it shows again, before the owner reaches the Anki tab, and takes what is there even if it has never used review by voice; a computer looks every ten minutes, as before, and sends within the hour what it made. The line under the decks says what came from the computer, that the server needs migration 049 when the bucket is missing, and that the devices read differently when the server has pieces but none of this phone's (the voice, the speed and what is read back are each device's own settings; keep them the same on both).
+
+Tests: `tests/voice-share-browser.cjs` (a computer and a phone, Storage stood in by an in-memory bucket answering as Supabase does: each piece sent once, named and packed as above, as the owner; the phone, without Kokoro, takes them when it shows; its whole session, first instructions included, from what was sent, with no question and Kokoro never loaded; another speed takes nothing and says why; the daily deletion; the missing bucket; signed out, nothing sent), `tests/voice-clips-policy.mjs` (the policies, against the test database: the owner alone, in their folder, well-named pieces, no updates; another account and nobody signed in reach nothing), `tests/kernel-voice.mjs` (the clip format).
+
+Deploy: apply `supabase/migrations/049_voice_clips.sql` in the SQL Editor (the check query, `docs/check_installed_migrations.sql`, then says "049 voice clips: true"). Until then everything else works; the phone simply takes nothing.
 
 ## 12. Interface
 

@@ -9,7 +9,7 @@
    3. The owner's cards are clozes with atomic deletions, so checking is word by word, by spelling and by
       sound, with no language model.
    4. An answer ends with the code word, never with a pause: the owner may stop to think. */
-import { ankiParseCloze } from './anki.js';
+import { ankiParseCloze, ankiBuildQueue, ankiTiming, ankiDeckParents } from './anki.js';
 
 const VOICE_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 // Note HTML to text to say: line breaks kept, tags dropped, entities decoded.
@@ -36,6 +36,47 @@ export function voiceCard(text, n, extra = '') {
     return line.replace(/\u0001(\d+)\u0002/g, (m, i) => hints[+i] ? `blank (hint: ${hints[+i]})` : 'blank');
   }).filter(Boolean);
   return { front: lines.join('\n') || 'blank', answers: answers.filter(Boolean), sentence: voicePlain(back(parts)), extra: voicePlain(extra) };
+}
+
+// What is read after the answer, as the owner set it: the sentence filled in, the answer alone, or the
+// sentence then the extra.
+export function voiceBack(c, mode = 'sentence') {
+  const answer = (c.answers.join(' and ') || c.sentence).replace(/[\s.]*$/, '.');
+  return mode === 'answer' ? answer : mode === 'extra' && c.extra ? c.sentence.replace(/[\s.]*$/, '.') + '\n' + c.extra : c.sentence;
+}
+
+// What review by voice says whatever the card (v0.9.133): kept on the device for good, so they never wait.
+// The instructions of the very first session name the code word.
+export const VOICE_VERDICTS = { right: 'Right.', close: 'Close.', wrong: 'Not quite.', unclear: 'I did not catch an answer.', pass: '' };
+export function voicePhrases(code = 'final answer') {
+  return { start: 'Review by voice.', intro: `Review by voice. After each question, say your answer, then “${code}”. Then rate it: again, hard, good, or easy.`,
+    image: 'Image card. Look at the screen.', done: 'Done for now.', rateAgain: 'Again, hard, good, or easy?', noExtra: 'This card has no extra.' };
+}
+
+// What review by voice will say, to make ahead (v0.9.133): for each card due today and tomorrow, its question
+// and what is read after its answer. Every top-level deck is planned with its own limits, as its review
+// would be: today's cards in the order they will come, then tomorrow's as they stand now (cards answered
+// today move; plan again later for those). A card due on both days is planned once, on the first. Image
+// cards have nothing of their own to say. Tomorrow is planned for six hours after the day rolls over.
+// notes: Map of note id to {text, extra, kind, masks}. Returns {today, tomorrow, cards: [{id, day, texts}]}.
+export function voicePlan({ cards, decks, presets, notes, meta = {}, nowMs, readBack = 'sentence', learnAhead = 1200, random = Math.random }) {
+  const at = ms => ankiTiming(meta.crt || 0, meta.creationOffset || 0, ms, meta.rollover ?? 4);
+  const today = at(nowMs), tomorrow = at((today.nextDayAt + 6 * 3600) * 1000);
+  const tops = decks.filter(d => !ankiDeckParents(d.name).length), seen = new Set(), out = [], count = { today: 0, tomorrow: 0 };
+  for (const [day, timing] of [['today', today], ['tomorrow', tomorrow]]) {
+    for (const deck of tops) {
+      const q = ankiBuildQueue({ cards, decks, presets, rootId: deck.id, timing, learnAhead, random });
+      const due = q.learning.filter(c => c.due <= timing.nowSecs + (day === 'today' ? learnAhead : 86400));
+      for (const card of [...q.main, ...due]) {
+        if (seen.has(card.id)) continue; seen.add(card.id); count[day]++;
+        const note = notes.get(card.noteId);
+        if (!note || note.kind === 'occlusion' || note.masks?.length) { out.push({ id: card.id, day, texts: [] }); continue; }
+        const c = voiceCard(note.text || '', card.ord, note.extra || '');
+        out.push({ id: card.id, day, texts: [c.front, voiceBack(c, readBack)].filter(t => t && t.trim()) });
+      }
+    }
+  }
+  return { today: count.today, tomorrow: count.tomorrow, cards: out };
 }
 
 // Words as compared: lower case, no accents or punctuation, "&" and "%" as words, number words as digits
@@ -148,15 +189,54 @@ export function voiceEnd(said, code = 'final answer') {
   return { answer: words.slice(0, cut).join(' ').replace(/[\s,;:.]+$/, '') };
 }
 
+// Kept speech sent between the owner's devices (v0.9.134): IMA ADPCM, 4 bits a sample, a quarter of 16-bit
+// sound (about 12 kB a second at 24 kHz), close enough for a voice. A clip is "PSV1", the rate and the number
+// of samples (32-bit, little-endian), then the nibbles, low first. One block: the decoder starts where the
+// encoder started (0, step 0), and the encoder follows the decoder, so errors do not add up.
+const IMA_STEPS = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767];
+const IMA_INDEX = [-1, -1, -1, -1, 2, 4, 6, 8];
+function imaStep(state, code) {
+  const step = IMA_STEPS[state.index]; let diff = step >> 3;
+  if (code & 4) diff += step; if (code & 2) diff += step >> 1; if (code & 1) diff += step >> 2;
+  state.pred = Math.max(-32768, Math.min(32767, state.pred + (code & 8 ? -diff : diff)));
+  state.index = Math.max(0, Math.min(88, state.index + IMA_INDEX[code & 7]));
+  return state.pred;
+}
+export function voiceClipPack(pcm, rate) {
+  const n = pcm.length, out = new Uint8Array(12 + Math.ceil(n / 2)), view = new DataView(out.buffer);
+  out.set([80, 83, 86, 49], 0); view.setUint32(4, rate, true); view.setUint32(8, n, true);
+  const st = { pred: 0, index: 0 };
+  for (let i = 0; i < n; i++) {
+    const step = IMA_STEPS[st.index]; let diff = pcm[i] - st.pred, code = 0;
+    if (diff < 0) { code = 8; diff = -diff; }
+    if (diff >= step) { code |= 4; diff -= step; } if (diff >= step >> 1) { code |= 2; diff -= step >> 1; } if (diff >= step >> 2) code |= 1;
+    imaStep(st, code);
+    out[12 + (i >> 1)] |= i & 1 ? code << 4 : code;
+  }
+  return out;
+}
+// Returns {rate, pcm: Int16Array}, or null when the bytes are not a whole clip.
+export function voiceClipUnpack(bytes) {
+  const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  if (b.length < 12 || b[0] !== 80 || b[1] !== 83 || b[2] !== 86 || b[3] !== 49) return null;
+  const view = new DataView(b.buffer, b.byteOffset, b.byteLength), rate = view.getUint32(4, true), n = view.getUint32(8, true);
+  if (!rate || b.length < 12 + Math.ceil(n / 2)) return null;
+  const pcm = new Int16Array(n), st = { pred: 0, index: 0 };
+  for (let i = 0; i < n; i++) { const byte = b[12 + (i >> 1)]; pcm[i] = imaStep(st, i & 1 ? byte >> 4 : byte & 15); }
+  return { rate, pcm };
+}
+
 // Where speech starts and stops in the microphone's sound. push(samples, rate) returns the pieces that
 // ended (each a Float32Array at that rate): speech starts after `startMs` above the noise floor (times
 // `ratio`, at least `minRms`) and ends after `silenceMs` below it; `preMs` before the start is kept, and a
 // piece longer than `maxMs` is cut. The noise floor follows the room while nobody speaks.
 export function voiceSegmenter({ minRms = 0.01, ratio = 3, startMs = 80, silenceMs = 800, preMs = 300, maxMs = 25000 } = {}) {
-  let floor = null, speaking = false, loud = 0, quiet = 0, pre = [], cur = [], curMs = 0, carry = new Float32Array(0);
+  let silence = silenceMs, floor = null, speaking = false, loud = 0, quiet = 0, pre = [], cur = [], curMs = 0, carry = new Float32Array(0);
   const join = chunks => { const n = chunks.reduce((a, c) => a + c.length, 0), out = new Float32Array(n); let o = 0; for (const c of chunks) { out.set(c, o); o += c.length; } return out; };
   const self = {
     get speaking() { return speaking; }, get floor() { return floor; },
+    // How long a pause ends a piece; changed between steps (a rating is one word, so it can be short).
+    get silenceMs() { return silence; }, set silenceMs(ms) { silence = ms; },
     reset() { speaking = false; loud = 0; quiet = 0; pre = []; cur = []; curMs = 0; carry = new Float32Array(0); },
     push(samples, rate) {
       const win = Math.max(1, Math.round(rate * 0.02)), out = [];
@@ -171,7 +251,7 @@ export function voiceSegmenter({ minRms = 0.01, ratio = 3, startMs = 80, silence
         } else {
           cur.push(w); curMs += 20;
           if (rms < thr * 0.6) quiet += 20; else quiet = 0;
-          if (quiet >= silenceMs || curMs >= maxMs) {
+          if (quiet >= silence || curMs >= maxMs) {
             const keep = Math.max(1, cur.length - Math.floor(Math.max(0, quiet - 200) / 20));
             out.push(join(cur.slice(0, keep))); speaking = false; loud = 0; quiet = 0; cur = []; curMs = 0;
           }
