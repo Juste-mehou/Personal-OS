@@ -895,6 +895,10 @@ Step four of four (§11.26): everything an entry has is on its row, so no click 
 
 The new-entry form remains only as the activity search. The editor's code in the bundle (`or`'s fields), `Stage2DuplicateDraft`, `Stage2CloseAsk` and the editors' auto-save sweep (`Stage2EntryForms`) are unreachable for existing entries and left in place. Test: `tests/row-editor-retired-browser.cjs`; `tests/entry-close-ask-browser.cjs` is retired with what it tested. `dictation`, `read-aloud`, `timer-auto`, `writing-quiet`, `pill-adjust`, `split-insert`, `activity-search`, `row-quick-add-lock`, `row-note-price` and the latency scripts use the row.
 
+### 11.30 The pill's answers say what they did, with Undo (v0.9.130)
+
+An answer on a "Did it happen?" card in the Spirit pill (✓ Yes, ✕ No, "Save, it happened") leaves the one note at the bottom of the screen, the same one 🗑, the lock, the price and logging together use, with **Undo**: "Removed Deep work, 9 AM – 10 AM: it did not happen.", "Exercise, 11 AM – 11:45 AM: happened.", "Deep work saved as 7:30 AM – 8:45 AM: happened." Undo is the batch's own (`PersonalOSSpirit.undoBatch`), the one Spirit › Activity's "Undo these changes" already offered, so a planned entry answered away comes back exactly as it was and still to confirm; a second Undo of the same answer says "This was already undone." Before, ✕ No removed the entry with nothing said and the only way back was the Activity tab (§12.4: one way back for every direct edit, on every device). The journal line is unchanged. The card's own lines ("Planned, not confirmed. Did it happen?") are at the type scale's floor, 12 px, 13 on a phone (§12.1; they were 11.5). `src/spirit.js` (`said`, in the day strip), `src/spirit.css`. Test: `tests/pill-answers-undo-browser.cjs` (laptop and phone).
+
 ## 12. Interface
 
 ### 12.1 Design system
