@@ -33,7 +33,8 @@ const BASIC=['#separator:tab','#notetype:Basic','#deck:Bio','Capital of France\t
    window.__script=[];PersonalOSVoiceReview._test.hooks.transcribe=async()=>({text:__script.shift()??''});
    /* What is said aloud (Kokoro also makes pieces ahead, kept in __said). */
    window.__spoken=[];PersonalOSVoiceReview._test.hooks.speak=async text=>{__spoken.push(text);await PersonalOSSpeech.speak(text);};
-   if(!mic)localStorage.setItem('pos:voice-review:lab',JSON.stringify({noMic:true}));
+   /* Nothing prepared ahead here (tests/voice-prep-browser.cjs is about that). */
+   localStorage.setItem('pos:voice-review:lab',JSON.stringify(mic?{noPrep:true}:{noMic:true,noPrep:true}));
    /* Speech fed to the microphone: room noise, a word, then a pause (48 kHz, in the microphone's chunks). */
    window.__speak=words=>{__script.push(words);const R=48000,a=new Float32Array(Math.round(R*2.1));let seed=3;
     for(let i=0;i<a.length;i++){seed=(seed*16807)%2147483647;a[i]=0.002*(seed/2147483647-.5)+(i>R*0.3&&i<R*0.9?0.2*Math.sin(2*Math.PI*220*i/R):0);}

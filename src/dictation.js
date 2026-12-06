@@ -131,7 +131,7 @@ const PersonalOSDictation=window.PersonalOSDictation=(()=>{
     env.allowLocalModels=false;env.useBrowserCache=true;
     if(lab?.remoteHost){env.remoteHost=lab.remoteHost;env.remotePathTemplate='{model}/';}
     /* On WebKit (every iPhone browser, Safari on a Mac), ONNX Runtime's plain build on the processor: the asyncify
-       build transformers.js picks there makes Safari's memory grow until iOS reloads the page (v0.9.130). */
+       build transformers.js picks there makes Safari's memory grow until iOS reloads the page (v0.9.132). */
     const ort=env.backends.onnx,v=ort.versions?.web,base=lab?.wasmPaths;
     if(plain&&(typeof base==='string'||v)){const at=(typeof base==='string'?base:`https://cdn.jsdelivr.net/npm/onnxruntime-web@${v}/dist/`)+'ort-wasm-simd-threaded';ort.wasm.wasmPaths={mjs:at+'.mjs',wasm:at+'.wasm'};}
     else if(base)ort.wasm.wasmPaths=base;
@@ -153,7 +153,7 @@ const PersonalOSDictation=window.PersonalOSDictation=(()=>{
     const r=await pipe(audio,{...(language?{language,task:'transcribe'}:{}),return_timestamps:false,...(long?{chunk_length_s:30,stride_length_s:5}:{})});
     return {text:(Array.isArray(r)?r.map(x=>x.text).join(' '):r?.text)||'',language};},
    async dispose(){try{await pipe?.dispose();}catch{}pipe=null;}};}
- /* WebKit, and a load that stopped the page last time: see src/speech.js (v0.9.130). */
+ /* WebKit, and a load that stopped the page last time: see src/speech.js (v0.9.132). */
  const webkit=()=>window.PersonalOSSpeech?.webkit?.()??/iP(hone|ad|od)/.test(navigator.userAgent||'');
  const MARK='pos:model-loading:whisper';
  try{const m=JSON.parse(localStorage.getItem(MARK)||'null');if(m&&Date.now()-m.at<6*3600e3){save({lastStop:m});console.info('Voice model: the page stopped while it was loading last time.',m);}localStorage.removeItem(MARK);}catch{}

@@ -3,7 +3,7 @@
 // and after) goes through the microphone's pause detector and the resampler, Whisper tiny writes it down (the
 // smallest Whisper: the phone uses base, the computer large), and the kernel judges it: the answer check, the
 // rating words, the code word. Same environment variables as tests/speech-model-lab.cjs. SPEECH_UA=iphone runs it as an
-// iPhone's Safari: both models must then load ONNX Runtime's plain build (v0.9.130), and are checked to.
+// iPhone's Safari: both models must then load ONNX Runtime's plain build (v0.9.132), and are checked to.
 const assert=require('assert/strict'),fs=require('fs'),http=require('http'),path=require('path'),{chromium}=require('playwright');
 const APP=path.resolve(__dirname,'../dist');
 const {SPEECH_LIB_DIR:LIB,SPEECH_ORT_DIR:ORT,SPEECH_PHONEMIZER_DIR:PHON,SPEECH_MODEL_DIR:MODELS}=process.env;

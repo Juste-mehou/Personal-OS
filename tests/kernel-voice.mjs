@@ -1,6 +1,7 @@
 // Review by voice, the pure parts (src/kernel/voice.js): what is said for a card, the check, the ratings and
 // commands, the code word, and where speech starts and stops.
-import {voicePlain,voiceCard,voiceWords,voiceAlike,voiceMatch,voiceCommand,voiceEnd,voiceSegmenter,voiceResample} from '../src/kernel/voice.js';
+import {voicePlain,voiceCard,voiceWords,voiceAlike,voiceMatch,voiceCommand,voiceEnd,voiceSegmenter,voiceResample,voiceBack,voicePhrases,voicePlan,VOICE_VERDICTS,voiceClipPack,voiceClipUnpack} from '../src/kernel/voice.js';
+import {ankiTiming} from '../src/kernel/anki.js';
 const results=[];const check=(name,ok,detail='')=>{results.push(!!ok);if(!ok||process.env.VERBOSE)console.log((ok?'PASS ':'FAIL ')+name+(ok?'':'\n  '+detail));};
 const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b),show=x=>JSON.stringify(x);
 
@@ -80,6 +81,41 @@ seg=voiceSegmenter();feed(seg,cat(noise(ms(500)),tone(ms(300))));seg.reset();got
 check('reset drops what was being heard (the OS was speaking)',got.length===0);
 const r=voiceResample(tone(ms(1000)),RATE,16000);check('resampled to 16 kHz',r.length===16000&&Math.abs(Math.max(...r)-0.2)<0.02,'length '+r.length);
 
+seg=voiceSegmenter();seg.silenceMs=450;got=feed(seg,cat(noise(ms(800)),tone(ms(400)),noise(ms(600)),tone(ms(400)),noise(ms(800))));
+check('a shorter pause (a rating) cuts at 450 ms',got.length===2&&seg.silenceMs===450,'pieces: '+got.length);
+
+// 7. What is read after the answer, and the fixed phrases.
+c=voiceCard('The {{c1::mitochondria}} makes ATP.',1,'Inner membrane');
+check('read back: the sentence, the answer, or the sentence and the extra',eq([voiceBack(c),voiceBack(c,'answer'),voiceBack(c,'extra')],['The mitochondria makes ATP.','mitochondria.','The mitochondria makes ATP.\nInner membrane']));
+check('fixed phrases: the short cue, the first instructions with the code word',voicePhrases('over').start==='Review by voice.'&&voicePhrases('over').intro.includes('“over”')&&VOICE_VERDICTS.right==='Right.');
+
+// 8. What to make ahead: every top-level deck's due cards, today then tomorrow, each once.
+{const crt=Date.UTC(2026,0,1,9)/1000,meta={crt,creationOffset:new Date(crt*1000).getTimezoneOffset(),rollover:4},now=new Date(2026,11,6,8).getTime(),day=ankiTiming(meta.crt,meta.creationOffset,now,4).daysElapsed;
+ const decks=[{id:1,name:'Bio',presetId:1},{id:2,name:'Bio::Cells',presetId:1},{id:3,name:'Geo',presetId:2}],presets=new Map([[1,{newPerDay:1,reviewsPerDay:100}],[2,{newPerDay:5,reviewsPerDay:100}]]);
+ const notes=new Map([[10,{text:'The {{c1::mitochondria}} makes {{c2::ATP}}.',extra:''}],[11,{text:'Capital of France?<br>{{c1::Paris}}'}],[12,{kind:'occlusion',masks:[{}]}],[13,{text:'{{c1::Kigali}} is in Rwanda.'}],[14,{text:'{{c1::Lima}} is in Peru.'}]]);
+ const card=(id,noteId,ord,deckId,queue,due)=>({id,noteId,ord,deckId,queue,due,history:[]});
+ const cards=[card(1,10,1,2,2,day-3),card(2,10,2,2,2,day+1),card(3,11,1,3,2,day),card(4,12,1,3,2,day),card(5,13,1,3,0,1),card(6,14,1,1,0,2),card(7,14,1,1,0,3),card(8,11,1,3,2,day+5),card(9,13,1,1,-1,day)];
+ const p=voicePlan({cards,decks,presets,notes,meta,nowMs:now,random:()=>0.5});
+ const ids=p.cards.map(x=>x.id+':'+x.day);
+ check('today: due reviews and new cards within limits, across top-level decks (a subdeck through its parent)',['1:today','3:today','4:today','5:today','6:today'].every(x=>ids.includes(x)),show(ids));
+ check('tomorrow: what comes due then; a card due today is not planned twice',ids.includes('2:tomorrow')&&!ids.some(x=>x.startsWith('1:tomorrow'))&&p.today===5,show(ids));
+ check('not due, beyond the new limit, or suspended: not planned',!ids.some(x=>/^(8|9):/.test(x)),show(ids));
+ check('the texts: the question and the sentence',eq(p.cards.find(x=>x.id===1).texts,['The blank makes ATP.','The mitochondria makes ATP.'])&&eq(p.cards.find(x=>x.id===3).texts,['Capital of France?','Capital of France?\nParis']),show(p.cards));
+ check('an image card has nothing of its own to say',eq(p.cards.find(x=>x.id===4).texts,[]));
+ check('read back set to the answer',eq(voicePlan({cards,decks,presets,notes,meta,nowMs:now,readBack:'answer',random:()=>0.5}).cards.find(x=>x.id===1).texts[1],'mitochondria.'));}
+
+// 9. Kept speech between devices: a quarter of the size, close to the sound.
+{const R=24000,n=R*2,pcm=new Int16Array(n);let seed=11;const rnd=()=>((seed=(seed*16807)%2147483647)/2147483647)-0.5;
+ /* Voice-like: a 140 Hz voice with harmonics, rising and falling, pauses, a little breath noise. */
+ for(let i=0;i<n;i++){const t=i/R,env=Math.max(0,Math.sin(Math.PI*t*3))**0.5,f=140+20*Math.sin(2*Math.PI*t);let v=0;for(let h=1;h<=8;h++)v+=Math.sin(2*Math.PI*f*h*t)/h;pcm[i]=Math.round(9000*env*v/2.7+300*rnd());}
+ const packed=voiceClipPack(pcm,R),back=voiceClipUnpack(packed);
+ let sig=0,err=0;for(let i=0;i<n;i++){sig+=pcm[i]**2;err+=(pcm[i]-back.pcm[i])**2;}const snr=10*Math.log10(sig/err);
+ check('a clip packed: a quarter of 16-bit sound',packed.length===12+n/2&&packed.length/(n*2)<0.26,'bytes '+packed.length);
+ check('unpacked: same rate and length, close to the sound (over 20 dB)',back.rate===R&&back.pcm.length===n&&snr>20,'SNR '+snr.toFixed(1)+' dB');
+ check('an odd number of samples',voiceClipUnpack(voiceClipPack(Int16Array.from([0,1000,-1000]),R)).pcm.length===3);
+ check('not a clip, or cut short: null',voiceClipUnpack(new Uint8Array([1,2,3]))===null&&voiceClipUnpack(packed.slice(0,100))===null);
+ if(process.env.VERBOSE)console.log('  ADPCM SNR '+snr.toFixed(1)+' dB');}
+
 const failed=results.filter(x=>!x).length;
-console.log(failed?`FAIL kernel-voice: ${failed} of ${results.length}`:`PASS kernel-voice: ${results.length} checks (card text, the check, ratings and commands, the code word, pauses)`);
+console.log(failed?`FAIL kernel-voice: ${failed} of ${results.length}`:`PASS kernel-voice: ${results.length} checks (card text, the check, ratings and commands, the code word, pauses, what to make ahead, clips between devices)`);
 process.exit(failed?1:0);
