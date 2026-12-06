@@ -1,4 +1,4 @@
--- 049: kept speech shared between the owner's devices (v0.9.132, docs/Personal_OS_Architecture.md §11.32).
+-- 049: kept speech shared between the owner's devices (v0.9.134, docs/Personal_OS_Architecture.md §11.34).
 -- Review by voice keeps each piece of speech Kokoro makes, under a key that is a hash of the words, the
 -- voice, the speed and the model. A computer prepares the cards due today and tomorrow overnight; this
 -- private bucket carries those pieces to the owner's phone, so the phone starts with everything ready and

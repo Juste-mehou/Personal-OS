@@ -11,7 +11,7 @@
 // cursor Kokoro is loaded, only if it was downloaded before and is still in the browser's storage (never a
 // download); when the owner pauses, the first piece is made, so 🔊 starts at once; typing further on does not
 // remake it, another voice does; Spirit › Settings › Read aloud says how long the last reading took to start.
-// (10) Kept speech (v0.9.131): what was read once plays from the store with no model, even when Kokoro is not
+// (10) Kept speech (v0.9.133): what was read once plays from the store with no model, even when Kokoro is not
 // loaded or not downloaded; a changed sentence is made anew, the unchanged ones are not; another voice or speed
 // is made anew; the settings say how much is kept, and Clear empties it.
 const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');

@@ -1,4 +1,4 @@
-// Migration 049 (v0.9.132): the bucket for kept speech is the owner's alone. Applies every migration to an empty
+// Migration 049 (v0.9.134): the bucket for kept speech is the owner's alone. Applies every migration to an empty
 // database, then acts as the owner, as another signed-in account, and as nobody: only the owner reads, adds and
 // deletes, only in their own folder, only well-named pieces; nobody updates one.
 import {emptyDatabase,migrate} from './support/supabase-db.mjs';

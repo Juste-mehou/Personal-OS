@@ -1,4 +1,4 @@
-// Kept speech shared between the owner's devices (v0.9.132), in the built app: a computer and a phone, the same
+// Kept speech shared between the owner's devices (v0.9.134), in the built app: a computer and a phone, the same
 // deck, Kokoro stood in on the computer and never on the phone, and the owner's Supabase storage stood in (bucket
 // pos-voice-clips, in memory, answering as Storage does). (1) The computer prepares and sends each piece once, as a
 // 4-bit clip named <owner>/<key>.clip, signed in as the owner. (2) The phone, which has never downloaded Kokoro,

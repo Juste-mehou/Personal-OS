@@ -1,4 +1,4 @@
-// Prepare ahead for review by voice (v0.9.131), in the built app with a real deck and Kokoro stood in (each piece a
+// Prepare ahead for review by voice (v0.9.133), in the built app with a real deck and Kokoro stood in (each piece a
 // short tone; what it was asked to make is recorded). (1) Under the decks a line says how many of the cards due
 // today and tomorrow are ready, and on a computer they are prepared on their own: first the phrases every session
 // says (kept for good), then each card's question and what is read after its answer. (2) A session then plays

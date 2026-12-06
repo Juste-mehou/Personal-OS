@@ -16,7 +16,7 @@
 .vr-btn{padding:5px 11px;border-radius:8px;border:1px solid var(--border);background:transparent;color:inherit;font:inherit;font-size:13px;cursor:pointer}
 .vr-btn.vr-go{background:var(--text,#222);color:var(--bg,#fff);border-color:transparent}
 .ak-review-tools button.ak-voice-on{border-color:#d0453a;color:#d0453a}
-/* Prepare ahead (v0.9.131): the line under the decks. */
+/* Prepare ahead (v0.9.133): the line under the decks. */
 .vr-ready{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;margin:10px 0 4px;padding:8px 10px;border:1px dashed var(--border);border-radius:10px;font-size:13.5px;line-height:1.35;color:var(--text2,inherit)}
 .vr-ready[hidden]{display:none}.vr-ready-icon{flex:none}.vr-ready-count{color:var(--text,inherit)}
 .vr-ready-doing{flex-basis:100%;order:3}.vr-ready .vr-btn{margin-left:auto}

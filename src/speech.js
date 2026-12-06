@@ -164,7 +164,7 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
   const url=L.remoteHost?L.remoteHost.replace(/\/?$/,'/')+id+'/'+file:'https://huggingface.co/'+id+'/resolve/main/'+file;
   return !!(await (await caches.open('transformers-cache')).match(url));}catch{return false;}}};
 
- /* The store of finished speech (v0.9.131). What Kokoro says depends only on the words, the voice and the speed,
+ /* The store of finished speech (v0.9.133). What Kokoro says depends only on the words, the voice and the speed,
     so each piece is made once and kept: its key is a hash of the three (and Kokoro's version), so a card whose
     text changes gets a new key, and the old clip, no longer asked for, is swept away. 16-bit sound at 24 kHz in
     IndexedDB ("personal-os-speech"), about 48 kB a second. Clips not heard for 45 days, or the least recently
@@ -209,7 +209,7 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
   const r=await synth(piece,s.voice,s.speed,wanted),pcm=toPcm(r.audio);
   await Clips.put({key:clipKey(piece,s.voice,s.speed),text:piece.slice(0,120),voice:s.voice,speed:s.speed,rate:r.rate,format:'pcm16',pcm:pcm.buffer,bytes:pcm.byteLength,seconds:Math.round(pcm.length/r.rate*100)/100,madeAt:Date.now(),usedAt:Date.now(),fixed,from:'device'});
   return r;}
- /* ---- Kept speech shared between the owner's devices (v0.9.132) ----
+ /* ---- Kept speech shared between the owner's devices (v0.9.134) ----
     A computer prepares overnight; the phone takes what it lacks, so it starts the morning with everything
     ready and need not run Kokoro at all. Pieces travel through the owner's Supabase storage (bucket
     pos-voice-clips, migration 049) as 4-bit clips (PersonalOSKernel.voiceClipPack, a quarter of the size),
@@ -294,7 +294,7 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
   const p={key};p.audio=make(first,s,{fixed,wanted:()=>prepared.get(key)===p});prepared.set(key,p);
   while(prepared.size>KEEP)prepared.delete(prepared.keys().next().value);
   p.audio.then(()=>{if(prepared.get(key)===p)prepared.delete(key);},()=>{if(prepared.get(key)===p)prepared.delete(key);});return true;}
- /* Prepare ahead (review by voice, v0.9.131): every piece of these texts made and kept, one at a time, in order.
+ /* Prepare ahead (review by voice, v0.9.133): every piece of these texts made and kept, one at a time, in order.
     It waits while the OS reads, and while pause() is true (asked before each piece: typing, a review, a hidden
     page on a phone). A piece being made is one a reading of the same words waits for, not makes again. Never
     downloads: without Kokoro on the device it stops with why. Returns {made, had, pieces, stopped}. */

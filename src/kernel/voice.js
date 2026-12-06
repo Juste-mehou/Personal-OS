@@ -45,7 +45,7 @@ export function voiceBack(c, mode = 'sentence') {
   return mode === 'answer' ? answer : mode === 'extra' && c.extra ? c.sentence.replace(/[\s.]*$/, '.') + '\n' + c.extra : c.sentence;
 }
 
-// What review by voice says whatever the card (v0.9.131): kept on the device for good, so they never wait.
+// What review by voice says whatever the card (v0.9.133): kept on the device for good, so they never wait.
 // The instructions of the very first session name the code word.
 export const VOICE_VERDICTS = { right: 'Right.', close: 'Close.', wrong: 'Not quite.', unclear: 'I did not catch an answer.', pass: '' };
 export function voicePhrases(code = 'final answer') {
@@ -53,7 +53,7 @@ export function voicePhrases(code = 'final answer') {
     image: 'Image card. Look at the screen.', done: 'Done for now.', rateAgain: 'Again, hard, good, or easy?', noExtra: 'This card has no extra.' };
 }
 
-// What review by voice will say, to make ahead (v0.9.131): for each card due today and tomorrow, its question
+// What review by voice will say, to make ahead (v0.9.133): for each card due today and tomorrow, its question
 // and what is read after its answer. Every top-level deck is planned with its own limits, as its review
 // would be: today's cards in the order they will come, then tomorrow's as they stand now (cards answered
 // today move; plan again later for those). A card due on both days is planned once, on the first. Image
@@ -189,7 +189,7 @@ export function voiceEnd(said, code = 'final answer') {
   return { answer: words.slice(0, cut).join(' ').replace(/[\s,;:.]+$/, '') };
 }
 
-// Kept speech sent between the owner's devices (v0.9.132): IMA ADPCM, 4 bits a sample, a quarter of 16-bit
+// Kept speech sent between the owner's devices (v0.9.134): IMA ADPCM, 4 bits a sample, a quarter of 16-bit
 // sound (about 12 kB a second at 24 kHz), close enough for a voice. A clip is "PSV1", the rate and the number
 // of samples (32-bit, little-endian), then the nibbles, low first. One block: the decoder starts where the
 // encoder started (0, step 0), and the encoder follows the decoder, so errors do not add up.

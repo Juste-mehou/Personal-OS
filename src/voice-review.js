@@ -16,7 +16,7 @@
       microphone otherwise, v0.9.123); it is given back at the end. The screen is kept awake.
    5. Waiting is the cost: the verdicts, the answer and the likely next question are made ahead while
       the owner speaks (PersonalOSSpeech.warm). The pure parts are in the kernel (src/kernel/voice.js).
-   6. Ready before the session (v0.9.131, the owner's choices of 2026-12-06): what the voice says is made
+   6. Ready before the session (v0.9.133, the owner's choices of 2026-12-06): what the voice says is made
       once and kept on the device (PersonalOSSpeech's store), so the second time a card comes it plays at
       once. The fixed phrases (the start, the verdicts, the prompts) are kept for good. Every card due today
       and tomorrow, in every deck, is made ahead (Prep): on a computer whenever the OS is open and the owner
@@ -195,7 +195,7 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
  /* The Anki screen puts the strip under its review bar (it renders its body again on every change). */
  function stripNode(){if(!run&&!last)return null;paint();return strip;}
 
- /* ---- Prepare ahead (v0.9.131): every card due today and tomorrow, said once and kept. ---- */
+ /* ---- Prepare ahead (v0.9.133): every card due today and tomorrow, said once and kept. ---- */
  const phone=()=>{try{return matchMedia('(pointer: coarse)').matches&&Math.min(screen.width,screen.height)<700;}catch{return false;}};
  const Prep={job:null,state:null,counts:null,last:null,held:false,timer:0,line:null,
   /* What every session may say, kept for good. */
@@ -217,7 +217,7 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
   waiting(tap){if(run)return 'during a review';if(tap)return '';try{if(PersonalOSWriting.active())return 'while you type';}catch{}
    if(phone()&&(document.hidden||!this.onAnki()))return 'while the Anki tab is closed';return '';},
   missing(){const c=this.counts;return !c||c.today.ready<c.today.total||c.tomorrow.ready<c.tomorrow.total;},
-  /* Automatically (when allowed), or on a tap, which may download Kokoro. Three steps (v0.9.132): take what
+  /* Automatically (when allowed), or on a tap, which may download Kokoro. Three steps (v0.9.134): take what
      another device prepared (any device, signed in); make what is still missing (a computer, a tap, or a phone
      that already has Kokoro, never while waiting); send what this computer made to the phone. */
   async start({tap=false}={}){

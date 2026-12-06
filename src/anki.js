@@ -315,7 +315,7 @@ const PersonalOSAnki=(()=>{
      h('button',{type:'button',class:'ak-gear','aria-label':'Actions for '+d.name,'aria-haspopup':'menu',onclick:e=>this.deckMenu(e.currentTarget,d)},'⚙'));
     if(!total)row.classList.add('ak-deck-done');rows.append(row);}
    body.append(rows);
-   /* Review by voice: how many of the cards due today and tomorrow are said and kept (v0.9.131). */
+   /* Review by voice: how many of the cards due today and tomorrow are said and kept (v0.9.133). */
    const ready=window.PersonalOSVoiceReview?.readyLine?.();if(ready)body.append(ready);
    const tools=h('div',{class:'ak-tools'},h('button',{type:'button',onclick:()=>this.openEditor(null),text:'+ Add card'}),h('button',{type:'button',onclick:()=>this.textImport(),text:'Import text'}),this.importButton('Import another export'),h('button',{type:'button',onclick:()=>this.deckDialog(),text:'New deck'}));
    body.append(tools);
