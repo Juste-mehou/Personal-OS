@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.84, December 6, 2026 (the models on an iPhone, v0.9.130)
+**Revision:** 6.85, December 6, 2026 (every card ready before the session, v0.9.131)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -911,6 +911,26 @@ A person's entry (an activity of the Relationships bucket) has one writing, the 
 - **To-dos.** A `[]` line written in a person's ⤢ is in the long notes, the relationship note and the log; the scan's twins keep it one to-do, and ticking writes all of them. Opening its source from Spirit now opens the ⤢ for any writing of an entry's long notes or relationship note (`writingField`), whose label says "(long note)".
 
 `Stage2EarlierRelationshipNotes` is removed (its old notes are in the panel); the 📝's state in the day (`Ee`, `De`) and `onAddPersonNote` are left unreachable in the bundle. A 📝 draft left unsaved by an older version stays in the session's drafts and backups. Test: `tests/relationship-notes-editor-browser.cjs` (laptop and phone).
+
+### 11.31 Every card ready before the session (v0.9.131)
+
+Asked for by the owner on 2026-12-06: "We need to make everything fast. … the voice reads instructions. Can these just be recorded and ready to be played. … can we have the voice for each card being recorded once it's played once? … EVEN that first time, given I review cards every day in the morning … a task at night might be to prep … for the following day? All that has to stay flexible to card change." The owner's choices: prepared on both devices (the computer overnight, the phone filling gaps while the app is open); a short cue to start ("Review by voice."), the full instructions only the first time; every due card in every deck; 50 to 150 cards a day.
+
+Premises:
+1. **What Kokoro says depends only on the words, the voice and the speed** (and the model's version). So a piece made once can be kept and played any number of times, under a key that is a hash of those four. A card whose text changes has other words, so another key: nothing has to be told that a card changed, and the old piece, no longer asked for, is swept away. That is the flexibility to card change.
+2. **A kept piece needs no model.** It plays in milliseconds, without loading Kokoro, without asking to download it, so a reading whose pieces are all kept starts at once (in the test, with Kokoro stood in by something that takes 1.2 s a piece and not even loaded, a kept reading was playing 41 ms after the tap). Kokoro is loaded, or asked for, only for a piece that is missing.
+3. **What a session will say is known the night before.** The question and the read-back of every card that Anki's queue will show today and tomorrow (`ankiBuildQueue` for each top-level deck, with each day's timing and limits), and the phrases every session says (the start, the first instructions, the verdicts, the prompts). Tomorrow is planned as it stands now; cards answered today move, so the plan is made again every ten minutes on a computer and every minute on a phone's Anki tab.
+4. **Making speech is the slow part** (about 2 s of processor work per second of speech in the sandbox; a phone's processor is slower, a computer's graphics chip much faster), so it is done where and when it costs nothing: on a computer whenever the OS is open and the owner is not typing, a hidden tab included, so overnight; on a phone only while the Anki tab shows, and while nobody types.
+5. **Not during a session.** Whisper and Kokoro would share the processor and every reply would come later; a session readies only its next steps, as before (§11.25, premise 7). Preparing resumes a minute after the session ends.
+6. **Size is bounded.** 16-bit sound at 24 kHz is about 48 kB a second; a card's question and read-back, about 10 s, about 0.5 MB; 100 cards a day, about 50 MB. The store keeps at most 300 MB: pieces not heard for 45 days go first, then the least recently heard, down to 80%; the fixed phrases never. The browser is asked to keep the store (`navigator.storage.persist`).
+
+The parts. `src/speech.js`: the store (`personal-os-speech` in IndexedDB, one record per piece: key, its first words, voice, speed, rate, `pcm16` sound, size, when made and last heard, fixed), `read()` playing kept pieces and keeping the pieces it makes, `warm()` keeping what it makes ahead, `prepare(texts)` (one piece at a time, in order, waiting while the OS reads and while its caller says to; a piece being made is one a reading waits for, not makes again; never a download), `kept(texts)`, `load()` (a tap's download), and in Spirit › Settings › Read aloud "Kept on this device: N pieces of speech (M MB)" with **Clear**. `src/kernel/voice.js`: `voicePlan` (the cards due today and tomorrow and their texts; a card due on both days once; image cards with nothing of their own), `voiceBack`, `voicePhrases`, `VOICE_VERDICTS`, and the segmenter's pause set per step. `src/voice-review.js`: `Prep` (the plan, the fixed phrases first then the cards, the waits above) and the line under the decks ("🎧 Voice ready: today 84 of 120 cards, tomorrow 30 of 95.", what it is doing, **Prepare now**, **Stop**); a setting, "Automatically" or "Only when I press Prepare now".
+
+Shorter waits in a session: a rating is one word, so a pause of 450 ms ends it (800 before); an answer ends with the code word, so its pieces are cut after 600 ms. "Um" before a rating, now cut apart from it, is no longer taken for a wrong word.
+
+Tests: `tests/voice-prep-browser.cjs` (a real deck, Kokoro stood in: the line and its counts; the phrases then the cards made on their own and kept, the phrases for good; a session afterwards plays everything from the store with Kokoro not even loaded; an edited card made again, and only it; a card due tomorrow; waiting while typing; "Only when I press Prepare now", the tap's download, Stop; a phone only on the Anki tab), `tests/read-aloud-browser.cjs` section 10 (a kept reading plays with no model and no question; a changed sentence or another speed made anew; Clear), `tests/kernel-voice.mjs` (the plan, the read-back, the phrases, the shorter pause).
+
+Next: the phone gets what the computer made, through the owner's Supabase storage, so a phone whose Anki tab was not open still starts the morning with everything ready. Both devices must then read with the same voice and speed, or their keys differ.
 
 ## 12. Interface
 

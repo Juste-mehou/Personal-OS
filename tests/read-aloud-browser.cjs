@@ -11,6 +11,9 @@
 // cursor Kokoro is loaded, only if it was downloaded before and is still in the browser's storage (never a
 // download); when the owner pauses, the first piece is made, so 🔊 starts at once; typing further on does not
 // remake it, another voice does; Spirit › Settings › Read aloud says how long the last reading took to start.
+// (10) Kept speech (v0.9.131): what was read once plays from the store with no model, even when Kokoro is not
+// loaded or not downloaded; a changed sentence is made anew, the unchanged ones are not; another voice or speed
+// is made anew; the settings say how much is kept, and Clear empties it.
 const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');
 const node=(id,label,bucket,level,...children)=>({id,label,bucket,color:'#378ADD',level,archived:false,children});
 const TAX=[node('work','Work','work',0,node('writing','Writing','work',1)),node('self','Self','self',0,node('gym','Exercise','self',1)),node('overhead','Overhead','overhead',0)];
@@ -21,6 +24,8 @@ const TAX=[node('work','Work','work',0,node('writing','Writing','work',1)),node(
   await page.goto('file://'+path.resolve(__dirname,'../dist/test.html'));
   const ready=()=>page.waitForFunction(()=>window.PersonalOSSpeech&&window.PersonalOSDictation&&(()=>{try{return !!stage2Test.app();}catch{return false;}})());await ready();
   await page.evaluate(async t=>{const app=stage2Test.app(),today=new Date().toLocaleDateString('en-CA');app.set('taxonomy',t);
+   /* The day starts at midnight here, so the calendar day is the app's day at any hour the test runs. */
+   app.set('settings',{...stage2Test.repository.read('settings'),dayStart:'00:00'});
    app.set('log:'+today,[{id:'gym-1',activityId:'gym',startTime:'10:00',durationMin:45,requestedDurationMin:45,locked:false,pending:false,cost:null,loggedAt:today+'T15:00:00.000Z',note:'Legs'}]);
    app.set('log-index',[today]);localStorage.setItem('pos:dictation:v1',JSON.stringify({engine:'device'}));await stage2Test.repository.flush();},TAX);
   await page.reload();await ready();await page.waitForTimeout(600);
@@ -39,6 +44,7 @@ const TAX=[node('work','Work','work',0,node('writing','Writing','work',1)),node(
   const state=()=>page.evaluate(()=>PersonalOSDictation.state);
   const until=want=>page.waitForFunction(w=>w.includes(PersonalOSDictation.state),[].concat(want),{timeout:15000});
   return {ctx,page,errors,state,until,speaker:page.locator('.pos-dict-read'),mic:page.locator('.pos-dict-mic')};}
+ const forget=page=>page.evaluate(()=>PersonalOSSpeech._test.Clips.clear());
  const longNotes=async page=>{const row=page.locator('[data-pos-day]').first().locator('div[style*="cursor: pointer"]').filter({hasText:'Exercise'}).first();
   await row.getByRole('button',{name:/Open editor/}).click();const ed=page.getByRole('textbox',{name:'Activity long notes'});await ed.waitFor();await ed.click();return ed;};
  try{
@@ -73,11 +79,12 @@ const TAX=[node('work','Work','work',0,node('writing','Writing','work',1)),node(
    const r=document.createRange(),at=n.data.indexOf('Then');r.setStart(n,at);r.setEnd(n,n.data.length);getSelection().removeAllRanges();getSelection().addRange(r);});
   await page.waitForFunction(()=>document.querySelector('.pos-dict-read')?.getAttribute('aria-label')==='Read the selection aloud');
   await page.evaluate(()=>{__made.length=0;});await t.speaker.click();await t.until('reading');await t.until('idle');
-  assert.deepEqual(await page.evaluate(()=>__made.map(x=>x.text)),['Then a second one.'],'only the selection is read');
+  /* Read before, so kept: nothing is made, one piece is played. */
+  assert.deepEqual(await page.evaluate(()=>[__made.length,PersonalOSSpeech.last.pieces,PersonalOSSpeech.last.kept]),[0,1,1],'only the selection is read, from what was kept');
   console.log('PASS laptop: a selection is read alone, and the button says "Read the selection aloud"');
 
-  /* (4) ■ and Escape stop. */
-  await ed.click();await page.keyboard.press('End');await page.evaluate(()=>{__delay=600;__len=2;});
+  /* (4) ■ and Escape stop. Nothing kept, so pieces are made while it reads. */
+  await forget(page);await ed.click();await page.keyboard.press('End');await page.evaluate(()=>{__delay=600;__len=2;});
   await t.speaker.click();await page.waitForFunction(()=>document.querySelector('.pos-dict-msg')?.textContent==='Reading');
   await page.getByRole('button',{name:'Stop reading'}).click();await t.until('idle');
   const n=await page.evaluate(()=>__made.length);await page.waitForTimeout(800);
@@ -88,7 +95,7 @@ const TAX=[node('work','Work','work',0,node('writing','Writing','work',1)),node(
   console.log('PASS laptop: ■ and Escape stop the reading');
 
   /* (5) Not now: the device's own voice, a voice on the device. */
-  await page.evaluate(()=>{const E=PersonalOSSpeech._test.Engine;E.__ready=false;PersonalOSSpeech.save({modelReady:false});__made.length=0;});
+  await forget(page);await page.evaluate(()=>{const E=PersonalOSSpeech._test.Engine;E.__ready=false;PersonalOSSpeech.save({modelReady:false});__made.length=0;});
   await t.speaker.click();await t.until('voice-ask');await page.getByRole('button',{name:'Not now',exact:true}).click();await t.until('idle');
   assert.deepEqual(await page.evaluate(()=>__said.map(x=>[x.text,x.voice])),[['First sentence here.','Samantha'],['Then a second one.','Samantha']],'the device\'s own voice, not a cloud one');
   assert.equal(await page.evaluate(()=>__made.length),0,'Kokoro was not downloaded');assert.equal(await page.evaluate(()=>PersonalOSSpeech.last.engine),'system');
@@ -125,7 +132,9 @@ const TAX=[node('work','Work','work',0,node('writing','Writing','work',1)),node(
   let ed9=await longNotes(t.page);await t.page.keyboard.type('Alpha beta. Gamma delta.');
   await t.page.waitForFunction(()=>__made.some(m=>m.text==='Alpha beta.'),null,{timeout:8000});
   assert.equal(await t.page.evaluate(()=>__loads),1,'Kokoro was loaded when the editor got the cursor, without a 🔊');
-  await t.page.waitForFunction(()=>PersonalOSSpeech._test.prepared&&__made.length===1,null,{timeout:5000});await t.page.waitForTimeout(1300);
+  /* Kept once it is made (waitForFunction cannot wait on a promise, so ask until it is). */
+  for(let i=0;i<50&&await t.page.evaluate(()=>PersonalOSSpeech.readyCount(['Alpha beta.']))!==1;i++)await t.page.waitForTimeout(100);
+  assert.equal(await t.page.evaluate(()=>__made.length),1);
   let t0=Date.now();await t.speaker.click();await t.page.waitForFunction(()=>document.querySelector('.pos-dict-msg')?.textContent==='Reading');
   const startMs=Date.now()-t0;assert.ok(startMs<700,'🔊 starts at once although a piece takes 1.2 s to make: '+startMs+' ms');
   await t.until('idle');
@@ -138,7 +147,7 @@ const TAX=[node('work','Work','work',0,node('writing','Writing','work',1)),node(
   /* The settings say how long the last reading took to start. */
   const dlg=t.page.locator('.activity-note-editor');await dlg.getByRole('button',{name:'Close activity editor'}).click();await dlg.waitFor({state:'detached'});
   await t.page.evaluate(()=>PersonalOSSpirit.open('settings'));const last=t.page.locator('[data-pos-speech-last]');await last.waitFor();
-  assert.match(await last.textContent(),/^Last reading: the first sound came after 0\.\d s \(its first sentence was made ahead\); speech is made at [\d.]+× real time on the processor/);
+  assert.match(await last.textContent(),/^Last reading: the first sound came after 0\.\d s \(its first sentence was ready\); speech is made at [\d.]+× real time on the processor/);
   assert.deepEqual(t.errors,[]);await t.ctx.close();
   /* Never a download: not downloaded before, or cleared from the browser's storage. */
   for(const [ready,stored,why] of [[false,true,'never downloaded'],[true,false,'cleared by the browser']]){
@@ -150,6 +159,32 @@ const TAX=[node('work','Work','work',0,node('writing','Writing','work',1)),node(
    assert.equal(await t.page.evaluate(()=>PersonalOSSpeech.settings().modelReady),false,'the next 🔊 asks before downloading ('+why+')');
    assert.deepEqual(t.errors,[]);await t.ctx.close();}
   console.log('PASS ready ahead: Kokoro loads when an editor gets the cursor and the first sentence is made in a pause, so 🔊 starts at once; never a download; the settings say how long the start took');
+
+  /* (10) Kept speech. */
+  t=await open();
+  await t.page.evaluate(()=>{localStorage.removeItem('pos:speech:lab');PersonalOSSpeech._test.Engine.__ready=true;PersonalOSSpeech.save({modelReady:true});});
+  await longNotes(t.page);await t.page.keyboard.type('Keep this. And this too.');await t.speaker.click();await t.until('reading');await t.until('idle');
+  assert.deepEqual(await t.page.evaluate(()=>__made.map(x=>x.text)),['Keep this.','And this too.']);
+  /* Kokoro gone from this page and not downloaded: the kept reading still plays, in Kokoro's voice, without asking. */
+  await t.page.evaluate(()=>{const E=PersonalOSSpeech._test.Engine,load=E.load;E.__ready=false;window.__loads=0;E.load=async p=>{__loads++;return load(p);};PersonalOSSpeech.save({modelReady:false});__made.length=0;__said.length=0;__delay=1200;});
+  t0=Date.now();await t.speaker.click();await t.until('reading');const keptMs=Date.now()-t0;await t.until('idle');
+  assert.deepEqual(await t.page.evaluate(()=>[__made.length,__loads,__said.length,PersonalOSSpeech.last.engine,PersonalOSSpeech.last.kept]),[0,0,0,'kokoro',2],'played from the store: no model, no question, no other voice');
+  assert.ok(keptMs<700,'kept speech starts at once (a piece would take 1.2 s to make): '+keptMs+' ms');console.log('  a kept reading started '+keptMs+' ms after the tap');
+  /* A changed sentence is made anew (and asks first, since the model is not here); the unchanged one is not. */
+  await t.page.keyboard.press('End');await t.page.keyboard.press('Backspace');await t.page.keyboard.type(', twice.');
+  await t.speaker.click();await t.until('voice-ask');await t.page.getByRole('button',{name:'Download',exact:true}).click();await t.until('idle');
+  assert.deepEqual(await t.page.evaluate(()=>[__made.map(x=>x.text),__loads,PersonalOSSpeech.last.kept]),[['And this too, twice.'],1,1]);
+  /* Another speed: made anew. */
+  await t.page.evaluate(()=>{PersonalOSSpeech.save({speed:1.1});__made.length=0;});await t.speaker.click();await t.until('reading');await t.until('idle');
+  assert.deepEqual(await t.page.evaluate(()=>__made.map(x=>[x.text,x.speed])),[['Keep this.',1.1],['And this too, twice.',1.1]]);
+  /* The settings say how much is kept; Clear empties it. */
+  {const dlg=t.page.locator('.activity-note-editor');await dlg.getByRole('button',{name:'Close activity editor'}).click();await dlg.waitFor({state:'detached'});}
+  await t.page.evaluate(()=>PersonalOSSpirit.open('settings'));const kept=t.page.locator('[data-pos-speech-kept]');
+  await t.page.waitForFunction(()=>/^Kept on this device: 5 pieces of speech \(\d+ kB\), played at once when read again\./.test(document.querySelector('[data-pos-speech-kept]')?.textContent||''));
+  await kept.getByRole('button',{name:'Clear'}).click();await t.page.waitForFunction(()=>document.querySelector('[data-pos-speech-kept]')?.textContent==='');
+  assert.deepEqual(await t.page.evaluate(()=>PersonalOSSpeech.clipStats()),{count:0,bytes:0,fixed:0});
+  assert.deepEqual(t.errors,[]);await t.ctx.close();
+  console.log('PASS kept speech: what was read once plays at once from the store, with no model and no question; a changed sentence or another speed is made anew; the settings show it and Clear empties it');
 
   /* (8) Phone. */
   t=await open({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
