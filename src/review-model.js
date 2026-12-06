@@ -87,7 +87,7 @@ class PeriodReview {
   }
   static writing(data,canonical,currentId=null){
     const {map}=this.taxonomy(data),places=new Map((data['places-v1']||[]).map(row=>[row.id,row.name])),output=[];
-    // A person's entry has one writing since v0.9.130: its long notes, kept also as a dated block in the
+    // A person's entry has one writing since v0.9.131: its long notes, kept also as a dated block in the
     // person's log. That block is left out here (the long notes stand for it), as is the block of the entry being written.
     const mirrored=typeof RelationshipEntryNotes==='function'?RelationshipEntryNotes.mirrored(data,currentId):new Set();
     const names={activity:'Activity note',metricObservation:'Metric note',nodeNote:'Person / activity note',categoryNote:'Category note',periodNote:'Budget commentary',visit:'Visit note',stay:'Stay note',place:'Place note',reflection:'Reflection',goal:'Goal writing',goalTimeline:'Goal timeline',compass:'Compass',dailyFocus:'Daily focus',activityDefinition:'Activity writing',expenseDefinition:'Category writing'};

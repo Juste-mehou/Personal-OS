@@ -1,5 +1,5 @@
 /* Relationship writing belongs to the occurrence; the person log remains a readable aggregate.
-   Since v0.9.130 a person's entry has one writing, its long notes (the ⤢): their plain text is its
+   Since v0.9.131 a person's entry has one writing, its long notes (the ⤢): their plain text is its
    relationship note (`relationshipNote`), kept as the entry's dated block "[day HH:MM]" in the person's
    log (`node-notes`), which Taxonomy, Review and Spirit read. The row's 📝 and its panel are gone. */
 class RelationshipEntryNotes {
@@ -15,7 +15,7 @@ class RelationshipEntryNotes {
  static text(repository,id){return this.textOf(repository,this.find(repository,id));}
  static draftText(repository,date,id){const draft=stage2Session?.form(date,id),values=draft?.values;if(values&&Object.hasOwn(values,'personNote')&&(values.relationshipNotesVersion===1||values.personNote!==''))return values.personNote;return id?this.text(repository,id):'';}
  static same(a,b){return String(a||'').replace(/\s+/g,' ').trim()===String(b||'').replace(/\s+/g,' ').trim();}
- /* A relationship note written with the 📝 before v0.9.130 and not yet part of the entry's long notes, or ''.
+ /* A relationship note written with the 📝 before v0.9.131 and not yet part of the entry's long notes, or ''.
     The editor shows it first, above the long notes, and the first save makes them one writing. */
  static unjoined(repository,found){const text=this.textOf(repository,found);return text.trim()&&!this.same(text,found.row.longNote?.text)?text:'';}
  static replaceBlock(text,block,replacement){if(!block)return {text,changed:false};const at=text.indexOf(block);if(at<0||text.indexOf(block,at+block.length)>=0)return {text,changed:false};const boundaryBefore=at===0||text[at-1]==='\n',end=at+block.length,boundaryAfter=end===text.length||text[end]==='\n';if(!boundaryBefore||!boundaryAfter)return {text,changed:false};return {text:(text.slice(0,at)+replacement+text.slice(end)).replace(/\n{3,}/g,'\n\n').trim(),changed:true};}
@@ -51,7 +51,7 @@ class RelationshipEntryNotes {
   const blocks=sections.filter(s=>s.text&&!own.has(s.block)&&s.date<=current.key.slice(4)).map((s,i)=>({kind:'log',date:s.date,time:s.time,order:-1-i,text:s.text}));
   const items=[...entries,...blocks].sort((a,b)=>b.date.localeCompare(a.date)||(b.time||'').localeCompare(a.time||'')||b.order-a.order);
   const undated=(sections.length?log.slice(0,sections[0].start):log).trim();return undated?[{kind:'log',date:'',time:'',text:undated},...items]:items;}
- /* Blocks of a person's log that repeat an entry's long notes (one writing since v0.9.130), and the block
+ /* Blocks of a person's log that repeat an entry's long notes (one writing since v0.9.131), and the block
     of the entry being written: "person|day|text", so a list of all writing shows each once. */
  static mirrored(data,currentId=null){const out=new Set();for(const [key,rows] of Object.entries(data||{})){if(!key.startsWith('log:')||!Array.isArray(rows))continue;
   for(const row of rows){const ref=row?.relationshipLogRef;if(!ref?.block||ref.entryId!==row.id)continue;const body=ref.block.replace(/^\[[^\]\n]*\][ \t]*\r?\n/,'');if(row.id===currentId||this.same(body,row.longNote?.text))out.add(ref.personId+'|'+key.slice(4)+'|'+body.replace(/\s+/g,' ').trim());}}

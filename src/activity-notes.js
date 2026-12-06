@@ -19,7 +19,7 @@ class ActivityNotes {
     }
     return history.sort((a,b)=>b.key.localeCompare(a.key)||b.index-a.index);
   }
-  // On a person's entry (Relationships) this writing is also its relationship note (v0.9.130): its plain
+  // On a person's entry (Relationships) this writing is also its relationship note (v0.9.131): its plain
   // text is saved as the entry's `relationshipNote` and its dated block in the person's log, in the same
   // commit, so the two never part. Saved even when the long notes are unchanged, if the note is not them yet.
   static save(repository,id,html,expected,key){
@@ -83,7 +83,7 @@ class ActivityNoteEditor {
     const past=()=>{
       const current=ActivityNotes.locate(this.repository,this.id,this.key);
       if(this.person){
-        // A person (v0.9.130): their whole log, the earlier entries with what was written in them, each block once.
+        // A person (v0.9.131): their whole log, the earlier entries with what was written in them, each block once.
         const items=RelationshipEntryNotes.history(this.repository,current);
         list.append(reviewElement('h3',{text:'Past notes about '+this.person.label}));
         if(!items.length){list.append(reviewElement('p',{text:'Nothing written about '+this.person.label+' before this.'}));return;}
@@ -115,7 +115,7 @@ class ActivityNoteEditor {
     if(!matchMedia('(max-width:650px)').matches)try{localStorage.setItem('pos:activity-notes-panel',open?'1':'0');}catch{}
     if(open){this.index=null;this.drawNotes();if(focus)this.notes.querySelector('input').focus();}else if(focus)this.editor.focus({preventScroll:true});
   }
-  // On a person's entry, a relationship note written with the 📝 before v0.9.130 that is not yet part of the
+  // On a person's entry, a relationship note written with the 📝 before v0.9.131 that is not yet part of the
   // long notes is shown first, then the long notes: one writing, saved as such on the first change.
   load(doc){this.expected=structuredClone(doc);const paragraph=text=>'<p>'+reviewEscape(text).replace(/\n/g,'<br>')+'</p>',own=doc?.html||(doc?.text?paragraph(doc.text):'');
     const joined=this.person?RelationshipEntryNotes.unjoined(this.repository,RelationshipEntryNotes.find(this.repository,this.id,this.key)||{row:{}}):'';
@@ -164,7 +164,7 @@ let activityNoteOpen=null;
 function stage2OpenActivityNotes(id){if(activityNoteOpen){activityNoteOpen.editor.focus();return;}const editor=new ActivityNoteEditor(id);try{editor.open();activityNoteOpen=editor;if(!stage2Session?.restoring)stage2Session?.rememberActivity(editor);}catch(error){editor.dialog?.remove();alert(error.message);}}
 /* On the row it is a small ⤢ at the end of the note line (v0.9.127), solid when long notes are written. On a
    person's row (Relationships) it is where the notes about them are written, and red until something is
-   (v0.9.130, in place of the 📝 that said "Notes needed"); a note written with the 📝 before counts. */
+   (v0.9.131, in place of the 📝 that said "Notes needed"); a note written with the 📝 before counts. */
 function Stage2ActivityNoteButton({entry,label,person}){const has=!!entry.longNote?.text?.trim(),needed=!!person&&!has&&!entry.noted;return g.createElement('button',{type:'button',className:'pos-activity-notes'+(has||person&&entry.noted?' has-notes':'')+(needed?' needs-notes':''),
  title:needed?'Notes needed: write about '+label:person?'Notes about '+label+': open them':(has?'Long notes written: open them':'Write long notes')+' for '+label,'aria-label':needed?'Open editor · notes needed about '+label:person?'Open editor · notes about '+label:has?'Open editor · long notes for '+label:'Open editor for long notes on '+label,
  onClick:event=>{event.stopPropagation();stage2OpenActivityNotes(entry.id);},onKeyDown:event=>event.stopPropagation()},'⤢');}

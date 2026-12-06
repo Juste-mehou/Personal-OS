@@ -411,7 +411,7 @@ function SpiritTodos(ctx){
   const cal=calibration();if(Object.keys(cal).length)d.append(h('p',{class:'sp-muted',text:'Your estimates, from finished to-dos: '+Object.entries(cal).map(([id,c])=>`${label(taxonomy(),id)} ×${c.factor} (${c.n})`).join(', ')+'. New estimates are multiplied by these.'}));
   return d;}
  /* Which writing of an entry a path is in: its long notes (also a person's relationship note and its copy,
-    one writing since v0.9.130: path ['#id','longNote','html'], ['#id','relationshipNote'], ['#id','relationshipLogRef','block']), else the last key. */
+    one writing since v0.9.131: path ['#id','longNote','html'], ['#id','relationshipNote'], ['#id','relationshipLogRef','block']), else the last key. */
  function writingField(path){return path.some(p=>p==='longNote'||p==='relationshipNote'||p==='relationshipLogRef')?'longNote':path.at(-1);}
  function openNote(t){const src=t.source;if(!src?.key)return;if(src.key.startsWith('log:')){const id=String(src.path[0]||'').replace(/^#/,'');ctx.openEntry(src.key.slice(4),id,writingField(src.path));return;}
   if(/^goals|^node-notes|^compass|^reflections/.test(src.key)&&typeof stage2OpenGoals==='function'){stage2OpenGoals();return;}

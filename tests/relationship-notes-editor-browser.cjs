@@ -1,4 +1,4 @@
-// Relationship notes in the long notes' editor (v0.9.130), in the built app. A person's row (Relationships)
+// Relationship notes in the long notes' editor (v0.9.131), in the built app. A person's row (Relationships)
 // has no 📝: its ⤢ is red until something is written in it. What is written there is the entry's
 // relationship note: saved on the entry and as its dated block in the person's log, in one commit. An old
 // entry with a relationship note and long notes opens with both, the note first, and becomes one writing on
