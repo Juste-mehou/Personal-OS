@@ -108,7 +108,7 @@ file or pasted, in Anki's own text format, so the same file also imports in Anki
 
 ## Review by voice (v0.9.125)
 
-In a deck's review, **🎧 Voice** in the review bar (or **V**) turns the review into a conversation; **■ Voice**, **Stop** in the strip, **Decks**, or saying "stop" ends it. Code: `src/voice-review.js` (the loop and the strip), `src/kernel/voice.js` (the pure parts); the architecture is §11.24.
+In a deck's review, **🎧 Voice** in the review bar (or **V**) turns the review into a conversation; **■ Voice**, **Stop** in the strip, **Decks**, or saying "stop" ends it. Code: `src/voice-review.js` (the loop and the strip), `src/kernel/voice.js` (the pure parts); the architecture is §11.25.
 
 - **The question** is read with the deletion said as "blank" (its hint after it). A deletion alone on its line (a Basic note made a cloze: question, line break, answer) is not said at all, so only the question is read.
 - **The answer**: the OS listens while the owner thinks and speaks, for as long as it takes; pauses never end the answer. It ends with the **code word** ("final answer", Spirit › Settings › Review by voice), or with **Done**. "Pass" (or "I don't know", "skip") alone shows the answer without one; "repeat" alone reads the question again.
@@ -119,6 +119,8 @@ In a deck's review, **🎧 Voice** in the review bar (or **V**) turns the review
 - **Taps and keys keep working** throughout, and the voice follows them: Show answer while it listens goes straight to the rating; a rating tapped while it reads goes to the next card.
 
 What is said aloud is made ahead while the owner answers (the verdicts, this card's answer, the likely next question), so the replies come without the wait of making speech.
+
+**Ready before you start (v0.9.131).** What the voice says is made once and kept on the device, so a card heard before plays at once, with no model loaded. Under the decks, a line counts the cards due today and tomorrow (every deck) whose question and answer are ready: "🎧 Voice ready: today 84 of 120 cards, tomorrow 30 of 95." They are prepared on their own: on a computer whenever the OS is open and nobody is typing (leave it open overnight), on a phone while the Anki tab shows; never during a session. **Prepare now** does it at once (and downloads the voice the first time); **Stop** stops it. An edited card is simply made again. Spirit › Settings › Review by voice can make it "Only when I press Prepare now"; Spirit › Settings › Read aloud says how much is kept and can clear it. The architecture is §11.31.
 
 ## Sync of an import
 

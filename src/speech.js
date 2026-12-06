@@ -154,7 +154,7 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
    for(const c of this.calls.values())c.no(new Error('stopped'));this.calls.clear();}};
 
  /* One model run at a time: a reading and a piece made ahead never overlap in the worker. A piece made ahead
-    that was dropped (more than eight kept) before its turn is skipped. */
+    that was dropped before its turn is skipped. */
  let chain=Promise.resolve();
  function synth(text,voice,speed,wanted){
   const p=chain.then(()=>wanted&&!wanted()?Promise.reject(new Error('no longer wanted')):Engine.run(text,voice,speed));chain=p.catch(()=>{});return p;}
@@ -163,23 +163,102 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
  const Store={async has(){try{const {gpu}=await plan(),L=lab()||{},id=L.model||MODEL,file='onnx/model'+((L.dtype||(gpu?'fp32':'q8'))==='fp32'?'':'_quantized')+'.onnx';
   const url=L.remoteHost?L.remoteHost.replace(/\/?$/,'/')+id+'/'+file:'https://huggingface.co/'+id+'/resolve/main/'+file;
   return !!(await (await caches.open('transformers-cache')).match(url));}catch{return false;}}};
- /* Ready ahead of a 🔊: load Kokoro (only if it was downloaded before), then make the first piece of the text
-    the 🔊 would read now. Called by the editor's corner when it gets the cursor and when the owner pauses.
-    Nothing while something is read, when the page is hidden, or when reading is set to another voice. */
- /* Pieces made ahead: a few at once (review by voice readies its verdicts, the answer and the next question). */
- const prepared=new Map(),KEEP=8;let warming=null;
- const keyOf=(piece,s)=>s.voice+'|'+s.speed+'|'+piece;
- async function warm(text){
-  const s=settings();if(s.engine!=='kokoro'||!s.modelReady||current||!canPlay()||document.hidden||lab()?.noAhead)return false;
-  if(!Engine.ready()){
-   warming??=(async()=>{if(Engine.loading){await Engine.loading;return true;}if(!(await Store.has())){save({modelReady:false});return false;}await Engine.load();return true;})().catch(()=>false).finally(()=>{warming=null;});
-   if(!(await warming))return false;}
-  Engine.touch();
-  const first=pieces(text||'')[0];if(!first||current)return true;
-  const now=settings(),key=keyOf(first,now);if(prepared.has(key)){const p=prepared.get(key);prepared.delete(key);prepared.set(key,p);return true;}
-  const p={key};p.audio=synth(first,now.voice,now.speed,()=>prepared.get(key)===p);prepared.set(key,p);
+
+ /* The store of finished speech (v0.9.131). What Kokoro says depends only on the words, the voice and the speed,
+    so each piece is made once and kept: its key is a hash of the three (and Kokoro's version), so a card whose
+    text changes gets a new key, and the old clip, no longer asked for, is swept away. 16-bit sound at 24 kHz in
+    IndexedDB ("personal-os-speech"), about 48 kB a second. Clips not heard for 45 days, or the least recently
+    heard beyond 300 MB, are swept; the fixed phrases (verdicts, prompts) never are. */
+ const STORE_MB=300,STALE_DAYS=45;
+ const cyrb=(str,seed)=>{let h1=0xdeadbeef^seed,h2=0x41c6ce57^seed;for(let i=0;i<str.length;i++){const c=str.charCodeAt(i);h1=Math.imul(h1^c,2654435761);h2=Math.imul(h2^c,1597334677);}
+  h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);
+  return (4294967296*(2097151&h2)+(h1>>>0)).toString(16).padStart(14,'0');};
+ const clipKey=(piece,voice,speed)=>{const k='kokoro-82m-v1.0|'+voice+'|'+speed+'|'+piece;return cyrb(k,1)+cyrb(k,2);};
+ const toPcm=a=>{const p=new Int16Array(a.length);for(let i=0;i<a.length;i++){const v=a[i];p[i]=v>=1?32767:v<=-1?-32768:Math.round(v*32767);}return p;};
+ const toFloat=buf=>{const p=new Int16Array(buf),a=new Float32Array(p.length);for(let i=0;i<p.length;i++)a[i]=p[i]/32768;return a;};
+ const Clips={db:null,recent:new Map(),
+  open(){return this.db??=new Promise((ok,no)=>{if(typeof indexedDB==='undefined')return no(new Error('no IndexedDB'));const r=indexedDB.open('personal-os-speech',1);
+   r.onupgradeneeded=()=>{const st=r.result.createObjectStore('clips',{keyPath:'key'});st.createIndex('usedAt','usedAt');};r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);}).catch(e=>{this.db=null;throw e;});},
+  async tx(mode,fn){const db=await this.open();return new Promise((ok,no)=>{const t=db.transaction('clips',mode);let out;fn(t.objectStore('clips'),v=>{out=v;});t.oncomplete=()=>ok(out);t.onerror=()=>no(t.error);t.onabort=()=>no(t.error);});},
+  async get(key){if(this.recent.has(key))return this.recent.get(key);
+   const c=await this.tx('readonly',(st,set)=>{const r=st.get(key);r.onsuccess=()=>set(r.result||null);}).catch(()=>null);
+   if(c){this.remember(c);if(Date.now()-c.usedAt>3600e3)this.tx('readwrite',st=>{st.put({...c,usedAt:Date.now()});}).catch(()=>{});}return c;},
+  remember(c){this.recent.delete(c.key);this.recent.set(c.key,c);while(this.recent.size>24)this.recent.delete(this.recent.keys().next().value);},
+  async put(c){this.remember(c);await this.tx('readwrite',st=>{st.put(c);}).catch(()=>{});this.added=(this.added||0)+c.bytes;if(this.added>20e6){this.added=0;this.sweep().catch(()=>{});}},
+  async has(key){if(this.recent.has(key))return true;return !!(await this.tx('readonly',(st,set)=>{const r=st.count(key);r.onsuccess=()=>set(r.result);}).catch(()=>0));},
+  async keys(){return new Set(await this.tx('readonly',(st,set)=>{const r=st.getAllKeys();r.onsuccess=()=>set(r.result);}).catch(()=>[]));},
+  async stats(){let count=0,bytes=0,fixed=0;await this.tx('readonly',st=>{const r=st.openCursor();r.onsuccess=()=>{const c=r.result;if(!c)return;count++;bytes+=c.value.bytes||0;if(c.value.fixed)fixed++;c.continue();};}).catch(()=>{});return {count,bytes,fixed};},
+  /* Oldest first: what has not been heard for 45 days, then the least recently heard until under 80% of 300 MB. */
+  async sweep(cap=STORE_MB*1e6){const list=[];let total=0;
+   await this.tx('readonly',st=>{const r=st.index('usedAt').openCursor();r.onsuccess=()=>{const c=r.result;if(!c)return;list.push({key:c.value.key,usedAt:c.value.usedAt,bytes:c.value.bytes||0,fixed:!!c.value.fixed});total+=c.value.bytes||0;c.continue();};});
+   const drop=[],stale=Date.now()-STALE_DAYS*864e5;
+   for(const c of list){if(c.fixed)continue;if(c.usedAt<stale||total>cap*0.8){drop.push(c.key);total-=c.bytes;}}
+   if(drop.length)await this.tx('readwrite',st=>{for(const k of drop)st.delete(k);});for(const k of drop)this.recent.delete(k);return drop.length;},
+  /* Kept for good from now on (a phrase every session says). */
+  async fix(keys){await this.tx('readwrite',st=>{for(const k of keys){const r=st.get(k);r.onsuccess=()=>{if(r.result&&!r.result.fixed)st.put({...r.result,fixed:true});};}}).catch(()=>{});for(const k of keys){const c=this.recent.get(k);if(c)c.fixed=true;}},
+  async clear(){this.recent.clear();await this.tx('readwrite',st=>{st.clear();}).catch(()=>{});}};
+ /* A piece as sound, from wherever it is ready: being made ahead, the store, or (make) made now and kept. */
+ const prepared=new Map(),KEEP=8;
+ async function find(piece,s){const key=clipKey(piece,s.voice,s.speed),p=prepared.get(key);
+  if(p)try{const r=await p.audio;if(r)return {...r,from:'ahead'};}catch{}
+  const c=await Clips.get(key);return c?{audio:toFloat(c.pcm),rate:c.rate,from:'store'}:null;}
+ async function make(piece,s,{fixed=false,wanted}={}){
+  const r=await synth(piece,s.voice,s.speed,wanted),pcm=toPcm(r.audio);
+  await Clips.put({key:clipKey(piece,s.voice,s.speed),text:piece.slice(0,120),voice:s.voice,speed:s.speed,rate:r.rate,format:'pcm16',pcm:pcm.buffer,bytes:pcm.byteLength,seconds:Math.round(pcm.length/r.rate*100)/100,madeAt:Date.now(),usedAt:Date.now(),fixed,from:'device'});
+  return r;}
+ /* Kokoro ready to make speech: loaded if it was downloaded before and is still in the browser's storage. Never a
+    download (that is asked for by a reading, or Prepare now). */
+ async function engineReady(){if(Engine.ready())return true;if(Engine.loading){await Engine.loading.catch(()=>{});return Engine.ready();}
+  const s=settings();if(s.engine!=='kokoro'||!s.modelReady)return false;
+  if(!(await Store.has())){save({modelReady:false});return false;}
+  await Engine.load();return Engine.ready();}
+ /* Ready ahead of a 🔊: the first piece of the text the 🔊 would read now, from the store or made and kept.
+    Called by the editor's corner when it gets the cursor and when the owner pauses, and by review by voice. */
+ let warming=null;
+ async function warm(text,{fixed=false}={}){
+  const s=settings();if(s.engine!=='kokoro'||current||!canPlay()||document.hidden||lab()?.noAhead)return false;
+  const first=pieces(text||'')[0];if(!first)return !!(await (warming??=engineReady().catch(()=>false).finally(()=>{warming=null;})));
+  const key=clipKey(first,s.voice,s.speed);
+  if(prepared.has(key)){const p=prepared.get(key);prepared.delete(key);prepared.set(key,p);return true;}
+  if(Clips.recent.has(key)||await Clips.get(key))return true;
+  if(!s.modelReady)return false;
+  if(!(await (warming??=engineReady().catch(()=>false).finally(()=>{warming=null;}))))return false;
+  if(current)return true;Engine.touch();
+  const p={key};p.audio=make(first,s,{fixed,wanted:()=>prepared.get(key)===p});prepared.set(key,p);
   while(prepared.size>KEEP)prepared.delete(prepared.keys().next().value);
-  p.audio.catch(()=>{if(prepared.get(key)===p)prepared.delete(key);});return true;}
+  p.audio.then(()=>{if(prepared.get(key)===p)prepared.delete(key);},()=>{if(prepared.get(key)===p)prepared.delete(key);});return true;}
+ /* Prepare ahead (review by voice, v0.9.131): every piece of these texts made and kept, one at a time, in order.
+    It waits while the OS reads, and while pause() is true (asked before each piece: typing, a review, a hidden
+    page on a phone). A piece being made is one a reading of the same words waits for, not makes again. Never
+    downloads: without Kokoro on the device it stops with why. Returns {made, had, pieces, stopped}. */
+ async function prepare(texts,{pause,fixed=false,onProgress,cancel}={}){
+  const s=settings(),todo=[],mark=[];let had=0,made=0;
+  if(s.engine!=='kokoro')return {made,had,pieces:0,stopped:'reading is set to another voice'};
+  const have=await Clips.keys(),seen=new Set();
+  for(const t of [].concat(texts||[]))for(const piece of pieces(t)){const key=clipKey(piece,s.voice,s.speed);if(seen.has(key))continue;seen.add(key);if(have.has(key)){had++;if(fixed)mark.push(key);}else todo.push(piece);}
+  if(mark.length)await Clips.fix(mark);
+  const out=stopped=>({made,had,pieces:seen.size,stopped});
+  onProgress?.({made,had,left:todo.length});
+  for(let i=0;i<todo.length;i++){const piece=todo[i];
+   while(!cancel?.()&&(current||pause?.()))await sleep(500);
+   if(cancel?.())return out('cancelled');
+   const now=settings();if(now.voice!==s.voice||now.speed!==s.speed||now.engine!=='kokoro')return out('the voice or speed changed');
+   if(!(await engineReady()))return out(settings().modelReady?'Kokoro could not load':'Kokoro is not on this device yet');
+   const key=clipKey(piece,s.voice,s.speed);
+   if(Clips.recent.has(key))had++;
+   else if(prepared.has(key)){try{await prepared.get(key).audio;}catch{}had++;}
+   else{const p={key};p.audio=make(piece,s,{fixed});prepared.set(key,p);
+    try{await p.audio;made++;}catch(e){return out(cancel?.()?'cancelled':String(e?.message||e));}
+    finally{if(prepared.get(key)===p)prepared.delete(key);}}
+   onProgress?.({made,had,left:todo.length-i-1});}
+  try{navigator.storage?.persist?.();}catch{}
+  return out(null);}
+ /* Which of these texts are wholly kept (every piece, in the current voice and speed), and how many. */
+ async function kept(texts){const s=settings(),have=await Clips.keys();
+  return texts.map(t=>{const ps=pieces(t);return ps.length>0&&ps.every(p=>have.has(clipKey(p,s.voice,s.speed)));});}
+ const readyCount=async texts=>(await kept(texts)).filter(Boolean).length;
+ /* Kokoro loaded, downloading it if it is not on the device (asked for by a tap: Prepare now). */
+ async function load(onProgress){if(settings().engine!=='kokoro')return false;if(!Engine.ready())await Engine.load(onProgress);return Engine.ready();}
 
  /* The device's own voices, only those on the device (some browsers' voices are a cloud service). */
  function systemVoice(){
@@ -206,27 +285,30 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
   job.done=(async()=>{
    if(!parts.length){tell('error','Nothing to read here.');return;}
    const s=settings();let use=s.engine==='system'||!ctx?'system':'kokoro';
-   if(use==='kokoro'&&!Engine.ready()&&!Engine.loading&&!s.modelReady){
+   /* What is already kept plays at once, with no model at all; Kokoro is loaded (or asked for) only for a piece
+      that is not. */
+   let missing=false;if(use==='kokoro')for(const p of parts){const k=clipKey(p,s.voice,s.speed);if(!prepared.has(k)&&!(await Clips.has(k))){missing=true;break;}}
+   if(job.stopped)return;
+   if(use==='kokoro'&&missing&&!Engine.ready()&&!Engine.loading&&!s.modelReady){
     const {mb}=await plan();if(job.stopped)return;
     const yes=await new Promise(answer=>{job.answer=answer;tell('ask',{answer,mb});});job.answer=null;if(job.stopped)return;if(!yes)use='system';}
    if(use==='system'){
     if(!hasSystem()||!systemVoice())throw new Error(hasSystem()?'This device has no English voice of its own installed.':'This browser cannot read aloud.');
     return say(parts,job,tell);}
-   const t0=performance.now(),ahead=prepared.get(keyOf(parts[0],s))||null;job.ahead=ahead;
-   let loadMs=0;if(!Engine.ready()){tell('loading',0);await Engine.load(v=>tell('loading',v));loadMs=performance.now()-t0;if(job.stopped)return;}
-   let end=0,first=0,made=0,work=0,usedAhead=false;
+   const t0=performance.now();let loadMs=0,end=0,first=0,made=0,work=0,fresh=0,kept=0,usedAhead=false;
+   const load=async()=>{if(Engine.ready())return;const t=performance.now();tell('loading',0);await Engine.load(v=>tell('loading',v));loadMs+=performance.now()-t;};
    for(let i=0;i<parts.length&&!job.stopped;i++){
     while(!job.stopped&&end-ctx.currentTime>AHEAD_S)await sleep(200);
-    const t1=performance.now();let r=null;
-    if(i===0&&ahead)try{r=await ahead.audio;usedAhead=true;}catch{}
-    if(!r){r=await synth(parts[i],s.voice,s.speed);work+=performance.now()-t1;}if(job.stopped)break;
+    const t1=performance.now();let r=await find(parts[i],s);
+    if(r){kept++;if(i===0)usedAhead=true;}
+    else{await load();if(job.stopped)break;const t2=performance.now();r=await make(parts[i],s);work+=performance.now()-t2;fresh+=r.audio.length/r.rate;}
+    if(job.stopped)break;
     const buf=ctx.createBuffer(1,r.audio.length,r.rate);buf.copyToChannel(r.audio,0);made+=buf.duration;
     const src=ctx.createBufferSource();src.buffer=buf;src.connect(ctx.destination);
     const at=Math.max(end,ctx.currentTime+0.04);src.start(at);end=at+buf.duration;job.sources.push(src);
     if(i===0){first=performance.now()-t0;tell('speaking');}}
    /* speed: seconds of speech made per second of work; below 1 the reading pauses between sentences. */
-   const timed=usedAhead?made-(job.sources[0]?.buffer?.duration||0):made;
-   last={engine:'kokoro',device:Engine.device,pieces:parts.length,firstMs:Math.round(first),loadMs:Math.round(loadMs),ahead:usedAhead,seconds:Math.round(made*10)/10,speed:work&&timed>0?Math.round(timed*1000/work*100)/100:null,at:Date.now()};
+   last={engine:'kokoro',device:Engine.device,pieces:parts.length,kept,firstMs:Math.round(first),loadMs:Math.round(loadMs),ahead:usedAhead,seconds:Math.round(made*10)/10,speed:work?Math.round(fresh*1000/work*100)/100:null,at:Date.now()};
    save({lastReading:last});
    while(!job.stopped&&ctx.currentTime<end-0.02)await sleep(Math.min(200,(end-ctx.currentTime)*1000));
   })().then(()=>{if(current===job)current=null;if(!job.stopped)tell('done');},e=>{if(current===job)current=null;if(!job.stopped){job.stopped=true;tell('error',String(e?.message||e));}});
@@ -271,11 +353,17 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
   return node('section',{class:'sp-card','data-pos-speech-settings':''},node('h4',{},'Read aloud'),
    node('p',{class:'sp-muted'},'The 🔊 sits beside the microphone in the corner of an editor (long notes and other text boxes). It reads what you selected there, or all of it. Nothing read leaves your devices.'),
    label('Read with',engine),label('Voice',voice,'Kokoro\'s voices. The built-in voice is the one your device offers.'),label('Speed',speed),
-   stat,progress,lastLine(),node('div',{class:'sp-actions'},hear));}
+   stat,progress,lastLine(),keptLine(),node('div',{class:'sp-actions'},hear));}
+ /* "Kept on this device: 312 pieces of speech (45 MB), played at once when they are read again." */
+ function keptLine(){const p=node('p',{class:'sp-muted','data-pos-speech-kept':''});
+  const show=async()=>{const {count,bytes}=await Clips.stats();p.replaceChildren();if(!count)return;
+   p.append(`Kept on ${here()}: ${count} piece${count===1?'':'s'} of speech (${bytes>=1e6?Math.round(bytes/1e6)+' MB':Math.max(1,Math.round(bytes/1e3))+' kB'}), played at once when read again. `,
+    node('button',{type:'button',class:'sp-link',onclick:async()=>{await Clips.clear();show();}},'Clear'));};
+  show().catch(()=>{});return p;}
  /* "Last reading: the first sound after 0.1 s (made ahead); speech made at 1.3× real time on the processor." */
  function lastLine(){const L=settings().lastReading;if(!L)return null;
   const sec=v=>(v/1000).toFixed(1)+' s',where=L.device==='webgpu'?'on the graphics chip':'on the processor';
-  const start=L.ahead?`${sec(L.firstMs)} (its first sentence was made ahead)`:L.loadMs>300?`${sec(L.firstMs)}, ${sec(L.loadMs)} of it loading the voice`:sec(L.firstMs);
+  const start=L.ahead?`${sec(L.firstMs)} (its first sentence was ready)`:L.loadMs>300?`${sec(L.firstMs)}, ${sec(L.loadMs)} of it loading the voice`:sec(L.firstMs);
   const pace=L.speed?`; speech is made at ${L.speed}× real time ${where}${L.speed<1?', so it pauses between sentences':''}`:'';
   return node('p',{class:'sp-muted','data-pos-speech-last':''},`Last reading: the first sound came after ${start}${pace}.`);}
 
@@ -283,6 +371,6 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
   get reading(){return !!current;},
   /* The last reading: which voice, how many pieces, and for Kokoro how long until the first sound. */
   get last(){return last;},
-  warm,webkit,stopNote,
-  _test:{core,Engine,speakable,sentences,cut,systemVoice,plan,Store,get prepared(){return [...prepared.values()].pop()||null;}}});
+  warm,webkit,stopNote,prepare,readyCount,kept,load,get modelReady(){return Engine.ready()||!!settings().modelReady;},clipStats:()=>Clips.stats(),sweep:cap=>Clips.sweep(cap),
+  _test:{Clips,clipKey,core,Engine,speakable,sentences,cut,systemVoice,plan,Store,get prepared(){return [...prepared.values()].pop()||null;}}});
 })();

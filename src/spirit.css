@@ -20,6 +20,7 @@
 .sp-pill{font-size:12px;padding:2px 8px;border-radius:999px;background:var(--bg2);color:var(--text2);flex:none}
 .sp-pattern[data-eligible=true] .sp-pill{background:#7b4fbd1f;color:#7b4fbd}
 .sp-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.sp-link{border:0;background:none;padding:0;font:inherit;color:var(--text);text-decoration:underline;cursor:pointer}
 .sp-field{display:grid;gap:5px;margin:12px 0;font-weight:500}.sp-field input,.sp-field select,.sp-field textarea{width:100%;box-sizing:border-box;font:14px var(--font);padding:8px;border:1px solid var(--border2);border-radius:var(--rad);background:var(--bg);color:var(--text)}
 .sp-field small{font-weight:400}.sp-check{display:flex;gap:8px;align-items:center;margin:8px 0}
 .sp-shell pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.55 ui-monospace,monospace;background:var(--bg2);padding:12px;border-radius:var(--rad)}

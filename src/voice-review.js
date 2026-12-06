@@ -15,16 +15,24 @@
    4. On an iPhone the audio session stays 'play-and-record' for the whole session (Safari refuses the
       microphone otherwise, v0.9.123); it is given back at the end. The screen is kept awake.
    5. Waiting is the cost: the verdicts, the answer and the likely next question are made ahead while
-      the owner speaks (PersonalOSSpeech.warm). The pure parts are in the kernel (src/kernel/voice.js). */
+      the owner speaks (PersonalOSSpeech.warm). The pure parts are in the kernel (src/kernel/voice.js).
+   6. Ready before the session (v0.9.131, the owner's choices of 2026-12-06): what the voice says is made
+      once and kept on the device (PersonalOSSpeech's store), so the second time a card comes it plays at
+      once. The fixed phrases (the start, the verdicts, the prompts) are kept for good. Every card due today
+      and tomorrow, in every deck, is made ahead (Prep): on a computer whenever the OS is open and the owner
+      is not typing, overnight included; on a phone while the Anki tab is open. Keys are the words
+      themselves, so an edited card is simply made again. Not during a session: Whisper and Kokoro would
+      share the processor, and the answer would come later. */
 const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
  const KEY='pos:voice-review:v1',LAB='pos:voice-review:lab';
- const DEFAULTS={code:'final answer',readBack:'sentence',language:'en',introduced:false};
+ const DEFAULTS={code:'final answer',readBack:'sentence',language:'en',introduced:false,prep:'auto'};
  const settings=()=>{try{return {...DEFAULTS,...JSON.parse(localStorage.getItem(KEY)||'{}')};}catch{return {...DEFAULTS};}};
  const save=patch=>{const s={...settings(),...patch};try{localStorage.setItem(KEY,JSON.stringify(s));}catch{}return s;};
  const lab=()=>{try{return JSON.parse(localStorage.getItem(LAB)||'null');}catch{return null;}};
  const K=()=>PersonalOSKernel,A=()=>window.PersonalOSAnki,S=()=>window.PersonalOSSpeech,D=()=>window.PersonalOSDictation;
  const sleep=ms=>new Promise(ok=>setTimeout(ok,ms));
- const VERDICT={right:'Right.',close:'Close.',wrong:'Not quite.',unclear:'I did not catch an answer.',pass:''};
+ /* The verdicts and the phrases every session says: the kernel's, read when needed (it loads first). */
+ const VERDICT=new Proxy({},{get:(_,v)=>K().VOICE_VERDICTS[v]}),say_=()=>K().voicePhrases(settings().code);
  const LIKELY=['right','close','wrong'];
  const SHOWN={right:'Right',close:'Close',wrong:'Not it',unclear:'Nothing heard',pass:'Passed'};
  const hooks={};let run=null,strip=null;
@@ -62,7 +70,10 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
   if(run.inbox.length)return Promise.resolve(run.inbox.shift());
   return new Promise(ok=>{run.waiter=ok;});}
  /* A new step: what was heard before it no longer counts. */
- function step(name,status){if(!run)return;run.step++;run.stage=name;run.status=status||'';run.inbox=[];paint();}
+ /* How long a pause ends what is heard: a rating is one word (short); an answer ends with the code word, so its
+    pieces can be cut sooner too; anything else as before. */
+ const PAUSE={rate:450,answer:600,image:600};
+ function step(name,status){if(!run)return;run.step++;run.stage=name;run.status=status||'';run.inbox=[];if(Mic.seg)Mic.seg.silenceMs=PAUSE[name]||800;paint();}
 
  /* Speaking: Kokoro, or the device's voice, through PersonalOSSpeech; the microphone deaf meanwhile. */
  async function say(text){
@@ -71,7 +82,7 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
    else if(sp?.enabled())await sp.speak(text,{onState:(st,d)=>{if(st==='ask')ask(`The reading voice for this device (about ${d.mb} MB) downloads once, then reads offline.${S()?.stopNote?.()||''}`,'Download',"This device's voice").then(yes=>d.answer(yes));}});
    else await sleep(400);}
   finally{if(run){run.speaking=false;Mic.quietUntil=Date.now()+350;paint();}}}
- const ready=text=>{try{if(text)S()?.warm?.(text);}catch{}};
+ const ready=(text,fixed=false)=>{try{if(text)S()?.warm?.(text,{fixed});}catch{}};
  /* A question in the strip, answered by a tap. */
  function ask(message,yes,no){return new Promise(ok=>{if(!run)return ok(false);run.question={message,yes,no,answer:v=>{if(run)run.question=null;paint();ok(v);}};paint();});}
  const askWhisper=mb=>ask(`Whisper (about ${mb} MB) downloads once, to write what you say on this device.${D()?.stopNote?.()||''}`,'Download','Stop');
@@ -87,20 +98,19 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
  function likelyNext(){try{const s=A().Session.active,cur=s.current,m=A().model(),q={main:s.queue.main.filter(c=>c.id!==cur?.id),learning:s.queue.learning.filter(c=>c.id!==cur?.id)};
   const c=K().ankiNextCard(q,s.timing,m.meta?.learnAhead||1200);const card=c&&(m.cardsById.get(c.id)||c),note=card&&m.notes.get(card.noteId);
   if(!note||isImage(note))return '';return K().voiceCard(note.text||'',card.ord,note.extra||'').front;}catch{return '';}}
- const back=c=>{const mode=settings().readBack,answer=(c.answers.join(' and ')||c.sentence).replace(/[\s.]*$/,'.');
-  return mode==='answer'?answer:mode==='extra'&&c.extra?c.sentence.replace(/[\s.]*$/,'.')+'\n'+c.extra:c.sentence;};
+ const back=c=>K().voiceBack(c,settings().readBack);
 
  async function loop(){
   const first=!settings().introduced;save({introduced:true});
-  await say(first?`Review by voice. After each question, say your answer, then “${settings().code}”. Then rate it: again, hard, good, or easy.`:'Review by voice.');
+  await say(first?say_().intro:say_().start);
   while(run){
    const s=A()?.Session?.active;if(!s){end();return;}
    /* The card as it is now; a tap after this point is news (watch), and so is any change seen after speaking. */
    const card=s.current;let expect=run.key=keyNow();run.interrupt=null;run.said='';run.verdict=null;const moved=()=>!run||keyNow()!==expect;
-   if(!card){step('done','Done for now.');await say('Done for now.');end();return;}
+   if(!card){step('done','Done for now.');await say(say_().done);end();return;}
    const m=A().model(),note=m.notes.get(card.noteId);
    if(!note||isImage(note)){
-    step('image','Image card: look at the screen, then tap Show answer and your rating.');await say('Image card. Look at the screen.');
+    step('image','Image card: look at the screen, then tap Show answer and your rating.');await say(say_().image);
     for(;;){if(moved())break;const e=await next();if(!run)return;if(e.kind==='stopped'||e.kind==='stop'){end();return;}if(e.kind==='changed')break;
      if(e.kind==='piece'&&K().voiceCommand(e.text,['stop'])){end();return;}}
     continue;}
@@ -108,7 +118,7 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
    if(s.side==='front'){
     step('ask','Reading the question…');await say(c.front);if(moved())continue;
     /* While the owner thinks and answers: the verdicts and this card's answer are made ahead. */
-    step('answer',`Listening. Say “${settings().code}” when you are done.`);for(const v of LIKELY)ready(VERDICT[v]);ready(back(c));
+    step('answer',`Listening. Say “${settings().code}” when you are done.`);for(const v of LIKELY)ready(VERDICT[v],true);ready(back(c));
     const got=await answer(c);if(!run)return;
     if(got.kind==='stop'||got.kind==='stopped'){end();return;}
     if(got.kind==='changed'||moved())continue;
@@ -125,12 +135,14 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
     if(e.kind!=='piece')continue;
     run.said=e.text;paint();
     const cmd=K().voiceCommand(e.text,['rate','repeat','more','previous','stop']);
-    if(!cmd){if(!asked){asked=true;await say('Again, hard, good, or easy?');}continue;}
+    /* "Um" before the word (a short pause now cuts it apart) is not a wrong word. */
+    if(!cmd){if(!asked&&K().voiceWords(e.text).some(w=>!FILLERS.has(w))){asked=true;await say(say_().rateAgain);}continue;}
     if(cmd.kind==='stop'){end();return;}
     if(cmd.kind==='rate'){rate(cmd.value);break;}
     if(cmd.kind==='previous'){if(A().Session.undo()){ui()?.render();run.key=keyNow();}break;}
     if(cmd.kind==='repeat')await say(back(c));
-    if(cmd.kind==='more')await say(c.extra||'This card has no extra.');}}}
+    if(cmd.kind==='more')await say(c.extra||say_().noExtra);}}}
+ const FILLERS=new Set(['um','uh','umm','uhm','hmm','hm','mm','er','erm','ah','so','okay','ok','well','let','me','see','think','i']);
  /* The answer: pieces gathered until one ends with the code word. "Pass" or "repeat" alone act at once;
     Done takes what was said so far. */
  async function answer(c){
@@ -155,7 +167,9 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
  function end(message){
   if(!run)return;const r=run;run=null;clearInterval(r.timer);r.waiter?.({kind:'stopped'});r.question?.answer(false);
   try{S()?.stop();}catch{}Mic.close();sleepAgain();try{PersonalOSWriting.speaking(false);}catch{}
-  last=message||null;paint();ui()?.render();}
+  last=message||null;paint();ui()?.render();
+  /* Cards were answered: look again once writing has let go (a minute after speaking). */
+  Prep.soon(lab()?.prepAfter??65e3);}
  let last=null,lock=null;
  async function wake(){try{lock=await navigator.wakeLock?.request('screen');}catch{}}
  function sleepAgain(){try{lock?.release();}catch{}lock=null;}
@@ -181,19 +195,80 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
  /* The Anki screen puts the strip under its review bar (it renders its body again on every change). */
  function stripNode(){if(!run&&!last)return null;paint();return strip;}
 
+ /* ---- Prepare ahead (v0.9.131): every card due today and tomorrow, said once and kept. ---- */
+ const phone=()=>{try{return matchMedia('(pointer: coarse)').matches&&Math.min(screen.width,screen.height)<700;}catch{return false;}};
+ const Prep={job:null,state:null,counts:null,last:null,held:false,timer:0,line:null,
+  /* What every session may say, kept for good. */
+  fixed(){const p=say_();return [p.start,p.intro,p.image,p.done,p.rateAgain,p.noExtra,VERDICT.right,VERDICT.close,VERDICT.wrong,VERDICT.unclear];},
+  plan(){const m=A()?.model?.();if(!m?.meta||!m.cards?.length)return null;
+   return K().voicePlan({cards:m.cards,decks:m.decks,presets:m.presets,notes:m.notes,meta:m.meta,nowMs:Date.now(),readBack:settings().readBack,learnAhead:m.meta.learnAhead||1200});},
+  /* Cards whose every word is kept, today and tomorrow. */
+  async count(plan=this.plan()){if(!plan||!S()?.kept)return null;const k=await S().kept(plan.cards.flatMap(c=>c.texts));let i=0;
+   const out={today:{ready:0,total:0},tomorrow:{ready:0,total:0}};
+   for(const c of plan.cards){let ok=true;for(const _ of c.texts)ok=k[i++]&&ok;out[c.day].total++;if(ok)out[c.day].ready++;}return out;},
+  /* Kokoro is the reading voice, and review by voice has been used here, or the voice is on this device. */
+  usable(){const sp=S();return !!sp&&!lab()?.noPrep&&sp.settings().engine==='kokoro'&&(settings().introduced||!!sp.modelReady);},
+  onAnki(){const h=A()?.ui?.host;return !!h&&h.isConnected&&h.offsetParent!==null;},
+  /* Why it waits now, if it does: a session (Whisper and Kokoro would share the processor), typing, and on a
+     phone a hidden page or another tab (a computer goes on, overnight included). */
+  waiting(tap){if(run)return 'during a review';if(tap)return '';try{if(PersonalOSWriting.active())return 'while you type';}catch{}
+   if(phone()&&(document.hidden||!this.onAnki()))return 'while the Anki tab is closed';return '';},
+  missing(){const c=this.counts;return !c||c.today.ready<c.today.total||c.tomorrow.ready<c.tomorrow.total;},
+  /* Automatically (when allowed), or on a tap, which may download Kokoro. */
+  async start({tap=false}={}){
+   if(this.job||!this.usable())return false;if(tap)this.held=false;
+   if(!tap&&(settings().prep!=='auto'||this.held||this.waiting()))return false;
+   const plan=this.plan();if(!plan)return false;
+   const job={cancelled:false,tap};this.job=job;this.state={left:null,made:0};this.last=null;this.paint();
+   try{
+    if(tap&&!S().modelReady){this.state={loading:0};this.paint();await S().load(v=>{this.state={loading:v||0};this.paint();});}
+    const opts={pause:()=>!!this.waiting(tap),cancel:()=>job.cancelled,onProgress:p=>{this.state=p;this.paint();}};
+    let r=await S().prepare(this.fixed(),{...opts,fixed:true}),made=r.made;
+    if(!r.stopped){r=await S().prepare(plan.cards.flatMap(c=>c.texts),opts);made+=r.made;}
+    this.last={at:Date.now(),made,stopped:r.stopped==='cancelled'?null:r.stopped};}
+   catch(e){this.last={at:Date.now(),made:0,stopped:String(e?.message||e)};}
+   finally{if(this.job===job)this.job=null;this.state=null;}
+   this.counts=await this.count().catch(()=>null);this.paint();return true;},
+  stop(){if(this.job){this.job.cancelled=true;this.held=true;}},
+  /* Look again (counts, and start if allowed): every 10 minutes on a computer; on a phone each minute while the
+     Anki tab shows, and when it is opened. */
+  async tick(){clearTimeout(this.timer);this.timer=0;
+   try{if(this.usable()&&!this.job){this.counts=await this.count();this.paint();if(this.missing())this.start();}}catch(e){console.warn('Prepare ahead',e);}
+   const every=lab()?.prepEvery??(phone()?(this.onAnki()?60e3:0):600e3);if(every)this.timer=setTimeout(()=>this.tick(),every);},
+  soon(ms=1500){clearTimeout(this.timer);this.timer=setTimeout(()=>this.tick(),ms);},
+  /* The line under the decks: how much is ready, what it is doing, Prepare now. */
+  node(){if(!this.line){this.line=el('div',{class:'vr-ready','data-pos-voice-ready':''});this.paint();}if(!this.job&&!this.timer)this.soon(400);return this.line;},
+  paint(){const l=this.line;if(!l)return;if(!this.usable()){l.hidden=true;return;}l.hidden=false;
+   const c=this.counts,st=this.state,kids=[el('span',{class:'vr-ready-icon','aria-hidden':'true',text:'🎧'})];
+   const card=n=>n===1?'card':'cards';
+   const said=!c?'Voice: counting the cards due…':!c.today.total&&!c.tomorrow.total?'Voice: no cards due today or tomorrow.':
+    `Voice ready: today ${c.today.ready} of ${c.today.total} ${card(c.today.total)}, tomorrow ${c.tomorrow.ready} of ${c.tomorrow.total}.`;
+   kids.push(el('span',{class:'vr-ready-count',role:'status',text:said}));
+   if(st){const wait=this.waiting(this.job?.tap);
+    kids.push(el('span',{class:'vr-ready-doing',text:st.loading!=null?`Getting the voice (once)… ${Math.round(st.loading*100)}%`:st.left==null?'Preparing…':`Preparing: ${st.left} ${st.left===1?'piece':'pieces'} of speech left${wait?' (waiting '+wait+')':''}.`}),
+     el('button',{type:'button',class:'vr-btn',onclick:()=>{this.stop();this.paint();},text:'Stop'}));}
+   else{if(this.last?.stopped)kids.push(el('span',{class:'vr-ready-doing',text:/not on this device/.test(this.last.stopped)?'The voice is not on this device yet.':'Stopped: '+this.last.stopped+'.'}));
+    if(this.missing())kids.push(el('button',{type:'button',class:'vr-btn vr-go',onclick:()=>this.start({tap:true}),title:'Make the speech for every card due today and tomorrow now (downloads the voice once if needed)',text:'Prepare now'}));}
+   l.replaceChildren(...kids);}};
+ /* A computer prepares whenever the OS is open: the first look a minute after it starts. */
+ setTimeout(()=>{if(!phone())Prep.soon(0);},lab()?.prepFirst??60e3);
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&phone()&&Prep.onAnki())Prep.soon();});
+
  /* Spirit › Settings › Review by voice. */
  function settingsCard(){
   const s=settings(),label=(text,input,hint)=>el('label',{class:'sp-field'},el('span',{text}),input,hint?el('small',{class:'sp-muted',text:hint}):null);
   const code=el('input',{type:'text',value:s.code,autocomplete:'off',spellcheck:'false','data-no-dictation':'',onchange:e=>{const v=e.target.value.trim().replace(/\s+/g,' ');if(K().voiceWords(v).length){save({code:v});e.target.value=v;}else e.target.value=settings().code;}});
   const readBack=el('select',{onchange:e=>save({readBack:e.target.value})},[['answer','The answer only'],['sentence','The sentence with the answer'],['extra','The sentence and the extra']].map(([v,t])=>el('option',{value:v,text:t})));readBack.value=s.readBack;
   const lang=el('select',{onchange:e=>save({language:e.target.value})},[['en','English'],['auto','Detected for each answer']].map(([v,t])=>el('option',{value:v,text:t})));lang.value=s.language;
+  const prep=el('select',{onchange:e=>{save({prep:e.target.value});if(e.target.value==='auto')Prep.soon();else Prep.stop();}},[['auto','Automatically'],['manual','Only when I press Prepare now']].map(([v,t])=>el('option',{value:v,text:t})));prep.value=s.prep;
   return el('section',{class:'sp-card','data-pos-voice-review-settings':''},el('h4',{text:'Review by voice'}),
    el('p',{class:'sp-muted',text:'In the Anki tab, study a deck and press 🎧 Voice (or V). The question is read; say your answer, then the code word; the OS says whether it heard the answer and reads it back; then say again, hard, good, or easy. Taps still work. Whisper writes what you say (your computer first), Kokoro reads; nothing leaves your devices.'}),
    label('Code word that ends your answer',code,'Something you would never say in an answer. Pauses never end it.'),
-   label('After your answer, read',readBack),label('Your answers are in',lang,'English is surer for one-word answers; detection can mistake a word for another language.'));}
+   label('After your answer, read',readBack),label('Your answers are in',lang,'English is surer for one-word answers; detection can mistake a word for another language.'),
+   label('Prepare the cards due today and tomorrow',prep,'Each card is said once and kept on the device, so it plays at once. A computer prepares while the OS is open (leave it open overnight); a phone while the Anki tab is open.'));}
 
  return Object.freeze({settings,save,settingsCard,start,stop:()=>end(),toggle:()=>run?end():start(),strip:stripNode,
-  get active(){return !!run;},get state(){return run?{stage:run.stage,step:run.step,said:run.said,verdict:run.verdict?.verdict||null,speaking:run.speaking,question:run.question?.message||null}:null;},
+  get active(){return !!run;},readyLine:()=>Prep.node(),prep:Prep,get state(){return run?{stage:run.stage,step:run.step,said:run.said,verdict:run.verdict?.verdict||null,speaking:run.speaking,question:run.question?.message||null}:null;},
   /* For tests: stand-ins for Whisper and the voice, and sound fed as if heard. */
   _test:{hooks,Mic,feed:(samples,rate)=>Mic.push(samples,rate),piece:text=>run&&deliver({kind:'piece',text}),heardPiece}});
 })();
