@@ -1,4 +1,4 @@
-// The models on an iPhone (v0.9.130). On iOS 26, ONNX Runtime's asyncify build (which transformers.js picks on Safari
+// The models on an iPhone (v0.9.132). On iOS 26, ONNX Runtime's asyncify build (which transformers.js picks on Safari
 // 26) makes Safari's memory grow until iOS reloads the page; the owner's iPhone did so loading Whisper. On WebKit (every
 // iPhone browser, Safari on a Mac) both models load ONNX Runtime's plain build on the processor. (1) WebKit is told
 // apart from Chrome by the user agent. (2) Whisper and Kokoro are loaded with plain on WebKit, not elsewhere, and on

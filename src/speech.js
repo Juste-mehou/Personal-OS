@@ -29,7 +29,7 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
  /* WebKit: every browser on an iPhone, and Safari on a Mac. There, transformers.js picks ONNX Runtime's asyncify
     build, and on iOS 26 Safari's compiler makes its memory grow until iOS closes the page and reloads it
     (onnxruntime#26827, WebKit bug 304810); the owner's iPhone did so on 2026-12-05. So on WebKit the models
-    run on the plain build, on the processor only (v0.9.130). */
+    run on the plain build, on the processor only (v0.9.132). */
  const webkit=()=>{const ua=navigator.userAgent||'';return /iP(hone|ad|od)/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)||(/Safari\//.test(ua)&&!/Chrome|Chromium|Edg|OPR|Firefox|Android/.test(ua));};
  /* A load that stopped the page leaves its mark behind: the next question before a download says so. */
  const MARK='pos:model-loading:kokoro';

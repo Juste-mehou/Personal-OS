@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.84, December 6, 2026 (the models on an iPhone, v0.9.130)
+**Revision:** 6.84, December 6, 2026 (the models on an iPhone, v0.9.132)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -911,6 +911,16 @@ A person's entry (an activity of the Relationships bucket) has one writing, the 
 - **To-dos.** A `[]` line written in a person's ⤢ is in the long notes, the relationship note and the log; the scan's twins keep it one to-do, and ticking writes all of them. Opening its source from Spirit now opens the ⤢ for any writing of an entry's long notes or relationship note (`writingField`), whose label says "(long note)".
 
 `Stage2EarlierRelationshipNotes` is removed (its old notes are in the panel); the 📝's state in the day (`Ee`, `De`) and `onAddPersonNote` are left unreachable in the bundle. A 📝 draft left unsaved by an older version stays in the session's drafts and backups. Test: `tests/relationship-notes-editor-browser.cjs` (laptop and phone).
+
+### 11.32 The models on an iPhone (v0.9.132)
+
+On 2026-12-05 the owner's iPhone went blank and reloaded the app while getting Whisper ("it goes blank and reloads the OS without downloading the model"). The likely cause is public: on Safari 26 (every browser on an iPhone is Safari underneath), transformers.js loads ONNX Runtime's *asyncify* WebAssembly build, and WebKit's optimizing compiler then makes the page's memory grow, often after the work is done, until iOS ends the page and reloads it (onnxruntime issue 26827; WebKit bug 304810, still open on iOS 26.6; the growth rises with the number of runtime instances, and the app runs two, Whisper and Kokoro). The plain build is reported stable, on the processor only.
+
+So on WebKit (an iPhone or iPad, or Safari on a Mac; told by the user agent) both models load ONNX Runtime's plain build (`ort-wasm-simd-threaded.mjs` and `.wasm`, the same version transformers.js bundles, from jsDelivr) and run on the processor, never the graphics chip: Whisper base 8-bit, Kokoro 8-bit (92 MB; the question before the download says so). Elsewhere nothing changes. Checked with the real models as an iPhone's Safari (`SPEECH_UA=iphone node tests/voice-review-lab.cjs`): only the plain build is fetched, and the results are the same as before (3 of 5 right answers right and 2 close, 3 of 3 wrong answers not it, 4 of 4 ratings, the code word).
+
+A load that stops the page cannot report itself, so each load leaves a mark (`pos:model-loading:whisper`, `pos:model-loading:kokoro`) that a load ending well removes. A mark found at start (less than six hours old) is remembered, and the next question before that download says it: "Last time, loading it stopped the page; it now loads the lighter way", or, if it already was the plain build, that the device may not have the memory for it and the computer's Whisper works instead. Tests: `tests/ios-runtime-browser.cjs` (WebKit told apart by user agent: iPhone Safari and Chrome, Mac Safari; Mac Chrome not; both engines asked for the plain build; the mark said once and cleared).
+
+Not yet tried on the owner's iPhone. If it still stops there, the next steps are one worker for both models (one runtime instance instead of two) and Whisper tiny on the phone.
 
 ## 12. Interface
 
