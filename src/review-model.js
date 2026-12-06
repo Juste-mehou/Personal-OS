@@ -87,6 +87,9 @@ class PeriodReview {
   }
   static writing(data,canonical,currentId=null){
     const {map}=this.taxonomy(data),places=new Map((data['places-v1']||[]).map(row=>[row.id,row.name])),output=[];
+    // A person's entry has one writing since v0.9.131: its long notes, kept also as a dated block in the
+    // person's log. That block is left out here (the long notes stand for it), as is the block of the entry being written.
+    const mirrored=typeof RelationshipEntryNotes==='function'?RelationshipEntryNotes.mirrored(data,currentId):new Set();
     const names={activity:'Activity note',metricObservation:'Metric note',nodeNote:'Person / activity note',categoryNote:'Category note',periodNote:'Budget commentary',visit:'Visit note',stay:'Stay note',place:'Place note',reflection:'Reflection',goal:'Goal writing',goalTimeline:'Goal timeline',compass:'Compass',dailyFocus:'Daily focus',activityDefinition:'Activity writing',expenseDefinition:'Category writing'};
     for(const record of canonical){
       if(!names[record.entityType])continue;
@@ -106,6 +109,7 @@ class PeriodReview {
         if(matches.length&&raw.slice(0,matches[0].index).trim())chunks.unshift({text:raw.slice(0,matches[0].index).trim(),date:null});
         for(const [index,chunk] of chunks.entries()){
           if(!chunk.text)continue;
+          if(record.entityType==='nodeNote'&&chunk.date&&mirrored.has(nodeId+'|'+chunk.date+'|'+chunk.text.replace(/\s+/g,' ').trim()))continue;
           const directDate=p.date||(key?.startsWith('log:')?key.slice(4):key?.startsWith('mlog:')?key.slice(5):null);
           const date=chunk.date||directDate||p.originalWrittenOn||(record.entityType==='reflection'?PeriodReview.dateOf(p.createdAt):null)||p.periodEnd||p.startDate||(record.entityType==='periodNote'?PeriodReview.dateOf(p.createdAt):null);
           output.push({id:JSON.stringify([record.entityType,record.id,field,index]),entityType:record.entityType,recordId:record.id,key,path,field,original:raw,text:chunk.text,label,groupKey,groupLabel,groupPath,source:names[record.entityType],person,
