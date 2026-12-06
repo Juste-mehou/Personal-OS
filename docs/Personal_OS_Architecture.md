@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.85, December 6, 2026 (every card ready before the session, v0.9.131)
+**Revision:** 6.86, December 6, 2026 (the computer prepares, the phone takes, v0.9.132)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -930,7 +930,23 @@ Shorter waits in a session: a rating is one word, so a pause of 450 ms ends it (
 
 Tests: `tests/voice-prep-browser.cjs` (a real deck, Kokoro stood in: the line and its counts; the phrases then the cards made on their own and kept, the phrases for good; a session afterwards plays everything from the store with Kokoro not even loaded; an edited card made again, and only it; a card due tomorrow; waiting while typing; "Only when I press Prepare now", the tap's download, Stop; a phone only on the Anki tab), `tests/read-aloud-browser.cjs` section 10 (a kept reading plays with no model and no question; a changed sentence or another speed made anew; Clear), `tests/kernel-voice.mjs` (the plan, the read-back, the phrases, the shorter pause).
 
-Next: the phone gets what the computer made, through the owner's Supabase storage, so a phone whose Anki tab was not open still starts the morning with everything ready. Both devices must then read with the same voice and speed, or their keys differ.
+Next: the phone gets what the computer made, through the owner's Supabase storage (§11.32).
+
+### 11.32 The computer prepares, the phone takes (v0.9.132)
+
+The owner's choice of 2026-12-06: the computer prepares overnight and sends the audio to the phone through Supabase storage; the phone fills the gaps while the app is open.
+
+Premises:
+1. **A piece's key names its sound** (§11.31, premise 1), so a piece made on one device is right on any device that reads with the same voice and speed: the phone can play what the computer made without knowing anything else about it, and a key never needs a new sound (nothing is updated, only added and deleted).
+2. **The computer is where speech is cheap to make**, and the phone where it is fragile (§11.30: the model may not fit in an iPhone's memory). So a phone that takes everything from the computer need not download or run Kokoro at all.
+3. **The bytes are the cost of sending**: 16-bit sound is about 48 kB a second; 4-bit IMA ADPCM (`voiceClipPack`, in the kernel) is a quarter of that, about 12 kB a second, about 12 MB for 100 cards' question and read-back, and close enough for a voice (38 dB signal to error on a voice-like test sound). The phone keeps it as 16-bit sound once taken.
+4. **Only the owner reaches them.** A private bucket, `pos-voice-clips` (migration 049): one object per piece, `<owner id>/<key>.clip`, at most 1 MB, binary only; insert, read and delete only in the owner's own folder, by an account in `pos_private.owner_access`, and only well-named pieces; no updates; restrictive guards keep the bucket the owner's whatever other policies are added (as for the companion files, migration 023).
+
+How it runs (`Prep.start` in `src/voice-review.js`, `shareDown`, `shareUp` and `sharePrune` in `src/speech.js`): first, any device signed in takes the pieces of today's and tomorrow's plan that the server has and it lacks (one listing of the owner's folder, then six downloads at a time); then it makes what is still missing (§11.31; a phone only if Kokoro is already on it, or on a tap); then a computer sends the planned pieces it made and has not sent (three at a time; one the server already has counts as sent), and once a day deletes from the server the pieces no longer planned and older than two days. A phone looks a few seconds after it opens and each time it shows again, before the owner reaches the Anki tab, and takes what is there even if it has never used review by voice; a computer looks every ten minutes, as before, and sends within the hour what it made. The line under the decks says what came from the computer, that the server needs migration 049 when the bucket is missing, and that the devices read differently when the server has pieces but none of this phone's (the voice, the speed and what is read back are each device's own settings; keep them the same on both).
+
+Tests: `tests/voice-share-browser.cjs` (a computer and a phone, Storage stood in by an in-memory bucket answering as Supabase does: each piece sent once, named and packed as above, as the owner; the phone, without Kokoro, takes them when it shows; its whole session, first instructions included, from what was sent, with no question and Kokoro never loaded; another speed takes nothing and says why; the daily deletion; the missing bucket; signed out, nothing sent), `tests/voice-clips-policy.mjs` (the policies, against the test database: the owner alone, in their folder, well-named pieces, no updates; another account and nobody signed in reach nothing), `tests/kernel-voice.mjs` (the clip format).
+
+Deploy: apply `supabase/migrations/049_voice_clips.sql` in the SQL Editor (the check query, `docs/check_installed_migrations.sql`, then says "049 voice clips: true"). Until then everything else works; the phone simply takes nothing.
 
 ## 12. Interface
 

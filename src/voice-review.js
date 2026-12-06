@@ -206,35 +206,54 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
   async count(plan=this.plan()){if(!plan||!S()?.kept)return null;const k=await S().kept(plan.cards.flatMap(c=>c.texts));let i=0;
    const out={today:{ready:0,total:0},tomorrow:{ready:0,total:0}};
    for(const c of plan.cards){let ok=true;for(const _ of c.texts)ok=k[i++]&&ok;out[c.day].total++;if(ok)out[c.day].ready++;}return out;},
-  /* Kokoro is the reading voice, and review by voice has been used here, or the voice is on this device. */
-  usable(){const sp=S();return !!sp&&!lab()?.noPrep&&sp.settings().engine==='kokoro'&&(settings().introduced||!!sp.modelReady);},
+  /* Kokoro is the reading voice, and review by voice has been used here, or the voice is on this device, or another
+     device's speech came here: then the line shows and speech may be made here. */
+  usable(){const sp=S();return !!sp&&!lab()?.noPrep&&sp.settings().engine==='kokoro'&&(settings().introduced||!!sp.modelReady||this.share?.got>0||this.share?.matched>0);},
+  /* A phone takes what the computer prepared whenever it is signed in (that is what the owner prepared it for). */
+  takes(){const sp=S();return this.usable()||phone()&&!!sp&&!lab()?.noPrep&&sp.settings().engine==='kokoro'&&!!sp.signedIn;},
   onAnki(){const h=A()?.ui?.host;return !!h&&h.isConnected&&h.offsetParent!==null;},
   /* Why it waits now, if it does: a session (Whisper and Kokoro would share the processor), typing, and on a
      phone a hidden page or another tab (a computer goes on, overnight included). */
   waiting(tap){if(run)return 'during a review';if(tap)return '';try{if(PersonalOSWriting.active())return 'while you type';}catch{}
    if(phone()&&(document.hidden||!this.onAnki()))return 'while the Anki tab is closed';return '';},
   missing(){const c=this.counts;return !c||c.today.ready<c.today.total||c.tomorrow.ready<c.tomorrow.total;},
-  /* Automatically (when allowed), or on a tap, which may download Kokoro. */
+  /* Automatically (when allowed), or on a tap, which may download Kokoro. Three steps (v0.9.132): take what
+     another device prepared (any device, signed in); make what is still missing (a computer, a tap, or a phone
+     that already has Kokoro, never while waiting); send what this computer made to the phone. */
   async start({tap=false}={}){
-   if(this.job||!this.usable())return false;if(tap)this.held=false;
-   if(!tap&&(settings().prep!=='auto'||this.held||this.waiting()))return false;
+   if(this.job||!this.takes()||run)return false;if(tap)this.held=false;
+   if(!tap&&(settings().prep!=='auto'||this.held))return false;
    const plan=this.plan();if(!plan)return false;
+   const texts=[...this.fixed(),...plan.cards.flatMap(c=>c.texts)];
    const job={cancelled:false,tap};this.job=job;this.state={left:null,made:0};this.last=null;this.paint();
+   const opts={pause:()=>!!this.waiting(tap),cancel:()=>job.cancelled,onProgress:p=>{this.state={...this.state,...p};this.paint();}};
+   let made=0,stopped=null;
    try{
-    if(tap&&!S().modelReady){this.state={loading:0};this.paint();await S().load(v=>{this.state={loading:v||0};this.paint();});}
-    const opts={pause:()=>!!this.waiting(tap),cancel:()=>job.cancelled,onProgress:p=>{this.state=p;this.paint();}};
-    let r=await S().prepare(this.fixed(),{...opts,fixed:true}),made=r.made;
-    if(!r.stopped){r=await S().prepare(plan.cards.flatMap(c=>c.texts),opts);made+=r.made;}
-    this.last={at:Date.now(),made,stopped:r.stopped==='cancelled'?null:r.stopped};}
-   catch(e){this.last={at:Date.now(),made:0,stopped:String(e?.message||e)};}
+    if(S().signedIn&&!document.hidden){this.state={taking:0};this.paint();
+     const d=await S().shareDown(texts,{cancel:opts.cancel,onProgress:p=>{this.state={taking:p.got};this.paint();}});
+     this.share={...this.share,got:d.got,matched:d.matched,at:Date.now(),setup:d.stopped==='needs-setup',other:d.onServer>=20&&d.matched===0};
+     if(d.got)this.counts=await this.count().catch(()=>this.counts);}
+    const mayMake=tap||this.usable()&&!this.waiting()&&(!phone()||S().modelReady);
+    if(mayMake&&!job.cancelled&&(tap||this.missing())){
+     if(tap&&!S().modelReady){this.state={loading:0};this.paint();await S().load(v=>{this.state={loading:v||0};this.paint();});}
+     this.state={left:null,made:0};this.paint();
+     let r=await S().prepare(this.fixed(),{...opts,fixed:true});made=r.made;
+     if(!r.stopped){r=await S().prepare(texts,opts);made+=r.made;}stopped=r.stopped==='cancelled'?null:r.stopped;}
+    if(!phone()&&S().signedIn&&!job.cancelled){this.state={sending:true};this.paint();
+     const u=await S().shareUp(texts,{cancel:opts.cancel});this.share={...this.share,sent:(u.sent||0),setup:u.stopped==='needs-setup',upAt:Date.now()};
+     /* Once a day: pieces no longer planned, older than two days, deleted from the server. */
+     const day=new Date().toDateString();if(!u.stopped&&localStorage.getItem('pos:voice-share:pruned')!==day){await S().sharePrune(texts);try{localStorage.setItem('pos:voice-share:pruned',day);}catch{}}}
+    this.last={at:Date.now(),made,stopped};}
+   catch(e){this.last={at:Date.now(),made,stopped:String(e?.message||e)};}
    finally{if(this.job===job)this.job=null;this.state=null;}
    this.counts=await this.count().catch(()=>null);this.paint();return true;},
   stop(){if(this.job){this.job.cancelled=true;this.held=true;}},
   /* Look again (counts, and start if allowed): every 10 minutes on a computer; on a phone each minute while the
      Anki tab shows, and when it is opened. */
   async tick(){clearTimeout(this.timer);this.timer=0;
-   try{if(this.usable()&&!this.job){this.counts=await this.count();this.paint();if(this.missing())this.start();}}catch(e){console.warn('Prepare ahead',e);}
-   const every=lab()?.prepEvery??(phone()?(this.onAnki()?60e3:0):600e3);if(every)this.timer=setTimeout(()=>this.tick(),every);},
+   try{if(this.takes()&&!this.job){this.counts=await this.count();this.paint();
+    const send=!phone()&&S()?.signedIn&&Date.now()-(this.share?.upAt||0)>3600e3;if(this.missing()||send)this.start();}}catch(e){console.warn('Prepare ahead',e);}
+   const every=lab()?.prepEvery??(phone()?(this.onAnki()?60e3:0):600e3);if(every&&(!phone()||this.onAnki()))this.timer=setTimeout(()=>this.tick(),every);},
   soon(ms=1500){clearTimeout(this.timer);this.timer=setTimeout(()=>this.tick(),ms);},
   /* The line under the decks: how much is ready, what it is doing, Prepare now. */
   node(){if(!this.line){this.line=el('div',{class:'vr-ready','data-pos-voice-ready':''});this.paint();}if(!this.job&&!this.timer)this.soon(400);return this.line;},
@@ -245,14 +264,19 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
     `Voice ready: today ${c.today.ready} of ${c.today.total} ${card(c.today.total)}, tomorrow ${c.tomorrow.ready} of ${c.tomorrow.total}.`;
    kids.push(el('span',{class:'vr-ready-count',role:'status',text:said}));
    if(st){const wait=this.waiting(this.job?.tap);
-    kids.push(el('span',{class:'vr-ready-doing',text:st.loading!=null?`Getting the voice (once)… ${Math.round(st.loading*100)}%`:st.left==null?'Preparing…':`Preparing: ${st.left} ${st.left===1?'piece':'pieces'} of speech left${wait?' (waiting '+wait+')':''}.`}),
+    kids.push(el('span',{class:'vr-ready-doing',text:st.taking!=null?`Taking what your ${phone()?'computer':'other device'} prepared… ${st.taking||''}`.trim():st.sending?'Sending to your phone…':st.loading!=null?`Getting the voice (once)… ${Math.round(st.loading*100)}%`:st.left==null?'Preparing…':`Preparing: ${st.left} ${st.left===1?'piece':'pieces'} of speech left${wait?' (waiting '+wait+')':''}.`}),
      el('button',{type:'button',class:'vr-btn',onclick:()=>{this.stop();this.paint();},text:'Stop'}));}
-   else{if(this.last?.stopped)kids.push(el('span',{class:'vr-ready-doing',text:/not on this device/.test(this.last.stopped)?'The voice is not on this device yet.':'Stopped: '+this.last.stopped+'.'}));
+   else{const sh=this.share;
+    if(sh?.setup)kids.push(el('span',{class:'vr-ready-doing',text:'To share with your phone, the server needs migration 049 (supabase/migrations/049_voice_clips.sql).'}));
+    else if(sh?.other)kids.push(el('span',{class:'vr-ready-doing',text:'Your other device prepared with another voice, speed or read-back: make them the same (Spirit › Settings › Read aloud and Review by voice) to use its work.'}));
+    else if(sh?.got&&Date.now()-sh.at<36e5)kids.push(el('span',{class:'vr-ready-doing',text:`${sh.got} ${sh.got===1?'piece':'pieces'} of speech came from your ${phone()?'computer':'other device'}.`}));
+    if(this.last?.stopped)kids.push(el('span',{class:'vr-ready-doing',text:/not on this device/.test(this.last.stopped)?'The voice is not on this device yet.':'Stopped: '+this.last.stopped+'.'}));
     if(this.missing())kids.push(el('button',{type:'button',class:'vr-btn vr-go',onclick:()=>this.start({tap:true}),title:'Make the speech for every card due today and tomorrow now (downloads the voice once if needed)',text:'Prepare now'}));}
    l.replaceChildren(...kids);}};
- /* A computer prepares whenever the OS is open: the first look a minute after it starts. */
- setTimeout(()=>{if(!phone())Prep.soon(0);},lab()?.prepFirst??60e3);
- document.addEventListener('visibilitychange',()=>{if(!document.hidden&&phone()&&Prep.onAnki())Prep.soon();});
+ /* A computer prepares whenever the OS is open: the first look a minute after it starts. A phone looks soon after
+    it opens and whenever it shows again, to take what the computer prepared (it makes only on the Anki tab). */
+ setTimeout(()=>Prep.soon(0),lab()?.prepFirst??(phone()?8e3:60e3));
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&phone())Prep.soon(Prep.onAnki()?1500:4000);});
 
  /* Spirit › Settings › Review by voice. */
  function settingsCard(){
