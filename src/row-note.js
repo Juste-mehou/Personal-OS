@@ -6,11 +6,11 @@
    unlocking, as its "✎ note" allowed. With a mouse, an empty note line says "Add a note" while the pointer is on
    the row. The long notes' editor opens from the ⤢ at the end of the line. Each writing starts from the note as it
    is saved: the field is a component of its own, made anew each time (v0.9.129). */
-function Stage2RowNote({entry,label,editing,onOpen,onClose,onEdit}){
+function Stage2RowNote({entry,label,person,editing,onOpen,onClose,onEdit}){
  const el=g.createElement,opener=g.useRef(onOpen);opener.current=onOpen;
  /* Spirit opens a note from elsewhere (a to-do written in it): pos-row-note with the entry's id. */
  g.useEffect(()=>{const on=ev=>{if(ev.detail===entry.id)opener.current?.();};addEventListener('pos-row-note',on);return()=>removeEventListener('pos-row-note',on);},[entry.id]);
- const notes=el(Stage2ActivityNoteButton,{entry,label});
+ const notes=el(Stage2ActivityNoteButton,{entry,label,person});
  if(editing)return el('div',{className:'pos-row-note is-writing',onClick:ev=>ev.stopPropagation()},el(Stage2RowNoteField,{entry,label,onClose,onEdit}),notes);
  return el('div',{className:'pos-row-note'+(entry.note?'':' is-empty')},entry.note?el('span',{className:'pos-row-note-text'},entry.note):null,notes);
 }

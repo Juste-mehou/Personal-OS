@@ -26,7 +26,7 @@ function SpiritTodos(ctx){
 
  /* ── where the owner writes ─────────────────────────────────────────────── */
  function where(key,path,root){const tax=taxonomy();
-  if(key.startsWith('log:')){const id=String(path[0]||'').replace(/^#/,''),e=(root||[]).find(x=>x?.id===id),f=path.at(-1);return (e?label(tax,e.activityId):'Entry')+' · '+key.slice(4)+(f==='longNote'?' (long note)':f==='note'?' (note)':'');}
+  if(key.startsWith('log:')){const id=String(path[0]||'').replace(/^#/,''),e=(root||[]).find(x=>x?.id===id),f=writingField(path);return (e?label(tax,e.activityId):'Entry')+' · '+key.slice(4)+(f==='longNote'?' (long note)':f==='note'?' (note)':'');}
   if(key==='goals-v1')return path[0]==='reflections'?'Reflection':path[0]==='compass'?'Compass':'Goal writing';
   return {taxonomy:'Activity writing','node-notes':'Goal note',review:'Review',reflections:'Reflection',compass:'Compass'}[key]||key;}
  /* Every piece of writing with a checkbox line. Walked per collection and kept until that collection's
@@ -410,7 +410,10 @@ function SpiritTodos(ctx){
    pick('Protected (never swapped)','protected'),pick('Flexible (swapped first)','flexible'),h('p',{class:'sp-muted',text:'Locked entries and calendar events are never swapped. A deadline at risk only ever suggests a swap; you decide.'}));
   const cal=calibration();if(Object.keys(cal).length)d.append(h('p',{class:'sp-muted',text:'Your estimates, from finished to-dos: '+Object.entries(cal).map(([id,c])=>`${label(taxonomy(),id)} ×${c.factor} (${c.n})`).join(', ')+'. New estimates are multiplied by these.'}));
   return d;}
- function openNote(t){const src=t.source;if(!src?.key)return;if(src.key.startsWith('log:')){const id=String(src.path[0]||'').replace(/^#/,'');ctx.openEntry(src.key.slice(4),id,src.path.at(-1));return;}
+ /* Which writing of an entry a path is in: its long notes (also a person's relationship note and its copy,
+    one writing since v0.9.130: path ['#id','longNote','html'], ['#id','relationshipNote'], ['#id','relationshipLogRef','block']), else the last key. */
+ function writingField(path){return path.some(p=>p==='longNote'||p==='relationshipNote'||p==='relationshipLogRef')?'longNote':path.at(-1);}
+ function openNote(t){const src=t.source;if(!src?.key)return;if(src.key.startsWith('log:')){const id=String(src.path[0]||'').replace(/^#/,'');ctx.openEntry(src.key.slice(4),id,writingField(src.path));return;}
   if(/^goals|^node-notes|^compass|^reflections/.test(src.key)&&typeof stage2OpenGoals==='function'){stage2OpenGoals();return;}
   if(src.key==='review'&&window.PersonalOSReview?.open)window.PersonalOSReview.open();}
 

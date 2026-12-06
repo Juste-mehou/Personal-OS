@@ -19,14 +19,19 @@ class ActivityNotes {
     }
     return history.sort((a,b)=>b.key.localeCompare(a.key)||b.index-a.index);
   }
+  // On a person's entry (Relationships) this writing is also its relationship note (v0.9.130): its plain
+  // text is saved as the entry's `relationshipNote` and its dated block in the person's log, in the same
+  // commit, so the two never part. Saved even when the long notes are unchanged, if the note is not them yet.
   static save(repository,id,html,expected,key){
     const current=this.locate(repository,id,key),previous=current.row.longNote||null;
     if(!GraphCodec.equal(previous,expected))throw Error('These long notes changed elsewhere. Your draft is still here. Download it, then load the saved version before continuing.');
-    const safe=reviewSafeHTML(html),text=reviewPlain(safe);
-    if(safe===(previous?.html||'')&&text===(previous?.text||''))return previous;
-    const now=new Date().toISOString(),next={html:safe,text,createdAt:previous?.createdAt||now,updatedAt:now};
-    const rows=repository.read(current.key);rows[current.index]={...current.row,longNote:next,updatedAt:now};
-    repository.commit({[current.key]:rows});return next;
+    const safe=reviewSafeHTML(html),text=reviewPlain(safe),rows=repository.read(current.key);
+    const person=RelationshipEntryNotes.person(repository,current.row.activityId)?RelationshipEntryNotes.plan(repository,{key:current.key,rows,index:current.index,row:current.row,date:current.key.slice(4)},text):null;
+    const same=safe===(previous?.html||'')&&text===(previous?.text||'');
+    if(same&&!person)return previous;
+    const now=new Date().toISOString(),next=same?previous:{html:safe,text,createdAt:previous?.createdAt||now,updatedAt:now};
+    rows[current.index]={...current.row,longNote:next,...person?.fields,updatedAt:now};
+    repository.commit({[current.key]:rows,...(person?{'node-notes':person.notes}:{})});return next;
   }
 }
 function reviewWritingToolbar(owner){
@@ -43,9 +48,10 @@ class ActivityNoteEditor {
   open(){
     this.sameWorkspace();const current=ActivityNotes.locate(this.repository,this.id),{key,row}=current;this.key=key;this.expected=structuredClone(row.longNote||null);
     window.dispatchEvent(new CustomEvent('pos:remote-applied'));
-    const node=PeriodReview.taxonomy(this.repository.snapshot()).map.get(row.activityId),label=node?.path.join(' › ')||row.activityId;
+    const node=PeriodReview.taxonomy({taxonomy:this.repository.read('taxonomy')}).map.get(row.activityId),label=node?.path.join(' › ')||row.activityId;
+    this.person=node?.bucket==='rel'?node:null;
     this.dialog=reviewElement('dialog',{class:'period-review activity-note-editor','aria-label':'Activity notes editor'});
-    const header=reviewElement('div',{class:'pr-title'},reviewElement('div',{},reviewElement('h2',{text:'Activity notes'}),reviewElement('p',{text:label+' · '+key.slice(4)+(row.startTime?' · '+row.startTime:'')})),reviewElement('div',{class:'an-head-actions'},this.notesButton=this.button('Notes',()=>this.toggleNotes(),{'aria-expanded':'false',title:'Search your notes beside this writing'}),this.button('Close',()=>this.close(),{'aria-label':'Close activity editor'})));
+    const header=reviewElement('div',{class:'pr-title'},reviewElement('div',{},reviewElement('h2',{text:'Activity notes'}),reviewElement('p',{text:label+' · '+key.slice(4)+(row.startTime?' · '+row.startTime:'')}),this.person?reviewElement('p',{class:'an-person',text:'Kept with this entry and in '+this.person.label+'’s dated notes.'}):''),reviewElement('div',{class:'an-head-actions'},this.notesButton=this.button('Notes',()=>this.toggleNotes(),{'aria-expanded':'false',title:'Search your notes beside this writing'}),this.button('Close',()=>this.close(),{'aria-label':'Close activity editor'})));
     this.notice=reviewElement('p',{class:'pr-notice',role:'status'});this.saveState=reviewElement('span',{class:'pr-save',role:'status'});
     this.retry=this.button('Retry local save',async()=>{await this.repository.retry();this.save();await this.repository.flush();this.notice.textContent='';this.status();},{hidden:true});
     this.loadSaved=this.button('Load saved version',()=>{if(this.dirty&&!confirm('Replace this editor draft with the saved long notes? Download the draft first if you want to keep it.'))return;this.sameWorkspace();this.load(ActivityNotes.locate(this.repository,this.id).row.longNote||null);this.notice.textContent='';},{hidden:true});
@@ -75,7 +81,18 @@ class ActivityNoteEditor {
     const page=(items,draw)=>{let index=0;const more=this.button('Show more',()=>next());const next=()=>{more.remove();for(const item of items.slice(index,index+15))list.append(draw(item));index+=15;if(index<items.length)list.append(more);};next();};
     const writing=(html,text)=>{const node=reviewElement('div',{class:'pr-source-text'});if(html){node.innerHTML=reviewSafeHTML(html);PersonalOSTodoBoxes.decorate(node);}else node.textContent=text||'';return node;};
     const past=()=>{
-      const rows=ActivityNotes.history(this.repository,ActivityNotes.locate(this.repository,this.id,this.key));
+      const current=ActivityNotes.locate(this.repository,this.id,this.key);
+      if(this.person){
+        // A person (v0.9.130): their whole log, the earlier entries with what was written in them, each block once.
+        const items=RelationshipEntryNotes.history(this.repository,current);
+        list.append(reviewElement('h3',{text:'Past notes about '+this.person.label}));
+        if(!items.length){list.append(reviewElement('p',{text:'Nothing written about '+this.person.label+' before this.'}));return;}
+        page(items,item=>{const card=reviewElement('article',{class:'an-history-entry'},reviewElement('h3',{text:item.date?item.date+(item.time?' · '+item.time:''):'Undated'}));
+          if(item.kind==='log'){card.append(writing(null,item.text));return card;}
+          if(item.row.note?.trim())card.append(reviewElement('p',{class:'pr-source-text',text:item.row.note}));if(item.relationship)card.append(writing(null,item.relationship));if(item.row.longNote)card.append(writing(item.row.longNote.html,item.row.longNote.text));return card;});
+        return;
+      }
+      const rows=ActivityNotes.history(this.repository,current);
       list.append(reviewElement('h3',{text:'Past notes for this activity'}));
       if(!rows.length){list.append(reviewElement('p',{text:'No earlier notes for this activity.'}));return;}
       page(rows,({key,row})=>{const item=reviewElement('article',{class:'an-history-entry'},reviewElement('h3',{text:key.slice(4)+(row.startTime?' · '+row.startTime:'')}));
@@ -98,7 +115,11 @@ class ActivityNoteEditor {
     if(!matchMedia('(max-width:650px)').matches)try{localStorage.setItem('pos:activity-notes-panel',open?'1':'0');}catch{}
     if(open){this.index=null;this.drawNotes();if(focus)this.notes.querySelector('input').focus();}else if(focus)this.editor.focus({preventScroll:true});
   }
-  load(doc){this.expected=structuredClone(doc);this.editor.innerHTML=reviewSafeHTML(doc?.html||(doc?.text?'<p>'+reviewEscape(doc.text).replace(/\n/g,'<br>')+'</p>':'<p><br></p>'));PersonalOSTodoBoxes.decorate(this.editor,{editable:true});this.dirty=false;this.range=null;clearTimeout(this.timer);}
+  // On a person's entry, a relationship note written with the 📝 before v0.9.130 that is not yet part of the
+  // long notes is shown first, then the long notes: one writing, saved as such on the first change.
+  load(doc){this.expected=structuredClone(doc);const paragraph=text=>'<p>'+reviewEscape(text).replace(/\n/g,'<br>')+'</p>',own=doc?.html||(doc?.text?paragraph(doc.text):'');
+    const joined=this.person?RelationshipEntryNotes.unjoined(this.repository,RelationshipEntryNotes.find(this.repository,this.id,this.key)||{row:{}}):'';
+    this.editor.innerHTML=reviewSafeHTML((joined?paragraph(joined.trim()):'')+own||'<p><br></p>');PersonalOSTodoBoxes.decorate(this.editor,{editable:true});this.dirty=false;this.range=null;clearTimeout(this.timer);}
   // A save runs 2 s after typing pauses (and on blur, hide and close), in idle time, so no keystroke waits on it.
   // A keystroke only marks the draft and updates the label; the draft copy for recovery is written by
   // the session a moment later, and nothing here copies the workspace (v0.9.111).
@@ -141,7 +162,9 @@ class ActivityNoteEditor {
 }
 let activityNoteOpen=null;
 function stage2OpenActivityNotes(id){if(activityNoteOpen){activityNoteOpen.editor.focus();return;}const editor=new ActivityNoteEditor(id);try{editor.open();activityNoteOpen=editor;if(!stage2Session?.restoring)stage2Session?.rememberActivity(editor);}catch(error){editor.dialog?.remove();alert(error.message);}}
-/* On the row it is a small ⤢ at the end of the note line (v0.9.127), solid when long notes are written. */
-function Stage2ActivityNoteButton({entry,label}){const has=!!entry.longNote?.text?.trim();return g.createElement('button',{type:'button',className:'pos-activity-notes'+(has?' has-notes':''),
- title:(has?'Long notes written: open them':'Write long notes')+' for '+label,'aria-label':has?'Open editor · long notes for '+label:'Open editor for long notes on '+label,
+/* On the row it is a small ⤢ at the end of the note line (v0.9.127), solid when long notes are written. On a
+   person's row (Relationships) it is where the notes about them are written, and red until something is
+   (v0.9.130, in place of the 📝 that said "Notes needed"); a note written with the 📝 before counts. */
+function Stage2ActivityNoteButton({entry,label,person}){const has=!!entry.longNote?.text?.trim(),needed=!!person&&!has&&!entry.noted;return g.createElement('button',{type:'button',className:'pos-activity-notes'+(has||person&&entry.noted?' has-notes':'')+(needed?' needs-notes':''),
+ title:needed?'Notes needed: write about '+label:person?'Notes about '+label+': open them':(has?'Long notes written: open them':'Write long notes')+' for '+label,'aria-label':needed?'Open editor · notes needed about '+label:person?'Open editor · notes about '+label:has?'Open editor · long notes for '+label:'Open editor for long notes on '+label,
  onClick:event=>{event.stopPropagation();stage2OpenActivityNotes(entry.id);},onKeyDown:event=>event.stopPropagation()},'⤢');}
