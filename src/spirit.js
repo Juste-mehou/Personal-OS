@@ -2392,6 +2392,9 @@ function Stage2SpiritDay({dateKey}){
  const [,setVersion]=g.useState(0),[open,setOpen]=g.useState(false),[asked,setAsked]=g.useState(null),[message,setMessage]=g.useState(''),[lockAsk,setLockAsk]=g.useState(null);
  g.useEffect(()=>{if(!lockAsk)return;const box=document.querySelector('section.sp-day .sp-day-lock');box?.scrollIntoView?.({block:'nearest'});box?.querySelector('.sp-day-quiet')?.focus({preventScroll:true});},[lockAsk]);
  /* Runs an action; if it would change a locked entry, asks first (Yes retries it with permission for exactly those entries). */
+ /* An answer on a "Did it happen?" card says what it did in the one note at the bottom, with Undo (§12.4): the
+    same undo as the journal's "Undo these changes", one tap on every device (v0.9.130). */
+ const said=(undo,text)=>{if(!undo)return;Stage2Split.note(text,()=>S.undoBatch(undo)?'':'This was already undone.');};
  const guarded=(fn,done)=>{const r=fn();if(r&&r.locked){setLockAsk({...r.locked,retry:fn,done});setMessage('');}else{setLockAsk(null);done?done(r):setMessage(r&&r.ok===false?r.reason||'':'');}refresh();return r;};
  /* While the owner writes elsewhere, the pill waits and redraws once when writing ends (v0.9.111);
     a job starting or ending still redraws it, so the halo stays a fact about what runs now. */
@@ -2480,11 +2483,11 @@ function Stage2SpiritDay({dateKey}){
   info.confirms.map(c=>e('div',{key:'c'+c.id,className:'sp-day-item sp-day-confirm'},
    e('div',null,e('b',null,xe(c.startMin)+' – '+xe(c.endMin)+' · '+c.label),e('small',null,'Planned, not confirmed. Did it happen?')),
    e('div',{className:'sp-day-actions'},
-    btn('✓ Yes',()=>{S.reconcile([{date:dateKey,id:c.id,happened:true}],'pill');refresh();},{className:'sp-day-accept','aria-label':'Yes, '+c.label+' at '+xe(c.startMin)+' happened'}),
-    btn('✕ No',()=>{S.reconcile([{date:dateKey,id:c.id,happened:false}],'pill');refresh();},{'aria-label':'No, '+c.label+' at '+xe(c.startMin)+' did not happen'}),
+    btn('✓ Yes',()=>{const r=S.reconcile([{date:dateKey,id:c.id,happened:true}],'pill');refresh();said(r.undo,c.label+', '+Stage2Split.span(c.startMin,c.endMin)+': happened.');},{className:'sp-day-accept','aria-label':'Yes, '+c.label+' at '+xe(c.startMin)+' happened'}),
+    btn('✕ No',()=>{const r=S.reconcile([{date:dateKey,id:c.id,happened:false}],'pill');refresh();said(r.undo,'Removed '+c.label+', '+Stage2Split.span(c.startMin,c.endMin)+': it did not happen.');},{'aria-label':'No, '+c.label+' at '+xe(c.startMin)+' did not happen'}),
     btn('Adjust',()=>openAdjust('c'+c.id,{start:PersonalOSKernel.formatTime(((c.startMin%1440)+1440)%1440),end:PersonalOSKernel.formatTime(((c.endMin%1440)+1440)%1440),note:c.note||''}),{'aria-label':'Adjust '+c.label+' at '+xe(c.startMin),'aria-expanded':String(adjust?.key==='c'+c.id)}),
     btn('Edit',()=>edit(c.id),{'aria-label':'Edit entry '+c.label+' at '+xe(c.startMin)})),
-   adjustForm('c'+c.id,null,a=>S.adjustEntry(dateKey,c.id,a),'Save, it happened'))),
+   adjustForm('c'+c.id,null,a=>{const r=S.adjustEntry(dateKey,c.id,a);if(r.ok){const q=Stage2Split.row(dateKey,c.id);said(r.undo,c.label+(q?' saved as '+Stage2Split.span(q.startMin,q.endMin):' saved')+': happened.');}return r;},'Save, it happened'))),
   info.proposals.map(p=>p.source==='calendar'?(()=>{const pick=choice[p.key]??p.activityId??'',acts=S.activities();
    return e('div',{key:'k'+p.key,className:'sp-day-item sp-day-proposal sp-day-calendar sp-day-draggable'},
    e('div',null,grip({what:p.title,minutes:p.minutes,activityId:pick||null,locked:p.locked,run:drop=>S.acceptCalendarEvent(dateKey,p.key,pick||null,{drop}),disabled:pick?null:'Choose the activity first'}),e('b',null,xe(p.start)+' – '+xe(p.start+p.minutes)+' · '+p.title),
