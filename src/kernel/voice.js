@@ -189,6 +189,43 @@ export function voiceEnd(said, code = 'final answer') {
   return { answer: words.slice(0, cut).join(' ').replace(/[\s,;:.]+$/, '') };
 }
 
+// Kept speech sent between the owner's devices (v0.9.132): IMA ADPCM, 4 bits a sample, a quarter of 16-bit
+// sound (about 12 kB a second at 24 kHz), close enough for a voice. A clip is "PSV1", the rate and the number
+// of samples (32-bit, little-endian), then the nibbles, low first. One block: the decoder starts where the
+// encoder started (0, step 0), and the encoder follows the decoder, so errors do not add up.
+const IMA_STEPS = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767];
+const IMA_INDEX = [-1, -1, -1, -1, 2, 4, 6, 8];
+function imaStep(state, code) {
+  const step = IMA_STEPS[state.index]; let diff = step >> 3;
+  if (code & 4) diff += step; if (code & 2) diff += step >> 1; if (code & 1) diff += step >> 2;
+  state.pred = Math.max(-32768, Math.min(32767, state.pred + (code & 8 ? -diff : diff)));
+  state.index = Math.max(0, Math.min(88, state.index + IMA_INDEX[code & 7]));
+  return state.pred;
+}
+export function voiceClipPack(pcm, rate) {
+  const n = pcm.length, out = new Uint8Array(12 + Math.ceil(n / 2)), view = new DataView(out.buffer);
+  out.set([80, 83, 86, 49], 0); view.setUint32(4, rate, true); view.setUint32(8, n, true);
+  const st = { pred: 0, index: 0 };
+  for (let i = 0; i < n; i++) {
+    const step = IMA_STEPS[st.index]; let diff = pcm[i] - st.pred, code = 0;
+    if (diff < 0) { code = 8; diff = -diff; }
+    if (diff >= step) { code |= 4; diff -= step; } if (diff >= step >> 1) { code |= 2; diff -= step >> 1; } if (diff >= step >> 2) code |= 1;
+    imaStep(st, code);
+    out[12 + (i >> 1)] |= i & 1 ? code << 4 : code;
+  }
+  return out;
+}
+// Returns {rate, pcm: Int16Array}, or null when the bytes are not a whole clip.
+export function voiceClipUnpack(bytes) {
+  const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  if (b.length < 12 || b[0] !== 80 || b[1] !== 83 || b[2] !== 86 || b[3] !== 49) return null;
+  const view = new DataView(b.buffer, b.byteOffset, b.byteLength), rate = view.getUint32(4, true), n = view.getUint32(8, true);
+  if (!rate || b.length < 12 + Math.ceil(n / 2)) return null;
+  const pcm = new Int16Array(n), st = { pred: 0, index: 0 };
+  for (let i = 0; i < n; i++) { const byte = b[12 + (i >> 1)]; pcm[i] = imaStep(st, i & 1 ? byte >> 4 : byte & 15); }
+  return { rate, pcm };
+}
+
 // Where speech starts and stops in the microphone's sound. push(samples, rate) returns the pieces that
 // ended (each a Float32Array at that rate): speech starts after `startMs` above the noise floor (times
 // `ratio`, at least `minRms`) and ends after `silenceMs` below it; `preMs` before the start is kept, and a

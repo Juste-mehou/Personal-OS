@@ -183,6 +183,8 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
   async get(key){if(this.recent.has(key))return this.recent.get(key);
    const c=await this.tx('readonly',(st,set)=>{const r=st.get(key);r.onsuccess=()=>set(r.result||null);}).catch(()=>null);
    if(c){this.remember(c);if(Date.now()-c.usedAt>3600e3)this.tx('readwrite',st=>{st.put({...c,usedAt:Date.now()});}).catch(()=>{});}return c;},
+  /* Read without counting as heard (sending a piece is not hearing it). */
+  async peek(key){return this.recent.get(key)||await this.tx('readonly',(st,set)=>{const r=st.get(key);r.onsuccess=()=>set(r.result||null);}).catch(()=>null);},
   remember(c){this.recent.delete(c.key);this.recent.set(c.key,c);while(this.recent.size>24)this.recent.delete(this.recent.keys().next().value);},
   async put(c){this.remember(c);await this.tx('readwrite',st=>{st.put(c);}).catch(()=>{});this.added=(this.added||0)+c.bytes;if(this.added>20e6){this.added=0;this.sweep().catch(()=>{});}},
   async has(key){if(this.recent.has(key))return true;return !!(await this.tx('readonly',(st,set)=>{const r=st.count(key);r.onsuccess=()=>set(r.result);}).catch(()=>0));},
@@ -194,8 +196,9 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
    const drop=[],stale=Date.now()-STALE_DAYS*864e5;
    for(const c of list){if(c.fixed)continue;if(c.usedAt<stale||total>cap*0.8){drop.push(c.key);total-=c.bytes;}}
    if(drop.length)await this.tx('readwrite',st=>{for(const k of drop)st.delete(k);});for(const k of drop)this.recent.delete(k);return drop.length;},
-  /* Kept for good from now on (a phrase every session says). */
-  async fix(keys){await this.tx('readwrite',st=>{for(const k of keys){const r=st.get(k);r.onsuccess=()=>{if(r.result&&!r.result.fixed)st.put({...r.result,fixed:true});};}}).catch(()=>{});for(const k of keys){const c=this.recent.get(k);if(c)c.fixed=true;}},
+  /* Changed in place: kept for good from now on (a phrase every session says), or sent to the other devices. */
+  async mark(keys,patch){await this.tx('readwrite',st=>{for(const k of keys){const r=st.get(k);r.onsuccess=()=>{if(r.result&&Object.entries(patch).some(([f,v])=>r.result[f]!==v))st.put({...r.result,...patch});};}}).catch(()=>{});for(const k of keys){const c=this.recent.get(k);if(c)Object.assign(c,patch);}},
+  async fix(keys){return this.mark(keys,{fixed:true});},
   async clear(){this.recent.clear();await this.tx('readwrite',st=>{st.clear();}).catch(()=>{});}};
  /* A piece as sound, from wherever it is ready: being made ahead, the store, or (make) made now and kept. */
  const prepared=new Map(),KEEP=8;
@@ -206,6 +209,70 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
   const r=await synth(piece,s.voice,s.speed,wanted),pcm=toPcm(r.audio);
   await Clips.put({key:clipKey(piece,s.voice,s.speed),text:piece.slice(0,120),voice:s.voice,speed:s.speed,rate:r.rate,format:'pcm16',pcm:pcm.buffer,bytes:pcm.byteLength,seconds:Math.round(pcm.length/r.rate*100)/100,madeAt:Date.now(),usedAt:Date.now(),fixed,from:'device'});
   return r;}
+ /* ---- Kept speech shared between the owner's devices (v0.9.132) ----
+    A computer prepares overnight; the phone takes what it lacks, so it starts the morning with everything
+    ready and need not run Kokoro at all. Pieces travel through the owner's Supabase storage (bucket
+    pos-voice-clips, migration 049) as 4-bit clips (PersonalOSKernel.voiceClipPack, a quarter of the size),
+    one object per key, named <owner id>/<key>.clip; only the owner reaches them. Nothing is sent or taken
+    without a signed-in session. */
+ const BUCKET='pos-voice-clips';
+ const keysOf=texts=>{const s=settings(),m=new Map();for(const t of [].concat(texts||[]))for(const p of pieces(t))m.set(clipKey(p,s.voice,s.speed),p);return m;};
+ async function pool(items,n,fn){let i=0;await Promise.all(Array.from({length:Math.min(n,items.length)},async()=>{while(i<items.length)await fn(items[i++]);}));}
+ const Share={
+  auth(){try{const t=typeof stage2Sync!=='undefined'?stage2Sync?.transport:null,id=t?.session?.user?.id;return t?.config?.url&&t.session?.access_token&&id?{t,id}:null;}catch{return null;}},
+  async call(path,init={}){const a=this.auth();if(!a)throw Object.assign(new Error('not signed in'),{why:'signed-out'});
+   if(a.t.session.expires_at&&a.t.session.expires_at<Date.now()/1000+45)await a.t.refresh();
+   const go=()=>fetch(a.t.config.url+'/storage/v1/'+path,{...init,cache:'no-store',redirect:'error',signal:AbortSignal.timeout(30000),headers:{apikey:a.t.config.key,Authorization:'Bearer '+a.t.session.access_token,...(init.headers||{})}});
+   let r;try{r=await go();if(r.status===401){await a.t.refresh();r=await go();}}catch(e){throw Object.assign(new Error('the server could not be reached'),{why:'offline'});}
+   return r;},
+  async fail(r){const b=await r.json().catch(()=>({})),m=String(b.message||b.error||'');
+   return Object.assign(new Error(m||'the server said '+r.status),{why:/bucket not found/i.test(m)||r.status===404&&/bucket/i.test(m)?'needs-setup':'refused',status:r.status});},
+  /* The keys in the owner's folder on the server, with when each was added. */
+  async list(){const a=this.auth();if(!a)throw Object.assign(new Error('not signed in'),{why:'signed-out'});const out=new Map();
+   for(let offset=0;;offset+=1000){const r=await this.call('object/list/'+BUCKET,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prefix:a.id+'/',limit:1000,offset,sortBy:{column:'name',order:'asc'}})});
+    if(!r.ok)throw await this.fail(r);const page=await r.json();
+    for(const o of page){const m=/([0-9a-f]{28})\.clip$/.exec(o.name||'');if(m)out.set(m[1],Date.parse(o.created_at||'')||0);}
+    if(page.length<1000)break;}
+   return out;},
+  path(key){return this.auth().id+'/'+key+'.clip';}};
+ /* What another device prepared for these texts and this device lacks: taken and kept. {got, planned, onServer,
+    matched, stopped}: matched counts the planned pieces the server has (none while it has many: the other
+    device reads with another voice or speed). */
+ async function shareDown(texts,{cancel,onProgress}={}){
+  const want=keysOf(texts),out={got:0,planned:want.size,onServer:0,matched:0,stopped:null};
+  try{const server=await Share.list();out.onServer=server.size;const have=await Clips.keys(),s=settings();
+   const todo=[...want.keys()].filter(k=>server.has(k)&&(out.matched++,!have.has(k)));
+   await pool(todo,6,async key=>{if(cancel?.())return;
+    const r=await Share.call('object/authenticated/'+BUCKET+'/'+Share.path(key));if(!r.ok)return;
+    const clip=PersonalOSKernel.voiceClipUnpack(new Uint8Array(await r.arrayBuffer()));if(!clip)return;
+    await Clips.put({key,text:want.get(key).slice(0,120),voice:s.voice,speed:s.speed,rate:clip.rate,format:'pcm16',pcm:clip.pcm.buffer,bytes:clip.pcm.byteLength,seconds:Math.round(clip.pcm.length/clip.rate*100)/100,madeAt:Date.now(),usedAt:Date.now(),fixed:false,from:'shared',shared:true});
+    out.got++;onProgress?.(out);});
+   if(cancel?.())out.stopped='cancelled';}
+  catch(e){out.stopped=e.why||String(e?.message||e);}
+  return out;}
+ /* What this device made for these texts and has not sent: sent ({sent, stopped}). A piece the server already has
+    counts as sent. */
+ async function shareUp(texts,{cancel}={}){
+  const want=keysOf(texts),out={sent:0,stopped:null};
+  try{if(!Share.auth())throw Object.assign(new Error('not signed in'),{why:'signed-out'});
+   const local=[];for(const key of want.keys()){const c=await Clips.peek(key);if(c&&!c.shared&&c.pcm)local.push(key);}
+   if(!local.length)return out;
+   const server=await Share.list(),done=[];
+   await pool(local,3,async key=>{if(cancel?.())return;const c=await Clips.peek(key);if(!c)return;
+    if(!server.has(c.key)){const body=PersonalOSKernel.voiceClipPack(new Int16Array(c.pcm),c.rate);
+     const r=await Share.call('object/'+BUCKET+'/'+Share.path(c.key),{method:'POST',headers:{'Content-Type':'application/octet-stream','x-upsert':'false'},body:new Blob([body],{type:'application/octet-stream'})});
+     if(!r.ok&&r.status!==409&&!(r.status===400&&/exist|duplicate/i.test(await r.clone().text().catch(()=>''))))throw await Share.fail(r);out.sent++;}
+    done.push(c.key);});
+   await Clips.mark(done,{shared:true});if(cancel?.())out.stopped='cancelled';}
+  catch(e){out.stopped=e.why||String(e?.message||e);}
+  return out;}
+ /* Pieces on the server no longer planned, and older than two days: deleted ({deleted, stopped}). */
+ async function sharePrune(texts){const keep=keysOf(texts),out={deleted:0,stopped:null};
+  try{const server=await Share.list(),old=Date.now()-2*864e5,drop=[...server].filter(([k,at])=>!keep.has(k)&&at<old).map(([k])=>Share.path(k));
+   for(let i=0;i<drop.length;i+=100){const r=await Share.call('object/'+BUCKET,{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({prefixes:drop.slice(i,i+100)})});if(!r.ok)throw await Share.fail(r);out.deleted+=Math.min(100,drop.length-i);}}
+  catch(e){out.stopped=e.why||String(e?.message||e);}
+  return out;}
+
  /* Kokoro ready to make speech: loaded if it was downloaded before and is still in the browser's storage. Never a
     download (that is asked for by a reading, or Prepare now). */
  async function engineReady(){if(Engine.ready())return true;if(Engine.loading){await Engine.loading.catch(()=>{});return Engine.ready();}
@@ -371,6 +438,6 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
   get reading(){return !!current;},
   /* The last reading: which voice, how many pieces, and for Kokoro how long until the first sound. */
   get last(){return last;},
-  warm,webkit,stopNote,prepare,readyCount,kept,load,get modelReady(){return Engine.ready()||!!settings().modelReady;},clipStats:()=>Clips.stats(),sweep:cap=>Clips.sweep(cap),
-  _test:{Clips,clipKey,core,Engine,speakable,sentences,cut,systemVoice,plan,Store,get prepared(){return [...prepared.values()].pop()||null;}}});
+  warm,webkit,stopNote,prepare,readyCount,kept,load,shareDown,shareUp,sharePrune,get signedIn(){return !!Share.auth();},get modelReady(){return Engine.ready()||!!settings().modelReady;},clipStats:()=>Clips.stats(),sweep:cap=>Clips.sweep(cap),
+  _test:{Clips,clipKey,Share,core,Engine,speakable,sentences,cut,systemVoice,plan,Store,get prepared(){return [...prepared.values()].pop()||null;}}});
 })();

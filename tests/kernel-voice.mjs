@@ -1,6 +1,6 @@
 // Review by voice, the pure parts (src/kernel/voice.js): what is said for a card, the check, the ratings and
 // commands, the code word, and where speech starts and stops.
-import {voicePlain,voiceCard,voiceWords,voiceAlike,voiceMatch,voiceCommand,voiceEnd,voiceSegmenter,voiceResample,voiceBack,voicePhrases,voicePlan,VOICE_VERDICTS} from '../src/kernel/voice.js';
+import {voicePlain,voiceCard,voiceWords,voiceAlike,voiceMatch,voiceCommand,voiceEnd,voiceSegmenter,voiceResample,voiceBack,voicePhrases,voicePlan,VOICE_VERDICTS,voiceClipPack,voiceClipUnpack} from '../src/kernel/voice.js';
 import {ankiTiming} from '../src/kernel/anki.js';
 const results=[];const check=(name,ok,detail='')=>{results.push(!!ok);if(!ok||process.env.VERBOSE)console.log((ok?'PASS ':'FAIL ')+name+(ok?'':'\n  '+detail));};
 const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b),show=x=>JSON.stringify(x);
@@ -104,6 +104,18 @@ check('fixed phrases: the short cue, the first instructions with the code word',
  check('an image card has nothing of its own to say',eq(p.cards.find(x=>x.id===4).texts,[]));
  check('read back set to the answer',eq(voicePlan({cards,decks,presets,notes,meta,nowMs:now,readBack:'answer',random:()=>0.5}).cards.find(x=>x.id===1).texts[1],'mitochondria.'));}
 
+// 9. Kept speech between devices: a quarter of the size, close to the sound.
+{const R=24000,n=R*2,pcm=new Int16Array(n);let seed=11;const rnd=()=>((seed=(seed*16807)%2147483647)/2147483647)-0.5;
+ /* Voice-like: a 140 Hz voice with harmonics, rising and falling, pauses, a little breath noise. */
+ for(let i=0;i<n;i++){const t=i/R,env=Math.max(0,Math.sin(Math.PI*t*3))**0.5,f=140+20*Math.sin(2*Math.PI*t);let v=0;for(let h=1;h<=8;h++)v+=Math.sin(2*Math.PI*f*h*t)/h;pcm[i]=Math.round(9000*env*v/2.7+300*rnd());}
+ const packed=voiceClipPack(pcm,R),back=voiceClipUnpack(packed);
+ let sig=0,err=0;for(let i=0;i<n;i++){sig+=pcm[i]**2;err+=(pcm[i]-back.pcm[i])**2;}const snr=10*Math.log10(sig/err);
+ check('a clip packed: a quarter of 16-bit sound',packed.length===12+n/2&&packed.length/(n*2)<0.26,'bytes '+packed.length);
+ check('unpacked: same rate and length, close to the sound (over 20 dB)',back.rate===R&&back.pcm.length===n&&snr>20,'SNR '+snr.toFixed(1)+' dB');
+ check('an odd number of samples',voiceClipUnpack(voiceClipPack(Int16Array.from([0,1000,-1000]),R)).pcm.length===3);
+ check('not a clip, or cut short: null',voiceClipUnpack(new Uint8Array([1,2,3]))===null&&voiceClipUnpack(packed.slice(0,100))===null);
+ if(process.env.VERBOSE)console.log('  ADPCM SNR '+snr.toFixed(1)+' dB');}
+
 const failed=results.filter(x=>!x).length;
-console.log(failed?`FAIL kernel-voice: ${failed} of ${results.length}`:`PASS kernel-voice: ${results.length} checks (card text, the check, ratings and commands, the code word, pauses, what to make ahead)`);
+console.log(failed?`FAIL kernel-voice: ${failed} of ${results.length}`:`PASS kernel-voice: ${results.length} checks (card text, the check, ratings and commands, the code word, pauses, what to make ahead, clips between devices)`);
 process.exit(failed?1:0);

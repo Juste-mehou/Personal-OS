@@ -122,6 +122,8 @@ What is said aloud is made ahead while the owner answers (the verdicts, this car
 
 **Ready before you start (v0.9.131).** What the voice says is made once and kept on the device, so a card heard before plays at once, with no model loaded. Under the decks, a line counts the cards due today and tomorrow (every deck) whose question and answer are ready: "🎧 Voice ready: today 84 of 120 cards, tomorrow 30 of 95." They are prepared on their own: on a computer whenever the OS is open and nobody is typing (leave it open overnight), on a phone while the Anki tab shows; never during a session. **Prepare now** does it at once (and downloads the voice the first time); **Stop** stops it. An edited card is simply made again. Spirit › Settings › Review by voice can make it "Only when I press Prepare now"; Spirit › Settings › Read aloud says how much is kept and can clear it. The architecture is §11.31.
 
+**From the computer to the phone (v0.9.132).** When both are signed in, the computer sends what it prepared to the owner's Supabase storage, and the phone takes it a few seconds after it opens, before the Anki tab: a phone that has never downloaded the voice still reviews with no wait. The line says "N pieces of speech came from your computer." Both devices must read alike (the same voice and speed in Spirit › Settings › Read aloud, the same "After your answer, read" in Review by voice); the line says when they do not. The server needs migration 049 once (`supabase/migrations/049_voice_clips.sql`; the line says so until it is applied). The architecture is §11.32.
+
 ## Sync of an import
 
 Sync refuses to send more than 1,000 changed records unannounced (a guard against a bad
