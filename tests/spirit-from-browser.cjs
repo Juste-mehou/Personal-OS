@@ -46,7 +46,7 @@ const marks=page=>page.evaluate(()=>Object.fromEntries([...document.querySelecto
    // The phrase follows the record: the rule renamed, then removed.
    await page.evaluate(id=>{PersonalOSSpirit.saveRule({...PersonalOSSpirit.memory.rules[id],text:'Afternoons are for deep work'});},ruleId);
    await page.waitForFunction(()=>document.querySelector('#entryrow-r')?.dataset.spiritFrom==='from your rule “Afternoons are for deep work”');
-   await page.evaluate(id=>{delete PersonalOSSpirit.memory.rules[id];stage2Test.repository.commit({'spirit-v1':{...(stage2Test.repository.read('spirit-v1')||{})}});},ruleId);
+   await page.evaluate(id=>PersonalOSSpirit.deleteRule(id),ruleId);
    await page.waitForFunction(()=>document.querySelector('#entryrow-r')?.dataset.spiritFrom==='from a rule since removed');
    // A long rule is cut short in the phrase, not the row.
    await page.evaluate(()=>{PersonalOSSpirit.saveRule({id:'long',text:'Every weekday afternoon, after lunch and before the school run, ninety minutes of deep work with the phone away',activityId:'deep',days:[1,2,3,4,5],start:'13:00',minutes:90});
