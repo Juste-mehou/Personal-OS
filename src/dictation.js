@@ -125,13 +125,17 @@ const PersonalOSDictation=window.PersonalOSDictation=(()=>{
  function core(){
   let lib=null,pipe=null,device='';
   return {
-   async load({libUrl,model,lab},progress){
+   async load({libUrl,model,lab,plain},progress){
     if(pipe)return device;
     lib??=await import(libUrl);const {env,pipeline}=lib;
     env.allowLocalModels=false;env.useBrowserCache=true;
     if(lab?.remoteHost){env.remoteHost=lab.remoteHost;env.remotePathTemplate='{model}/';}
-    if(lab?.wasmPaths)env.backends.onnx.wasm.wasmPaths=lab.wasmPaths;
-    device='wasm';try{if(!lab?.noGpu&&self.navigator?.gpu&&await self.navigator.gpu.requestAdapter())device='webgpu';}catch{}
+    /* On WebKit (every iPhone browser, Safari on a Mac), ONNX Runtime's plain build on the processor: the asyncify
+       build transformers.js picks there makes Safari's memory grow until iOS reloads the page (v0.9.130). */
+    const ort=env.backends.onnx,v=ort.versions?.web,base=lab?.wasmPaths;
+    if(plain&&(typeof base==='string'||v)){const at=(typeof base==='string'?base:`https://cdn.jsdelivr.net/npm/onnxruntime-web@${v}/dist/`)+'ort-wasm-simd-threaded';ort.wasm.wasmPaths={mjs:at+'.mjs',wasm:at+'.wasm'};}
+    else if(base)ort.wasm.wasmPaths=base;
+    device='wasm';try{if(!plain&&!lab?.noGpu&&self.navigator?.gpu&&await self.navigator.gpu.requestAdapter())device='webgpu';}catch{}
     const dtype=lab?.dtype||(device==='webgpu'?{encoder_model:'fp32',decoder_model_merged:'q4'}:{encoder_model:'q8',decoder_model_merged:'q8'});
     const files={};
     pipe=await pipeline('automatic-speech-recognition',model,{device,dtype,progress_callback:p=>{
@@ -149,6 +153,11 @@ const PersonalOSDictation=window.PersonalOSDictation=(()=>{
     const r=await pipe(audio,{...(language?{language,task:'transcribe'}:{}),return_timestamps:false,...(long?{chunk_length_s:30,stride_length_s:5}:{})});
     return {text:(Array.isArray(r)?r.map(x=>x.text).join(' '):r?.text)||'',language};},
    async dispose(){try{await pipe?.dispose();}catch{}pipe=null;}};}
+ /* WebKit, and a load that stopped the page last time: see src/speech.js (v0.9.130). */
+ const webkit=()=>window.PersonalOSSpeech?.webkit?.()??/iP(hone|ad|od)/.test(navigator.userAgent||'');
+ const MARK='pos:model-loading:whisper';
+ try{const m=JSON.parse(localStorage.getItem(MARK)||'null');if(m&&Date.now()-m.at<6*3600e3){save({lastStop:m});console.info('Voice model: the page stopped while it was loading last time.',m);}localStorage.removeItem(MARK);}catch{}
+ const stopNote=()=>{const l=settings().lastStop;if(!l)return '';return l.plain?' Last time, loading it stopped the page: this device may not have the memory for it; your computer\'s Whisper works instead.':' Last time, loading it stopped the page; it now loads the lighter way.';};
  const Engine={worker:null,page:null,seq:0,calls:new Map(),device:'',idle:null,
   start(){if(this.worker||this.page)return;
    if(lab()?.noWorker){this.page=core();return;}
@@ -160,10 +169,13 @@ const PersonalOSDictation=window.PersonalOSDictation=(()=>{
   call(op,args=[],progress,transfer=[]){
    if(this.page)return this.page[op](...args,progress);
    return new Promise((ok,no)=>{const id=++this.seq;this.calls.set(id,{ok,no,progress});this.worker.postMessage({id,op,args},transfer);});},
-  async load(progress){this.start();const L=lab()||{},args=[{libUrl:L.libUrl||LIB,model:L.model||MODEL,lab:L}],inWorker=!!this.worker;
-   try{this.device=await this.call('load',args,progress);}
-   catch(e){if(!inWorker)throw e;console.info('Voice model: not in a worker on this device ('+e.message+'); running on the page.');this.stop();this.page=core();this.device=await this.call('load',args,progress);}
-   save({modelReady:true});return this.device;},
+  async load(progress){this.start();const L=lab()||{},plain=webkit()||!!L.plain,args=[{libUrl:L.libUrl||LIB,model:L.model||MODEL,lab:L,plain}],inWorker=!!this.worker;
+   try{localStorage.setItem(MARK,JSON.stringify({at:Date.now(),plain}));}catch{}
+   try{
+    try{this.device=await this.call('load',args,progress);}
+    catch(e){if(!inWorker)throw e;console.info('Voice model: not in a worker on this device ('+e.message+'); running on the page.');this.stop();this.page=core();this.device=await this.call('load',args,progress);}}
+   finally{try{localStorage.removeItem(MARK);}catch{}}
+   save({modelReady:true,lastStop:null});return this.device;},
   async run(audio,opts){clearTimeout(this.idle);const copy=new Float32Array(audio);
    try{return await this.call('run',opts?[copy,opts]:[copy],null,[copy.buffer]);}finally{this.idle=setTimeout(()=>this.stop(),IDLE_MS);}},
   /* Free the memory a while after the last use (phones close pages that hold too much). */
@@ -223,9 +235,9 @@ const PersonalOSDictation=window.PersonalOSDictation=(()=>{
     micOn()?el('button',{type:'button',class:'pos-dict-mic','data-act':pending?'pending':'start','aria-label':pending?'Speak instead of typing (an earlier recording is waiting)':'Speak instead of typing',title:pending?'An earlier recording is waiting':'Speak instead of typing',html:SVG}):null,micOn()&&pending?el('span',{class:'pos-dict-dot','aria-hidden':'true'}):null];}
   else if(state==='reading')kids=job.speaking?[el('span',{class:'pos-dict-wave','aria-hidden':'true'},el('i'),el('i'),el('i')),el('span',{class:'pos-dict-msg',role:'status'},'Reading'),btn('■','stop-read',{'aria-label':'Stop reading',title:'Stop reading (Escape)'})]
    :[el('span',{class:'pos-dict-spin','aria-hidden':'true'}),el('span',{class:'pos-dict-msg',role:'status'},job.loading!=null?voiceLoading(job.loading):'Getting ready…'),btn('■','stop-read',{'aria-label':'Stop reading',title:'Stop reading (Escape)'})];
-  else if(state==='voice-ask')kids=[el('span',{class:'pos-dict-msg'},`The reading voice for ${here()} (about ${job.mb} MB) downloads once, then reads offline.`),btn('Download','voice-yes',{class:'pos-dict-go'}),btn('Not now','voice-no',{title:'Read with this device\'s own voice this time'})];
+  else if(state==='voice-ask')kids=[el('span',{class:'pos-dict-msg'},`The reading voice for ${here()} (about ${job.mb} MB) downloads once, then reads offline.${speech()?.stopNote?.()||''}`),btn('Download','voice-yes',{class:'pos-dict-go'}),btn('Not now','voice-no',{title:'Read with this device\'s own voice this time'})];
   else if(state==='recording')kids=[el('span',{class:'pos-dict-rec','aria-hidden':'true'}),el('span',{class:'pos-dict-time',role:'timer'},clock(Date.now()-job.started)),btn('Done','done',{class:'pos-dict-go','aria-label':'Done speaking: write it'}),btn('✕','cancel',{'aria-label':'Stop without writing',title:'Stop without writing'})];
-  else if(state==='ask')kids=[el('span',{class:'pos-dict-msg'},`The voice model for ${here()} (about ${MODEL_MB} MB) downloads once, then works offline.`),btn('Download','download',{class:'pos-dict-go'}),btn('Not now','later')];
+  else if(state==='ask')kids=[el('span',{class:'pos-dict-msg'},`The voice model for ${here()} (about ${MODEL_MB} MB) downloads once, then works offline.${stopNote()}`),btn('Download','download',{class:'pos-dict-go'}),btn('Not now','later')];
   else if(state==='working')kids=[el('span',{class:'pos-dict-spin','aria-hidden':'true'}),el('span',{class:'pos-dict-msg',role:'status'},job.loading!=null?loadingText(job.loading):`Writing… (${job.where==='laptop'?'your computer':here()})`)];
   else if(state==='said')kids=[el('span',{class:'pos-dict-msg',role:'status'},job.message)];
   else if(state==='error')kids=[el('span',{class:'pos-dict-msg',role:'alert'},job.message),job.clip?btn('Try again','retry',{class:'pos-dict-go'}):null,btn(job.clip?'Discard':'Close','discard')];
@@ -378,7 +390,7 @@ tailscale serve --bg --https=8443 8178
 # For the full large-v3, download ggml-large-v3.bin instead (slower).
 # This page's origin, if your server asks: ${origin}`)));}
 
- return Object.freeze({settings,save,settingsCard,writable,transcribe,refresh:()=>{if(!job)show();},
+ return Object.freeze({settings,save,settingsCard,writable,transcribe,stopNote,refresh:()=>{if(!job)show();},
   get state(){return job?.state||(root&&!root.hidden?'idle':'hidden');},
   /* The last words written: where, and for this device's model the language it heard and how long it took. */
   get last(){return last;},

@@ -2,7 +2,8 @@
 // models end to end, except the microphone. Kokoro says answers and ratings; the sound (with room noise before
 // and after) goes through the microphone's pause detector and the resampler, Whisper tiny writes it down (the
 // smallest Whisper: the phone uses base, the computer large), and the kernel judges it: the answer check, the
-// rating words, the code word. Same environment variables as tests/speech-model-lab.cjs.
+// rating words, the code word. Same environment variables as tests/speech-model-lab.cjs. SPEECH_UA=iphone runs it as an
+// iPhone's Safari: both models must then load ONNX Runtime's plain build (v0.9.130), and are checked to.
 const assert=require('assert/strict'),fs=require('fs'),http=require('http'),path=require('path'),{chromium}=require('playwright');
 const APP=path.resolve(__dirname,'../dist');
 const {SPEECH_LIB_DIR:LIB,SPEECH_ORT_DIR:ORT,SPEECH_PHONEMIZER_DIR:PHON,SPEECH_MODEL_DIR:MODELS}=process.env;
@@ -15,7 +16,9 @@ const server=http.createServer((req,res)=>{const u=decodeURIComponent(req.url.sp
  await new Promise(ok=>server.listen(0,'127.0.0.1',ok));const base='http://127.0.0.1:'+server.address().port;
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--disable-gpu']});
  try{
-  const page=await (await browser.newContext()).newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const iphone=process.env.SPEECH_UA==='iphone',ua=iphone?'Mozilla/5.0 (iPhone; CPU iPhone OS 26_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Mobile/15E148 Safari/604.1':undefined;
+  const page=await (await browser.newContext(ua?{userAgent:ua}:{})).newPage();const errors=[],fetched=new Set();page.on('pageerror',e=>errors.push(e.message));
+  page.on('request',r=>{const f=r.url().split('/').pop();if(/^ort-wasm/.test(f))fetched.add(f);});
   await page.goto(base+'/app/test.html');await page.waitForFunction(()=>window.PersonalOSSpeech&&window.PersonalOSDictation&&(()=>{try{return !!stage2Test.app();}catch{return false;}})());
   await page.evaluate(base=>{localStorage.setItem('pos:speech:lab',JSON.stringify({libUrl:base+'/lib/transformers.min.js',phonemizerUrl:base+'/phon/phonemizer.js',wasmPaths:base+'/ort/',remoteHost:base+'/models/',model:'kokoro'}));
    localStorage.setItem('pos:dictation:lab',JSON.stringify({libUrl:base+'/lib/transformers.min.js',wasmPaths:base+'/ort/',remoteHost:base+'/models/',model:'Xenova/whisper-tiny',dtype:'q8',noGpu:true}));
@@ -43,7 +46,9 @@ const server=http.createServer((req,res)=>{const u=decodeURIComponent(req.url.sp
   assert.ok(results.answers.every(a=>a.check.verdict!=='wrong'),'a right answer, however Whisper tiny heard it, is never called not it');
   assert.ok(right>=3,`answers checked right: ${right}/5`);
   assert.ok(results.wrong.every(w=>w.check.verdict==='wrong'),'a wrong answer is called not it');assert.ok(rated>=3,`ratings understood: ${rated}/4`);assert.ok(results.code.end,'the code word ends the answer');
+  console.log('  runtime: '+[...fetched].join(', '));
+  if(iphone)assert.ok(fetched.size&&[...fetched].every(f=>!/asyncify|jsep|jspi/.test(f)),'as an iPhone: only the plain runtime build');
   assert.deepEqual(errors,[]);
-  console.log(`PASS review by voice with real models: ${right}/5 answers right (the rest close, none called not it), 3/3 wrong answers called not it, ${rated}/4 ratings understood, the code word heard`);
+  console.log(`PASS${iphone?' (as an iPhone, plain runtime)':''} review by voice with real models: ${right}/5 answers right (the rest close, none called not it), 3/3 wrong answers called not it, ${rated}/4 ratings understood, the code word heard`);
  }finally{await browser.close();server.close();}
 })().catch(e=>{console.error('FAIL voice-review-lab:',e.message);server.close();process.exit(1);});

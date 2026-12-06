@@ -68,13 +68,13 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
  async function say(text){
   if(!run||!text||!text.trim())return;run.speaking=true;paint();
   try{const sp=S();if(hooks.speak)await hooks.speak(text);
-   else if(sp?.enabled())await sp.speak(text,{onState:(st,d)=>{if(st==='ask')ask(`The reading voice for this device (about ${d.mb} MB) downloads once, then reads offline.`,'Download',"This device's voice").then(yes=>d.answer(yes));}});
+   else if(sp?.enabled())await sp.speak(text,{onState:(st,d)=>{if(st==='ask')ask(`The reading voice for this device (about ${d.mb} MB) downloads once, then reads offline.${S()?.stopNote?.()||''}`,'Download',"This device's voice").then(yes=>d.answer(yes));}});
    else await sleep(400);}
   finally{if(run){run.speaking=false;Mic.quietUntil=Date.now()+350;paint();}}}
  const ready=text=>{try{if(text)S()?.warm?.(text);}catch{}};
  /* A question in the strip, answered by a tap. */
  function ask(message,yes,no){return new Promise(ok=>{if(!run)return ok(false);run.question={message,yes,no,answer:v=>{if(run)run.question=null;paint();ok(v);}};paint();});}
- const askWhisper=mb=>ask(`Whisper (about ${mb} MB) downloads once, to write what you say on this device.`,'Download','Stop');
+ const askWhisper=mb=>ask(`Whisper (about ${mb} MB) downloads once, to write what you say on this device.${D()?.stopNote?.()||''}`,'Download','Stop');
 
  /* The card as the screen has it: deck session, card and side. A change the loop did not make is a tap. */
  const keyNow=()=>{const s=A()?.Session?.active;return s?(s.current?.id??'none')+'|'+s.side:'none';};

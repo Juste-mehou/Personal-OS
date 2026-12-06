@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.83, December 5, 2026 (review by voice, v0.9.125)
+**Revision:** 6.84, December 6, 2026 (the models on an iPhone, v0.9.130)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
