@@ -26,6 +26,15 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
  const canPlay=()=>!!(window.AudioContext||window.webkitAudioContext)&&typeof Worker==='function';
  const hasSystem=()=>typeof speechSynthesis!=='undefined'&&typeof SpeechSynthesisUtterance==='function';
  const enabled=()=>settings().engine!=='off'&&(canPlay()||hasSystem());
+ /* WebKit: every browser on an iPhone, and Safari on a Mac. There, transformers.js picks ONNX Runtime's asyncify
+    build, and on iOS 26 Safari's compiler makes its memory grow until iOS closes the page and reloads it
+    (onnxruntime#26827, WebKit bug 304810); the owner's iPhone did so on 2026-12-05. So on WebKit the models
+    run on the plain build, on the processor only (v0.9.130). */
+ const webkit=()=>{const ua=navigator.userAgent||'';return /iP(hone|ad|od)/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)||(/Safari\//.test(ua)&&!/Chrome|Chromium|Edg|OPR|Firefox|Android/.test(ua));};
+ /* A load that stopped the page leaves its mark behind: the next question before a download says so. */
+ const MARK='pos:model-loading:kokoro';
+ try{const m=JSON.parse(localStorage.getItem(MARK)||'null');if(m&&Date.now()-m.at<6*3600e3){save({lastStop:m});console.info('Reading voice: the page stopped while it was loading last time.',m);}localStorage.removeItem(MARK);}catch{}
+ const stopNote=()=>{const l=settings().lastStop;if(!l)return '';return l.plain?' Last time, loading it stopped the page: this device may not have the memory for it.':' Last time, loading it stopped the page; it now loads the lighter way.';};
 
  /* What is read: the words, without the marks around them (Markdown, cloze braces, links, emoji). */
  function speakable(text){
@@ -88,15 +97,18 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
    if(!bytes){const r=await fetch(url);if(!r.ok)throw new Error('the voice '+name+' could not be downloaded ('+r.status+')');bytes=await r.arrayBuffer();try{await cache?.put(url,new Response(bytes.slice(0)));}catch{}}
    const v=new Float32Array(bytes);voices.set(name,v);return v;}
   return {
-   async load({libUrl,phonemizerUrl,model:modelId,lab:l,gpu},progress){
+   async load({libUrl,phonemizerUrl,model:modelId,lab:l,gpu,plain},progress){
     if(model)return device;lab=l||null;id=modelId;
     lib??=await import(libUrl);const {env,StyleTextToSpeech2Model}=lib;
     env.allowLocalModels=false;env.useBrowserCache=true;
     if(lab?.remoteHost){env.remoteHost=lab.remoteHost;env.remotePathTemplate='{model}/';}
-    if(lab?.wasmPaths)env.backends.onnx.wasm.wasmPaths=lab.wasmPaths;
+    /* On WebKit, ONNX Runtime's plain build (see webkit() in the page). */
+    const ort=env.backends.onnx,v=ort.versions?.web,base=lab?.wasmPaths;
+    if(plain&&(typeof base==='string'||v)){const at=(typeof base==='string'?base:`https://cdn.jsdelivr.net/npm/onnxruntime-web@${v}/dist/`)+'ort-wasm-simd-threaded';ort.wasm.wasmPaths={mjs:at+'.mjs',wasm:at+'.wasm'};}
+    else if(base)ort.wasm.wasmPaths=base;
     /* The graphics chip when asked and there is one (Kokoro's full model, 326 MB, much faster); otherwise
        the processor with the 8-bit model (92 MB). */
-    device='wasm';try{if(gpu&&!lab?.noGpu&&self.navigator?.gpu&&await self.navigator.gpu.requestAdapter())device='webgpu';}catch{}
+    device='wasm';try{if(gpu&&!plain&&!lab?.noGpu&&self.navigator?.gpu&&await self.navigator.gpu.requestAdapter())device='webgpu';}catch{}
     const dtype=lab?.dtype||(device==='webgpu'?'fp32':'q8'),files={};
     model=await StyleTextToSpeech2Model.from_pretrained(modelId,{device,dtype,progress_callback:p=>{
      if(p?.status!=='progress'||!p.total)return;files[p.file]=[p.loaded,p.total];let a=0,b=0;for(const [x,y] of Object.values(files)){a+=x;b+=y;}progress?.(b?a/b:0);}});
@@ -111,7 +123,7 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
    async dispose(){try{await model?.dispose();}catch{}model=null;}};}
  /* Which model this device gets, decided before asking (the size is said): the graphics chip on a computer
     that has one, the processor on a phone (memory) and elsewhere. */
- async function plan(){let gpu=false;if(!phone()&&!lab()?.noGpu)try{gpu=!!(navigator.gpu&&await navigator.gpu.requestAdapter());}catch{}
+ async function plan(){let gpu=false;if(!phone()&&!webkit()&&!lab()?.noGpu)try{gpu=!!(navigator.gpu&&await navigator.gpu.requestAdapter());}catch{}
   return {gpu,mb:gpu?326:MODEL_MB};}
  const Engine={worker:null,page:null,seq:0,calls:new Map(),device:'',idle:null,loading:null,
   start(){if(this.worker||this.page)return;
@@ -126,10 +138,13 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
    return new Promise((ok,no)=>{const id=++this.seq;this.calls.set(id,{ok,no,progress});this.worker.postMessage({id,op,args});});},
   ready(){return !!(this.worker||this.page)&&!this.loading;},
   load(progress){if(this.ready())return Promise.resolve(this.device);
-   this.loading??=(async()=>{const {gpu}=await plan();this.start();const L=lab()||{},args=[{libUrl:L.libUrl||LIB,phonemizerUrl:L.phonemizerUrl||PHONEMIZER,model:L.model||MODEL,lab:L,gpu}],inWorker=!!this.worker;
-    try{this.device=await this.call('load',args,progress);}
-    catch(e){if(!inWorker)throw e;console.info('Reading voice: not in a worker on this device ('+e.message+'); running on the page.');this.stop();this.page=core();this.device=await this.call('load',args,progress);}
-    save({modelReady:true});this.touch();return this.device;})().finally(()=>{this.loading=null;});
+   this.loading??=(async()=>{const {gpu}=await plan();this.start();const L=lab()||{},plain=webkit()||!!L.plain,args=[{libUrl:L.libUrl||LIB,phonemizerUrl:L.phonemizerUrl||PHONEMIZER,model:L.model||MODEL,lab:L,gpu:gpu&&!plain,plain}],inWorker=!!this.worker;
+    try{localStorage.setItem(MARK,JSON.stringify({at:Date.now(),plain}));}catch{}
+    try{
+     try{this.device=await this.call('load',args,progress);}
+     catch(e){if(!inWorker)throw e;console.info('Reading voice: not in a worker on this device ('+e.message+'); running on the page.');this.stop();this.page=core();this.device=await this.call('load',args,progress);}}
+    finally{try{localStorage.removeItem(MARK);}catch{}}
+    save({modelReady:true,lastStop:null});this.touch();return this.device;})().finally(()=>{this.loading=null;});
    return this.loading;},
   async run(text,voice,speed){clearTimeout(this.idle);
    try{return await this.call('run',[{text,voice,speed}]);}finally{this.touch();}},
@@ -268,6 +283,6 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
   get reading(){return !!current;},
   /* The last reading: which voice, how many pieces, and for Kokoro how long until the first sound. */
   get last(){return last;},
-  warm,
+  warm,webkit,stopNote,
   _test:{core,Engine,speakable,sentences,cut,systemVoice,plan,Store,get prepared(){return [...prepared.values()].pop()||null;}}});
 })();
