@@ -1,0 +1,139 @@
+// The seam between two entries (v0.9.135), with made-up data and the clock on Wednesday 2026-11-18 8:10 New York,
+// day start 06:30. Between an unlocked entry and the next one, when that one is not pinned, a grip on the stubs'
+// column moves where the first ends and the second starts: down takes time from the second, up gives it time; the
+// second's end stays, so nothing else moves. While it moves both stubs show their new times; releasing saves both,
+// with a note that can undo it. Each keeps 5 minutes; 5-minute steps, a pixel a minute. Escape cancels; the arrow
+// keys move it, Enter or leaving saves. No grip where the next entry is pinned or locked, or the one above is locked.
+// A change that would move another entry is refused. On a phone, by touch: always shown, a chip above the finger.
+const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');
+const node=(id,label,bucket,level,...children)=>({id,label,bucket,color:'#378ADD',level,archived:false,children});
+const tax=[node('self','Self','self',0,node('write','Writing','self',1),node('meet','Meetings','self',1),node('read','Reading','self',1),node('gym','Gym','self',1),node('walk','Walk','self',1))];
+const E=(id,a,t,m,x={})=>({id,date:'2026-11-18',activityId:a,startTime:t,durationMin:m,requestedDurationMin:m,note:null,planned:true,cost:null,locked:false,loggedAt:'2026-11-18T10:00:00Z',...x});
+// Writing 9–10 (📌), Meetings 10–11 (follows), Reading 11–11:30 (📌), Walk 11:30–12 (follows), Gym 12–1 (🔒), Reading 1–1:30 (follows).
+const DAY=[E('w','write','09:00',60),E('m','meet',null,60),E('r','read','11:00',30),E('x','walk',null,30),E('k','gym','12:00',60,{locked:true}),E('y','read',null,30)];
+(async()=>{
+ const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--disable-gpu','--disable-dev-shm-usage']});
+ const errors=[];
+ try{
+  const open=async(phone=false)=>{const ctx=await browser.newContext(phone?{viewport:{width:390,height:844},isMobile:true,hasTouch:true,timezoneId:'America/New_York'}:{viewport:{width:1200,height:900},timezoneId:'America/New_York'}),page=await ctx.newPage();
+   page.on('pageerror',x=>errors.push(x.message));await page.clock.install({time:new Date('2026-11-18T08:10:00-05:00')});
+   await page.goto('file://'+path.resolve(__dirname,'../dist/test.html'));await page.waitForFunction(()=>window.PersonalOSSpirit?.memory&&(()=>{try{return !!stage2Test.app();}catch{return false;}})());
+   await page.evaluate(async([t,day])=>{const app=stage2Test.app();app.set('taxonomy',t);app.set('settings',{...stage2Test.repository.read('settings'),dayStart:'06:30'});app.set('log:2026-11-18',day);app.set('log-index',['2026-11-18']);await stage2Test.repository.flush();},[tax,DAY]);
+   await page.locator('#entryrow-y .pos-stub').waitFor();return {ctx,page};};
+  const clean=t=>t.replace(/\s+/g,' ').trim();
+  const stub=(page,id)=>page.locator('#entryrow-'+id+' .pos-stub').evaluate(s=>['start','duration','end'].map(p=>s.querySelector('.pos-stub-'+p).textContent)).then(a=>a.map(clean));
+  const log=page=>page.evaluate(()=>stage2Test.repository.read('log:2026-11-18').map(e=>[e.id,e.startTime,e.durationMin,e.requestedDurationMin]));
+  const plan=page=>page.evaluate(()=>stage2Test.Kernel.plan(stage2Test.repository.read('log:2026-11-18'),'06:30').map(r=>[r.entry.id,r.startMin,r.endMin]));
+  const note=page=>page.locator('#pos-split-note span').textContent();
+  const until=(page,id,want)=>page.waitForFunction(([id,want])=>{const s=document.querySelector('#entryrow-'+id+' .pos-stub');return s&&['start','duration','end'].map(p=>s.querySelector('.pos-stub-'+p).textContent.replace(/\s+/g,' ').trim()).join('|')===want.join('|');},[id,want]);
+  const grip=(page,id)=>page.locator('[data-pos-seam="'+id+'"]');
+  /* Press the grip above `id`, move by dy (in steps), and return what the stubs of `a` and `id` show then. */
+  const press=async(page,id,dy)=>{const b=await grip(page,id).boundingBox(),x=b.x+b.width/2,y=b.y+b.height/2;await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x,y+dy,{steps:6});return {x,y};};
+
+  let {ctx,page}=await open();
+  const day0=await log(page),plan0=await plan(page);
+
+  // 1. Where the grips are.
+  assert.deepEqual(await page.locator('[data-pos-seam]').evaluateAll(a=>a.map(g=>g.dataset.posSeam)),['m','x'],'Writing|Meetings and Reading|Walk only');
+  assert.equal(await grip(page,'m').getAttribute('aria-valuetext'),'10 AM: Writing 1h, Meetings 1h');
+  assert.equal(await grip(page,'m').getAttribute('aria-label'),'End of Writing, start of Meetings');
+  const gb=await grip(page,'m').boundingBox(),wb=await page.locator('#entryrow-w').boundingBox(),mb=await page.locator('#entryrow-m').boundingBox(),sb=await page.locator('#entryrow-w .pos-stub').boundingBox();
+  assert.ok(gb.y<wb.y+wb.height&&gb.y+gb.height>mb.y,'it straddles the gap between the two cards: '+JSON.stringify([gb,wb,mb]));
+  assert.ok(Math.abs(gb.x+gb.width/2-(sb.x+sb.width/2))<=2,'centred on the stub column');
+  assert.equal(await grip(page,'m').evaluate(g=>getComputedStyle(g).opacity),'0','hidden until a card is pointed at, with a mouse');
+  await page.locator('#entryrow-w').hover();await page.waitForTimeout(200);
+  assert.ok(+await grip(page,'m').evaluate(g=>getComputedStyle(g).opacity)>0.5,'shown while the card above is pointed at');
+  console.log('PASS grips only where the next entry follows (not before the pinned Reading or the locked Gym, not after Gym); between the cards, on the stubs, shown on pointing');
+
+  // 2. Down 17 px: both stubs change while it moves, nothing saved yet; released, both saved, nothing else moved.
+  let at=await press(page,'m',17);
+  await until(page,'w',['9 AM','1h 15m','10:15 AM']);await until(page,'m',['10:15 AM','45m','11 AM']);
+  assert.deepEqual(await log(page),day0,'nothing saved while it moves');
+  assert.equal(await page.locator('#entryrow-w .pos-stub.is-seam-a').count()+await page.locator('#entryrow-m .pos-stub.is-seam-b').count(),2,'both stubs show the change');
+  assert.equal(await grip(page,'m').getAttribute('aria-valuetext'),'10:15 AM: Writing 1h 15m, Meetings 45m');
+  await page.mouse.move(at.x,at.y+31,{steps:3});await until(page,'w',['9 AM','1h 30m','10:30 AM']);await until(page,'m',['10:30 AM','30m','11 AM']);
+  await page.mouse.move(at.x,at.y+12,{steps:3});await until(page,'m',['10:10 AM','50m','11 AM']);
+  await page.mouse.up();
+  let now=await log(page);
+  assert.deepEqual(now[0],['w','09:00',70,70],'Writing keeps its pin and start, 70 minutes');assert.deepEqual(now[1],['m',null,50,50],'Meetings still follows, 50 minutes');
+  assert.deepEqual(now.slice(2),day0.slice(2),'nothing else written');
+  assert.deepEqual((await plan(page)).filter(r=>r[0]!=='w'&&r[0]!=='m'),plan0.filter(r=>r[0]!=='w'&&r[0]!=='m'),'nothing else moved');
+  assert.equal(await note(page),'Writing now ends at 10:10 AM (1h 10m); Meetings starts then (50m).');
+  assert.deepEqual(await stub(page,'w'),['9 AM','1h 10m','10:10 AM']);assert.equal(await page.locator('.pos-stub.is-seam').count(),0);
+  console.log('PASS down: Writing ends at 10:15, then 10:30, then 10:10 while it moves, both stubs live, nothing saved; released, Writing 9–10:10 (still 📌) and Meetings 10:10–11 (still follows); nothing else moved');
+
+  // 3. Undo puts both back.
+  await page.locator('#pos-split-note').getByRole('button',{name:'Undo'}).click();
+  assert.deepEqual(await log(page),day0,'Undo restores the day');await until(page,'m',['10 AM','1h','11 AM']);
+  console.log('PASS Undo puts both back');
+
+  // 4. Up, past where it was: Meetings gets the time. Each keeps 5 minutes: far down stops at 10:55, far up at 9:05.
+  at=await press(page,'m',-40);await until(page,'w',['9 AM','20m','9:20 AM']);await until(page,'m',['9:20 AM','1h 40m','11 AM']);await page.mouse.up();
+  assert.deepEqual((await log(page)).slice(0,2),[['w','09:00',20,20],['m',null,100,100]]);
+  at=await press(page,'m',300);await until(page,'m',['10:55 AM','5m','11 AM']);await page.mouse.up();
+  assert.deepEqual((await log(page)).slice(0,2),[['w','09:00',115,115],['m',null,5,5]]);
+  at=await press(page,'m',-400);await until(page,'w',['9 AM','5m','9:05 AM']);await page.mouse.up();
+  assert.deepEqual((await log(page)).slice(0,2),[['w','09:00',5,5],['m',null,115,115]]);
+  assert.deepEqual((await plan(page)).slice(2),plan0.slice(2),'the rest of the day never moved');
+  console.log('PASS up gives Meetings the time (9:20); each keeps 5 minutes: far down stops at 10:55, far up at 9:05; the rest of the day never moved');
+
+  // 5. Escape while dragging, or letting go where it started, changes nothing.
+  await page.evaluate(async d=>{stage2Test.app().set('log:2026-11-18',d);await stage2Test.repository.flush();},DAY);await until(page,'m',['10 AM','1h','11 AM']);
+  at=await press(page,'m',25);await until(page,'m',['10:25 AM','35m','11 AM']);await page.keyboard.press('Escape');
+  await until(page,'m',['10 AM','1h','11 AM']);await page.mouse.move(at.x,at.y+60);await page.mouse.up();
+  assert.deepEqual(await log(page),day0,'Escape: nothing saved, and moving afterwards does nothing');
+  at=await press(page,'m',2);await page.mouse.up();assert.deepEqual(await log(page),day0,'a press without moving saves nothing');
+  console.log('PASS Escape while dragging puts the stubs back and saves nothing; a press without moving saves nothing');
+
+  // 6. The keyboard: arrows move it by 5 minutes, Enter saves, Escape cancels, leaving saves.
+  await grip(page,'m').focus();await page.keyboard.press('ArrowDown');await page.keyboard.press('ArrowDown');
+  await until(page,'w',['9 AM','1h 10m','10:10 AM']);assert.deepEqual(await log(page),day0,'nothing saved yet');
+  await page.keyboard.press('Enter');assert.deepEqual((await log(page)).slice(0,2),[['w','09:00',70,70],['m',null,50,50]]);
+  await page.keyboard.press('ArrowUp');await until(page,'m',['10:05 AM','55m','11 AM']);await page.keyboard.press('Escape');await until(page,'m',['10:10 AM','50m','11 AM']);
+  assert.deepEqual((await log(page)).slice(0,2),[['w','09:00',70,70],['m',null,50,50]],'Escape cancels');
+  await page.keyboard.press('ArrowUp');await page.keyboard.press('ArrowUp');await page.keyboard.press('ArrowUp');await page.keyboard.press('Tab');
+  assert.deepEqual((await log(page)).slice(0,2),[['w','09:00',55,55],['m',null,65,65]],'leaving it saves');
+  console.log('PASS keyboard: ↓↓ then Enter saves 10:10; ↑ then Escape cancels; ↑↑↑ then Tab saves 9:55');
+
+  // 7. The other seam, between a pinned entry and the next: Reading keeps its 📌 and 11 AM; Walk ends at 12 against the locked Gym.
+  //    A change left on the first grip with the keys is saved when the other grip is pressed (a press does not move the focus).
+  await grip(page,'m').focus();await page.keyboard.press('ArrowDown');await until(page,'m',['10 AM','1h','11 AM']);
+  await page.locator('#entryrow-r').hover();at=await press(page,'x',10);
+  assert.deepEqual((await log(page)).slice(0,2),[['w','09:00',60,60],['m',null,60,60]],'the change with the keys was saved first');
+  assert.equal(await page.locator('.pos-seam.is-active').count(),1,'only the grip that moves looks active');await page.mouse.up();
+  assert.deepEqual((await log(page)).slice(2,4),[['r','11:00',40,40],['x',null,20,20]]);assert.deepEqual(await stub(page,'x'),['11:40 AM','20m','12 PM']);
+  console.log('PASS Reading (📌 11 AM) ends at 11:40; Walk 11:40–12, still before the locked Gym; a change left with the keys on the other grip was saved first');
+
+  // 8. A change that would move another entry is refused (an old locked entry with no start of its own sits where the
+  //    lengths before it add up to, so changing a shortened entry's length would move it).
+  const odd=[E('a','write','09:00',60),E('b','meet',null,120),E('l','gym','11:00',30,{locked:true}),E('o','walk',null,30,{locked:true})];
+  const r=await page.evaluate(d=>{const K=stage2Test.Kernel,p0=K.plan(d,'06:30');return {pair:!!Stage2Seam.pair(p0,1),o:p0[3].startMin,r:Stage2Seam.apply(d,'06:30','a','b',615)};},odd);
+  assert.ok(r.pair&&r.r.error==='That would move Walk too, so nothing was changed.','refused: '+JSON.stringify(r));
+  console.log('PASS a change that would move another entry is refused ("That would move Walk too")');
+
+  // 9. A click on the end still opens its editor; a press on the grip does not.
+  await page.locator('#entryrow-w .pos-stub-end').click();await page.locator('[data-pos-stub-editor=end]').waitFor();await page.keyboard.press('Escape');
+  at=await press(page,'m',0);await page.mouse.up();assert.equal(await page.locator('[data-pos-stub-editor]').count(),0);
+  console.log('PASS a click on the end still opens its editor; the grip opens nothing');
+  await ctx.close();
+
+  /* ── Phone, by touch ───────────────────────────────────────────────────── */
+  ({ctx,page}=await open(true));
+  const g=grip(page,'m');await g.scrollIntoViewIfNeeded();const b=await g.boundingBox();
+  assert.ok(+await g.evaluate(x=>getComputedStyle(x).opacity)>0.4&&b.height>=18,'always shown on a touch screen, and taller: '+JSON.stringify(b));
+  const cdp=await ctx.newCDPSession(page),pt=(x,y)=>[{x:Math.round(x),y:Math.round(y)}],x0=b.x+b.width/2,y0=b.y+b.height/2,scroll=await page.evaluate(()=>[scrollY,document.getElementById('pos-panel-daily')?.scrollTop||0]);
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:pt(x0,y0)});
+  for(let k=1;k<=6;k++)await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:pt(x0,y0+k*5)});
+  await until(page,'m',['10:30 AM','30m','11 AM']);
+  assert.equal(clean(await page.locator('#pos-seam-chip').innerText()),'Writing 9 AM – 10:30 AM · 1h 30m Meetings 10:30 AM – 11 AM · 30m','the chip says both, above the finger');
+  const cb=await page.locator('#pos-seam-chip').boundingBox();assert.ok(cb.y+cb.height<y0+30,'above the finger');
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await page.waitForTimeout(100);
+  assert.deepEqual((await log(page)).slice(0,2),[['w','09:00',90,90],['m',null,30,30]]);
+  assert.equal(await page.locator('#pos-seam-chip').count(),0,'the chip goes');
+  assert.deepEqual(await page.evaluate(()=>[scrollY,document.getElementById('pos-panel-daily')?.scrollTop||0]),scroll,'the page did not scroll');
+  assert.equal(await note(page),'Writing now ends at 10:30 AM (1h 30m); Meetings starts then (30m).');
+  console.log('PASS phone: the grip is always there; a touch drag of 30 px moves the seam to 10:30, both stubs and a chip above the finger say so; saved, no scrolling');
+  await ctx.close();
+  assert.deepEqual(errors,[],'no page errors');
+ }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exit(1);});
