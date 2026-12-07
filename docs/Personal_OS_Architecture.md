@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.87, December 6, 2026 (the seam between two entries, v0.9.135)
+**Revision:** 6.88, December 7, 2026 (the seam beside locked and pinned entries, v0.9.136)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -969,6 +969,23 @@ Premises:
 4. **What it would do is what the day's plan says it does.** On release the whole day is planned again with the two new lengths; if anything other than the two entries would start or end elsewhere (an old locked entry with no start of its own sits where the lengths before it add up to), nothing is saved and the note says which entry would have moved.
 
 The grip (`Stage2Seam`, `src/seam-drag.js`, `src/seam-drag.css`) is rendered by the day list above each row, a small bar centred on the stubs' column straddling the gap between the cards. With a mouse it shows while either card is pointed at; on a touch screen it is always there, faint and taller, and does not scroll the page. While it moves, both stubs show their new start, length and end (`Stage2Seam.use`, read by `Stage2TimeStub`; only those two rows render again), the values that change ringed, both rows in full color even when past; nothing is saved until release. On a touch screen a chip above the finger repeats both entries, which the finger covers: "Writing 9 AM – 10:30 AM · 1h 30m / Meetings 10:30 AM – 11 AM · 30m". Releasing writes both lengths at once (`durationMin`, `requestedDurationMin`; starts and pins untouched) with `stage2PatchDay`, and the note that follows, "Writing now ends at 10:10 AM (1h 10m); Meetings starts then (50m).", can undo it. This day only: like logging together (§11.28), it does not ask about a recurring series. Escape while dragging, or letting go where it started, changes nothing. The grip is a focusable separator ("End of Writing, start of Meetings", its value the time and both lengths): the arrow keys move it by 5 minutes, Enter or leaving it saves, Escape cancels, as in the stub's editors. A click on the end time still opens its editor (§11.17). Test: `tests/seam-drag-browser.cjs` (laptop and phone, by touch).
+
+### 11.36 The seam beside locked and pinned entries (v0.9.136)
+
+Asked for by the owner on 2026-12-07: "If the entry before or after is lock[ed] the drag should still be there but never allow the drag to impinge on the start / end time of the pinned entry." Until then (§11.35) the grip sat only between an entry that is not locked and the next one when that one had no pin. The owner's choices: below a locked entry the entry after starts later and is pinned there, leaving a gap; a pinned entry below is treated as a locked one (its start never moves); and a pin never moves, even one the grip made.
+
+Premises:
+1. **A locked entry keeps its start and end; a pinned entry keeps its start.** The grip never moves them, so each seam moves only what can move and stops where it meets one.
+2. **An entry that follows the one above starts where that one ends.** To start later it needs a start of its own, a pin.
+3. **The entry below keeps its end, so nothing else in the day moves**, checked against the whole day's plan as before.
+
+Four kinds of seam, from the day's plan (`Stage2Seam.pair`, its `mode`):
+- **both**: the entry above is not locked and the one below has no pin (§11.35). The end above and the start below move together.
+- **above**: the entry below is pinned or locked. Only the end above moves, from 5 minutes after its start up to that start, never past it. Up shortens the entry above and leaves a gap; down fills a gap up to the pinned or locked start. An end already cut short by a locked entry can only shorten. A pinned entry pushed later than its pin by the entry above has no grip (the end above is already past its time).
+- **below**: the entry above is locked and the one below follows it. Only the start below moves, down from the locked end to 5 minutes before its own end. The entry below gets shorter, a gap opens after the locked entry, and the entry below is pinned at its new start (premise 2).
+- **None**: locked above and pinned below, or both locked. Nothing can move, so there is no grip, even when the grip itself made that pin. To close such a gap, unpin the entry below with its 📌.
+
+While it moves, only the entry that changes shows new times and is ringed; the pinned or locked one stays as it is. On a touch screen the chip names it with its 🔒 or 📌 ("🔒 Gym 12 PM – 1 PM · 1h"). The grip's label and the note say which kind it is: "End of Meetings (Reading keeps its time)", "Meetings now ends at 10:40 AM (40m); Reading keeps its time (11 AM)."; "Start of Reading (Gym is locked)", "Reading now starts at 1:15 PM (15m), pinned there after the locked Gym." Test: `tests/seam-drag-browser.cjs`.
 
 ## 12. Interface
 
