@@ -1,6 +1,6 @@
 // Review by voice, the pure parts (src/kernel/voice.js): what is said for a card, the check, the ratings and
 // commands, the code word, and where speech starts and stops.
-import {voicePlain,voiceCard,voiceWords,voiceAlike,voiceMatch,voiceCommand,voiceEnd,voiceSegmenter,voiceResample,voiceBack,voicePhrases,voicePlan,VOICE_VERDICTS,voiceClipPack,voiceClipUnpack} from '../src/kernel/voice.js';
+import {voicePlain,voiceCard,voiceWords,voiceAlike,voiceMatch,voiceCommand,voiceEnd,voiceCodeHeard,voiceSegmenter,voiceResample,voiceBack,voicePhrases,voicePlan,VOICE_VERDICTS,voiceClipPack,voiceClipUnpack} from '../src/kernel/voice.js';
 import {ankiTiming} from '../src/kernel/anki.js';
 const results=[];const check=(name,ok,detail='')=>{results.push(!!ok);if(!ok||process.env.VERBOSE)console.log((ok?'PASS ':'FAIL ')+name+(ok?'':'\n  '+detail));};
 const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b),show=x=>JSON.stringify(x);
@@ -62,6 +62,12 @@ check('heard a little off',eq(voiceEnd('it is the mitochondria finale answers'),
 check('not at the end: not yet',voiceEnd('final answer is mitochondria')===null&&voiceEnd('mitochondria')===null);
 check('the code word alone: an empty answer',eq(voiceEnd('Final answer.'),{answer:''}));
 check('another code word',eq(voiceEnd('Paris, over',  'over'),{answer:'Paris'})&&voiceEnd('Paris final answer','over')===null);
+// Since v0.9.140 only whether the code word was said matters, in the last seconds Whisper wrote.
+check('code word heard alone, and after thinking aloud',voiceCodeHeard('Final answer.')&&voiceCodeHeard('hmm I think it is the mitochondria, final answer'));
+check('code word heard a little off',voiceCodeHeard('finale answers')&&voiceCodeHeard('Final Answer!'));
+check('code word before what Whisper adds after a short phrase',voiceCodeHeard('Final answer. Thank you.')&&voiceCodeHeard('ondria final answer you'));
+check('no code word: thinking aloud goes on',!voiceCodeHeard('the answer is final')&&!voiceCodeHeard('final, hmm, the answer')&&!voiceCodeHeard('')&&!voiceCodeHeard('answer'));
+check('another code word',voiceCodeHeard('Paris. Over.','over')&&!voiceCodeHeard('Paris final answer','over'));
 
 // 6. Where speech starts and stops: 48 kHz, quiet room noise, a word, a pause to think, more words, silence.
 const RATE=48000,ms=x=>Math.round(RATE*x/1000);let seed=7;const rnd=()=>((seed=(seed*16807)%2147483647)/2147483647)-0.5;
@@ -87,7 +93,7 @@ check('a shorter pause (a rating) cuts at 450 ms',got.length===2&&seg.silenceMs=
 // 7. What is read after the answer, and the fixed phrases.
 c=voiceCard('The {{c1::mitochondria}} makes ATP.',1,'Inner membrane');
 check('read back: the sentence, the answer, or the sentence and the extra',eq([voiceBack(c),voiceBack(c,'answer'),voiceBack(c,'extra')],['The mitochondria makes ATP.','mitochondria.','The mitochondria makes ATP.\nInner membrane']));
-check('fixed phrases: the short cue, the first instructions with the code word',voicePhrases('over').start==='Review by voice.'&&voicePhrases('over').intro.includes('“over”')&&VOICE_VERDICTS.right==='Right.');
+check('fixed phrases: the short cue, the first instructions with the code word and the tap',voicePhrases('over').start==='Review by voice.'&&voicePhrases('over').intro.includes('say “over”, or tap the screen')&&VOICE_VERDICTS.right==='Right.');
 
 // 8. What to make ahead: every top-level deck's due cards, today then tomorrow, each once.
 {const crt=Date.UTC(2026,0,1,9)/1000,meta={crt,creationOffset:new Date(crt*1000).getTimezoneOffset(),rollover:4},now=new Date(2026,11,6,8).getTime(),day=ankiTiming(meta.crt,meta.creationOffset,now,4).daysElapsed;

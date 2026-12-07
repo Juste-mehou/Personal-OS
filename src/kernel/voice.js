@@ -8,7 +8,11 @@
       step knows its few words. A phrase that matches nothing expected is not guessed at.
    3. The owner's cards are clozes with atomic deletions, so checking is word by word, by spelling and by
       sound, with no language model.
-   4. An answer ends with the code word, never with a pause: the owner may stop to think. */
+   4. An answer ends with the code word, never with a pause: the owner may stop to think.
+
+   Since v0.9.140 (the owner's choice of 2026-12-07, "I decide if I know it or not") the loop no longer checks
+   the answer: it listens only for the code word (voiceCodeHeard) or a tap, reads the answer, and takes the
+   rating. voiceMatch, voiceEnd and VOICE_VERDICTS stay here, tested, for when checking comes back. */
 import { ankiParseCloze, ankiBuildQueue, ankiTiming, ankiDeckParents } from './anki.js';
 
 const VOICE_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
@@ -49,7 +53,7 @@ export function voiceBack(c, mode = 'sentence') {
 // The instructions of the very first session name the code word.
 export const VOICE_VERDICTS = { right: 'Right.', close: 'Close.', wrong: 'Not quite.', unclear: 'I did not catch an answer.', pass: '' };
 export function voicePhrases(code = 'final answer') {
-  return { start: 'Review by voice.', intro: `Review by voice. After each question, say your answer, then “${code}”. Then rate it: again, hard, good, or easy.`,
+  return { start: 'Review by voice.', intro: `Review by voice. After each question, say “${code}”, or tap the screen, and I will read the answer. Then rate it: again, hard, good, or easy.`,
     image: 'Image card. Look at the screen.', done: 'Done for now.', rateAgain: 'Again, hard, good, or easy?', noExtra: 'This card has no extra.' };
 }
 
@@ -187,6 +191,17 @@ export function voiceEnd(said, code = 'final answer') {
   let drop = c.length, cut = words.length;
   while (drop > 0 && cut > 0) { cut--; if (voiceWords(words[cut]).length) drop--; }
   return { answer: words.slice(0, cut).join(' ').replace(/[\s,;:.]+$/, '') };
+}
+
+// Was the code word said (v0.9.140)? `said` is what Whisper wrote of the last few seconds before a pause, so
+// the code word may be anywhere in it: a word cut at the start of those seconds, or "Thank you." that Whisper
+// adds after a short phrase, must not hide it. Each of its words heard a little off ("final answers",
+// "finale answer"), in order and next to each other.
+export function voiceCodeHeard(said, code = 'final answer') {
+  const c = voiceWords(code), w = voiceWords(said);
+  if (!c.length || w.length < c.length) return false;
+  for (let i = 0; i + c.length <= w.length; i++) if (c.every((x, j) => voiceAlike(w[i + j], x) >= 0.75)) return true;
+  return false;
 }
 
 // Kept speech sent between the owner's devices (v0.9.134): IMA ADPCM, 4 bits a sample, a quarter of 16-bit

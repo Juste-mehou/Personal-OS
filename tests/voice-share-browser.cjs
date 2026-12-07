@@ -89,7 +89,7 @@ async function storage(route){
    await p.page.waitForFunction(n=>PersonalOSAnki.Session.active?.done>n||!PersonalOSVoiceReview.active,i);}
   await p.page.waitForFunction(()=>!PersonalOSVoiceReview.active,null,{timeout:15000});
   const spoken=await p.page.evaluate(()=>__spoken.slice());
-  assert.ok(spoken.includes('Review by voice. After each question, say your answer, then “final answer”. Then rate it: again, hard, good, or easy.')&&spoken.includes('Right.')&&spoken.includes('Done for now.'),JSON.stringify(spoken));
+  assert.ok(spoken.includes('Review by voice. After each question, say “final answer”, or tap the screen, and I will read the answer. Then rate it: again, hard, good, or easy.')&&spoken.includes('The mitochondria makes ATP.')&&spoken.includes('Done for now.'),JSON.stringify(spoken));
   assert.ok(!spoken.includes('ASKED'),'no download question');
   assert.deepEqual(await p.page.evaluate(()=>[__made.length,__loads,PersonalOSSpeech.last.engine,PersonalOSSpeech.last.kept===PersonalOSSpeech.last.pieces]),[0,0,'kokoro',true],'all from the store, in Kokoro\'s voice, Kokoro never loaded');
   assert.deepEqual(p.errors,[]);await p.ctx.close();

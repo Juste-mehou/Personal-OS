@@ -8,8 +8,6 @@
 @media (prefers-reduced-motion:reduce){.vr-dot{animation:none!important}}
 .vr-status{color:var(--text2,inherit)}
 .vr-heard{color:var(--text,inherit);font-style:italic;overflow-wrap:anywhere}
-.vr-verdict{flex:none;font-weight:600;padding:1px 8px;border-radius:999px;border:1px solid currentColor;font-size:13px}
-.vr-right{color:#2f7d32}.vr-close{color:#9a6a00}.vr-wrong,.vr-unclear{color:#b3372e}.vr-pass{color:var(--text2,#777)}
 .vr-problem{color:#b3372e;flex-basis:100%}
 .vr-question{flex-basis:100%}
 .vr-actions{display:flex;gap:6px;margin-left:auto}
