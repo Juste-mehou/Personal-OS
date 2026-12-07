@@ -35,6 +35,9 @@ const server=http.createServer((req,res)=>{
   await page.goto('file://'+path.resolve(__dirname,'../dist/test.html'));
   const ready=()=>page.waitForFunction(()=>window.PersonalOSDictation&&window.PersonalOSWriting&&(()=>{try{return !!stage2Test.app();}catch{return false;}})());await ready();
   await page.evaluate(async ({t,s})=>{const app=stage2Test.app(),today=new Date().toLocaleDateString('en-CA');app.set('taxonomy',t);
+   /* The day starts at midnight here, so the calendar day is the app's day at any hour the test runs (CI runs in UTC,
+      and between midnight and the usual 06:30 start the day view still showed the day before). */
+   app.set('settings',{...stage2Test.repository.read('settings'),dayStart:'00:00'});
    app.set('log:'+today,[{id:'gym-1',activityId:'gym',startTime:'10:00',durationMin:45,requestedDurationMin:45,locked:false,pending:false,cost:null,loggedAt:today+'T15:00:00.000Z',note:'Legs'},
     {id:'w-1',activityId:'writing',startTime:'11:00',durationMin:30,requestedDurationMin:30,locked:false,pending:false,cost:null,loggedAt:today+'T15:00:00.000Z',note:null}]);
    app.set('log-index',[today]);localStorage.setItem('pos:dictation:v1',JSON.stringify(s));await stage2Test.repository.flush();},{t:TAX,s:settings});
