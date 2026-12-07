@@ -43,14 +43,14 @@ const DECK=['#separator:tab','#notetype:Cloze','#deck:Bio','The {{c1::mitochondr
   let t=await open();const {page}=t;await t.anki();
   await t.until(/^Voice ready: today 3 of 3 cards, tomorrow 0 of 0\.$/);
   const first=await made(page);
-  for(const p of ['Review by voice.','Image card.','Look at the screen.','Done for now.','Again, hard, good, or easy?','Right.','Close.','Not quite.','I did not catch an answer.'])assert.ok(first.includes(p),'the fixed phrase "'+p+'" is made: '+JSON.stringify(first));
-  const fixedAt=first.indexOf('Not quite.'),cardsAt=first.indexOf('The blank makes ATP.');
+  for(const p of ['Review by voice.','Image card.','Look at the screen.','Done for now.','Again, hard, good, or easy?','This card has no extra.'])assert.ok(first.includes(p),'the fixed phrase "'+p+'" is made: '+JSON.stringify(first));
+  const fixedAt=first.indexOf('This card has no extra.'),cardsAt=first.indexOf('The blank makes ATP.');
   assert.ok(fixedAt>=0&&cardsAt>fixedAt,'the fixed phrases first, then the cards');
   for(const p of ['The blank makes ATP.','The mitochondria makes ATP.','Blood is pumped by the blank.','Blood is pumped by the heart.'])assert.ok(first.includes(p),'"'+p+'" is made');
   assert.ok(!first.some(x=>/ribosome/.test(x)),'an image card has nothing of its own to say');
   assert.equal(new Set(first).size,first.length,'nothing is made twice');
   const kept=await page.evaluate(()=>PersonalOSSpeech.clipStats());
-  assert.ok(kept.count===first.length&&kept.fixed>=9,'all kept, the phrases for good: '+JSON.stringify(kept));
+  assert.ok(kept.count===first.length&&kept.fixed>=6,'all kept, the phrases for good: '+JSON.stringify(kept));
   console.log('PASS computer: the line under the decks counts the cards due today and tomorrow; the phrases every session says, then each card, are made on their own and kept');
 
   /* (2) A session: everything from the store, with Kokoro unloaded. */
@@ -66,10 +66,10 @@ const DECK=['#separator:tab','#notetype:Cloze','#deck:Bio','The {{c1::mitochondr
    await page.waitForFunction(n=>PersonalOSAnki.Session.active?.done>n||!PersonalOSVoiceReview.active,i);}
   await page.waitForFunction(()=>!PersonalOSVoiceReview.active,null,{timeout:15000});
   const spoken=await page.evaluate(()=>__spoken.slice());
-  assert.ok(spoken.includes('The mitochondria makes ATP.')&&spoken.includes('Right.'),JSON.stringify(spoken));
+  assert.ok(spoken.includes('The mitochondria makes ATP.')&&!spoken.includes('Right.'),JSON.stringify(spoken));
   assert.deepEqual(await made(page),[],'nothing was made during the session: every word came from the store');
   assert.equal(await page.evaluate(()=>__loads),0,'Kokoro was not even loaded');
-  console.log('PASS a session plays every question, verdict and answer from the store: Kokoro is not loaded and makes nothing');
+  console.log('PASS a session plays every question and answer from the store: Kokoro is not loaded and makes nothing');
 
   /* (3) An edited card is made again, and only it. (5) Tomorrow: a card due tomorrow. */
   await page.evaluate(()=>{PersonalOSSpeech._test.Engine.__ready=true;__made.length=0;const m=PersonalOSAnki.model(),n=[...m.notes.values()].find(n=>/heart/.test(n.text));
