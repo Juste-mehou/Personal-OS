@@ -13,13 +13,14 @@
 // remake it, another voice does; Spirit › Settings › Read aloud says how long the last reading took to start.
 // (10) Kept speech (v0.9.133): what was read once plays from the store with no model, even when Kokoro is not
 // loaded or not downloaded; a changed sentence is made anew, the unchanged ones are not; another voice or speed
-// is made anew; the settings say how much is kept, and Clear empties it.
+// is made anew; the settings say how much is kept, and Clear empties it. (11) From the cursor (v0.9.141): the word at
+// the cursor to the end, lines kept; waits counted; the rest made ahead from the cursor in a pause.
 const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');
 const node=(id,label,bucket,level,...children)=>({id,label,bucket,color:'#378ADD',level,archived:false,children});
 const TAX=[node('work','Work','work',0,node('writing','Writing','work',1)),node('self','Self','self',0,node('gym','Exercise','self',1)),node('overhead','Overhead','overhead',0)];
 (async()=>{
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--disable-gpu','--autoplay-policy=no-user-gesture-required']});
- async function open(opts={viewport:{width:1280,height:900}}){
+ async function open(opts={viewport:{width:1280,height:900}},{busyHold}={}){
   const ctx=await browser.newContext(opts),page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
   await page.goto('file://'+path.resolve(__dirname,'../dist/test.html'));
   const ready=()=>page.waitForFunction(()=>window.PersonalOSSpeech&&window.PersonalOSDictation&&(()=>{try{return !!stage2Test.app();}catch{return false;}})());await ready();
@@ -28,6 +29,7 @@ const TAX=[node('work','Work','work',0,node('writing','Writing','work',1)),node(
   await page.evaluate(async t=>{const app=stage2Test.app(),today=stage2Test.Kernel.deviceLogicalToday(stage2Test.repository.read('settings')?.dayStart);app.set('taxonomy',t);
    app.set('log:'+today,[{id:'gym-1',activityId:'gym',startTime:'10:00',durationMin:45,requestedDurationMin:45,locked:false,pending:false,cost:null,loggedAt:today+'T15:00:00.000Z',note:'Legs'}]);
    app.set('log-index',[today]);localStorage.setItem('pos:dictation:v1',JSON.stringify({engine:'device'}));await stage2Test.repository.flush();},TAX);
+  if(busyHold)await page.evaluate(h=>localStorage.setItem('pos:busy:lab',JSON.stringify({holdMs:h})),busyHold);
   await page.reload();await ready();await page.waitForTimeout(600);
   /* Kokoro, stood in: each piece is a short tone; what was asked is recorded. */
   await page.evaluate(()=>{const E=PersonalOSSpeech._test.Engine;window.__made=[];window.__delay=20;window.__len=0.25;
@@ -185,6 +187,38 @@ const TAX=[node('work','Work','work',0,node('writing','Writing','work',1)),node(
   assert.deepEqual(await t.page.evaluate(()=>PersonalOSSpeech.clipStats()),{count:0,bytes:0,fixed:0});
   assert.deepEqual(t.errors,[]);await t.ctx.close();
   console.log('PASS kept speech: what was read once plays at once from the store, with no model and no question; a changed sentence or another speed is made anew; the settings show it and Clear empties it');
+
+  /* (11) From the cursor (v0.9.141): with nothing selected, from the word at the cursor to the end, lines kept; at
+     the start or the end, everything. Where speech is made slower than it is spoken, the reading counts its waits;
+     made ahead from the cursor while the owner pauses, the same reading waits for nothing. */
+  t=await open(undefined,{busyHold:400});
+  assert.deepEqual(await t.page.evaluate(()=>{const f=PersonalOSSpeech._test.fromCaret;return [f('Hello world. Bye.',8),f('Hello world. Bye.',0),f('Hello world. Bye. ',17),f('Hello world. Bye.',6)];}),
+   ['world. Bye.','Hello world. Bye.','Hello world. Bye. ','world. Bye.'],'from the word at the cursor; everything at the start or the end');
+  await t.page.evaluate(()=>{PersonalOSSpeech._test.Engine.__ready=true;PersonalOSSpeech.save({modelReady:true});});
+  await longNotes(t.page);await t.page.keyboard.type('One fish. Two fish.');await t.page.keyboard.press('Enter');await t.page.keyboard.type('Red fish. Blue fish');
+  const label=()=>t.page.evaluate(()=>document.querySelector('.pos-dict-read')?.getAttribute('aria-label'));
+  await t.page.waitForFunction(()=>document.querySelector('.pos-dict-read')?.getAttribute('aria-label')==='Read aloud');
+  await t.page.keyboard.press('Control+Home');for(let i=0;i<11;i++)await t.page.keyboard.press('ArrowRight');
+  await t.page.waitForFunction(()=>document.querySelector('.pos-dict-read')?.getAttribute('aria-label')==='Read aloud from the cursor');
+  await t.page.evaluate(()=>{__made.length=0;__delay=600;});await t.speaker.click();await t.until('reading');await t.until('idle');
+  assert.deepEqual(await t.page.evaluate(()=>__made.map(x=>x.text)),['Two fish.','Red fish.','Blue fish'],'from "Two", the new line kept as a break');
+  const slow=await t.page.evaluate(()=>PersonalOSSpeech.last);assert.ok(slow.waits>=1&&slow.waited>0,'made slower than spoken: it waited before a sentence '+JSON.stringify(slow));
+  assert.equal(await t.page.evaluate(()=>getSelection().anchorOffset),11,'the cursor stays where it was (after the "T" of "Two")');
+  await t.page.keyboard.press('Control+Home');await t.page.waitForFunction(()=>document.querySelector('.pos-dict-read')?.getAttribute('aria-label')==='Read aloud');
+  /* Made ahead: Clear, put the cursor on "Red", and pause (the busy minute is 0.4 s here). */
+  await forget(t.page);await t.page.evaluate(()=>{__made.length=0;localStorage.removeItem('pos:speech:lab');});
+  await t.page.keyboard.press('ArrowDown');await t.page.keyboard.press('Home');
+  await t.page.waitForFunction(()=>__made.length>=2,null,{timeout:10000});await t.page.waitForTimeout(700);
+  assert.deepEqual(await t.page.evaluate(()=>__made.map(x=>x.text)),['Red fish.','Blue fish'],'the rest of the text from the cursor is made while the owner pauses, and nothing before it');
+  await t.page.evaluate(()=>{__made.length=0;});await t.speaker.click();await t.until('reading');await t.until('idle');
+  assert.deepEqual(await t.page.evaluate(()=>[__made.length,PersonalOSSpeech.last.kept,PersonalOSSpeech.last.waits]),[0,2,0],'the reading made nothing and waited for nothing');
+  /* Spirit › Settings › Read aloud says so for a reading that waited. */
+  await t.page.evaluate(()=>PersonalOSSpeech.save({lastReading:{...PersonalOSSpeech.last,kept:0,speed:0.42,waits:2,waited:1.3}}));
+  {const dlg=t.page.locator('.activity-note-editor');await dlg.getByRole('button',{name:'Close activity editor'}).click();await dlg.waitFor({state:'detached'});}
+  await t.page.evaluate(()=>PersonalOSSpirit.open('settings'));
+  await t.page.waitForFunction(()=>/speech is made at 0\.42× real time on the processor, so it waited 2 times before a sentence \(1\.3 s in all\)\./.test(document.querySelector('[data-pos-speech-last]')?.textContent||''));
+  assert.deepEqual(t.errors,[]);await t.ctx.close();
+  console.log('PASS from the cursor: the word at the cursor to the end, lines kept, the cursor left in place; waits counted when speech is made slower than spoken; made ahead from the cursor in a pause, the reading waits for nothing');
 
   /* (8) Phone. */
   t=await open({viewport:{width:390,height:844},isMobile:true,hasTouch:true});

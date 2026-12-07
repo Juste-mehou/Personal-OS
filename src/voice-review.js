@@ -258,7 +258,8 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
    if(!this.takes()||run)return false;
    if(this.job){if(!tap||this.job.tap&&!this.job.cancelled)return false;
     if(!this.job.cancelled&&(this.job.making||S().modelReady)){this.job.tap=true;if(this.paused)save({paused:false});this.paint();return true;}
-    this.job.cancelled=true;await this.job.done;if(this.job||run)return false;}
+    /* The run before must end first (its piece is finished): a Pause pressed meanwhile wins (v0.9.141). */
+    const asked=Date.now();this.job.cancelled=true;await this.job.done;if(this.job||run||this.pausedAt>=asked)return false;}
    if(tap){if(this.paused)save({paused:false});}
    else if(settings().prep!=='auto'||this.paused)return false;
    const plan=this.plan();if(!plan)return false;
@@ -287,7 +288,7 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
    finally{if(this.job===job)this.job=null;this.state=null;finished();}
    this.counts=await this.count().catch(()=>null);this.paint();return true;},
   /* Pause: the run stops (a piece being made is finished first) and nothing starts on its own until Start. */
-  pause(){save({paused:true});if(this.job)this.job.cancelled=true;this.paint();},
+  pause(){this.pausedAt=Date.now();save({paused:true});if(this.job)this.job.cancelled=true;this.paint();},
   /* The run stops, without pausing (set to "Only when I press Start", nothing starts on its own anyway). */
   stop(){if(this.job)this.job.cancelled=true;},
   /* Look again (counts, and start if allowed): every 10 minutes on a computer; on a phone each minute while the

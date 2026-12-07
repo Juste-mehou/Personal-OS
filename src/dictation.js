@@ -230,7 +230,7 @@ const PersonalOSDictation=window.PersonalOSDictation=(()=>{
   root.addEventListener('click',e=>{const b=e.target.closest('button');if(b&&e.detail===0)act(b.dataset.act);});}
  function render(){
   const state=job?.state||'idle';root.dataset.state=state;root.toggleAttribute('data-long',['error','ask','pending','closed','voice-ask'].includes(state));let kids;
-  if(state==='idle'){const who=field&&speech()?.selected(field)?'Read the selection aloud':'Read aloud';
+  if(state==='idle'){const who=readLabel(field);
    kids=[readOn(field)?el('button',{type:'button',class:'pos-dict-read','data-act':'read','aria-label':who,title:who,html:SPEAKER}):null,
     micOn()?el('button',{type:'button',class:'pos-dict-mic','data-act':pending?'pending':'start','aria-label':pending?'Speak instead of typing (an earlier recording is waiting)':'Speak instead of typing',title:pending?'An earlier recording is waiting':'Speak instead of typing',html:SVG}):null,micOn()&&pending?el('span',{class:'pos-dict-dot','aria-hidden':'true'}):null];}
   else if(state==='reading')kids=job.speaking?[el('span',{class:'pos-dict-wave','aria-hidden':'true'},el('i'),el('i'),el('i')),el('span',{class:'pos-dict-msg',role:'status'},'Reading'),btn('■','stop-read',{'aria-label':'Stop reading',title:'Stop reading (Escape)'})]
@@ -278,7 +278,9 @@ const PersonalOSDictation=window.PersonalOSDictation=(()=>{
   const ms=Date.now()-job.started;set({...job,state:'working'});
   const blob=await job.rec.stop(),clip={id:'clip-'+Date.now().toString(36),blob,ms,at:new Date().toISOString()};
   job.clip=clip;await keep(clip);await write();}
- /* Read the selection, or the whole field. Called in the tap (a phone plays sound only after one). */
+ /* Read the selection, else from the cursor to the end, else the whole field (v0.9.141). Called in the tap (a phone
+    plays sound only after one); pressing 🔊 keeps the cursor where it was. */
+ const readLabel=el=>({selection:'Read the selection aloud',cursor:'Read aloud from the cursor'}[speech()?.readsFrom?.(el)]||'Read aloud');
  function read(){
   const target=field;if(!target||!speech())return;const text=speech().textOf(target);
   if(!text.trim())return said('Nothing to read here.');
@@ -337,11 +339,20 @@ const PersonalOSDictation=window.PersonalOSDictation=(()=>{
 
  /* Following the cursor. */
  /* Ahead of the 🔊 (v0.9.124): when an editor gets the cursor, and when the owner pauses in it, the reading
-    voice gets ready (PersonalOSSpeech.warm: loads Kokoro if it was downloaded before, makes the first piece). */
- let aheadT=0;
- function ahead(ms){clearTimeout(aheadT);aheadT=setTimeout(()=>{aheadT=0;if(job||!field||!readOn(field))return;try{speech().warm(speech().textOf(field)).catch(()=>{});}catch{}},ms);}
+    voice gets ready (PersonalOSSpeech.warm: loads Kokoro if it was downloaded before, makes the first piece).
+    Then (v0.9.141) the rest of what the 🔊 would read, from the cursor, is made too, so a reading does not wait
+    before each sentence where Kokoro is slower than speech: only while the owner is not using the OS (the same
+    minute as Anki's preparing, PersonalOSBusy), up to about 3 minutes of speech on a phone and 12 elsewhere;
+    a new cursor, other text, or leaving the editor starts it again or ends it. */
+ let aheadT=0,aheadRun=0;
+ const AHEAD_CHARS=()=>matchMedia('(pointer:coarse)').matches?3000:12000;
+ function ahead(ms){clearTimeout(aheadT);aheadT=setTimeout(()=>{aheadT=0;if(job||!field||!readOn(field))return;
+  const run=++aheadRun,el=field,gone=()=>run!==aheadRun||field!==el;let text='';try{text=speech().textOf(el);}catch{return;}
+  const busy=()=>!!window.PersonalOSBusy?.active?.()||document.hidden||!!job;
+  /* warm says whether Kokoro is here and ready ahead is on (no download, no other voice). */
+  speech().warm(text).then(ok=>ok&&text.trim()&&!gone()?speech().prepare([text],{limit:AHEAD_CHARS(),pause:busy,cancel:gone}):null).catch(()=>{});},ms);}
  function focusin(e){const t=host(e.target);if(!writable(t))return;field=t;if(!job)show();else anchor();if(readOn(t))ahead(800);}
- function focusout(){setTimeout(()=>{const a=host(document.activeElement);if(writable(a)){field=a;}else if(!root?.contains(document.activeElement))field=null;if(!job)show();},0);}
+ function focusout(){setTimeout(()=>{const a=host(document.activeElement);if(writable(a)){field=a;}else if(!root?.contains(document.activeElement)){field=null;aheadRun++;}if(!job)show();},0);}
  async function boot(){
   document.addEventListener('focusin',focusin,true);document.addEventListener('focusout',focusout,true);
   document.addEventListener('keydown',e=>{if(e.key!=='Escape')return;
@@ -350,7 +361,7 @@ const PersonalOSDictation=window.PersonalOSDictation=(()=>{
   addEventListener('scroll',soon,true);addEventListener('resize',soon);visualViewport?.addEventListener('resize',soon);visualViewport?.addEventListener('scroll',soon);
   /* Typing moves the caret too: only a shown 🔊 is looked at, and only its label changes. */
   document.addEventListener('selectionchange',()=>{const b=!job&&root&&!root.hidden?root.querySelector('.pos-dict-read'):null;if(!b||!field)return;ahead(1500);
-   const who=speech()?.selected(field)?'Read the selection aloud':'Read aloud';if(b.getAttribute('aria-label')!==who){b.setAttribute('aria-label',who);b.title=who;}});
+   const who=readLabel(field);if(b.getAttribute('aria-label')!==who){b.setAttribute('aria-label',who);b.title=who;}});
   try{const kept=(await clips('all'))||[];kept.sort((a,b)=>a.at<b.at?1:-1);pending=kept[0]||null;}catch{}
   const a=host(document.activeElement);if(writable(a))field=a;
   if(field)show();}
