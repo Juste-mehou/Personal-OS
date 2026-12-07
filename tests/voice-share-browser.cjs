@@ -36,7 +36,7 @@ async function storage(route){
  async function open(opts,{kokoro,signedIn=true,lab={}}){
   const ctx=await browser.newContext({...opts,timezoneId:'America/New_York'}),page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
   await ctx.route(URL_+'/storage/v1/**',storage);await ctx.route(URL_+'/rest/v1/**',r=>r.fulfill({status:503,body:'{}'}));await ctx.route(URL_+'/auth/v1/**',r=>r.fulfill({status:503,body:'{}'}));
-  await ctx.addInitScript(lab=>{localStorage.setItem('pos:voice-review:lab',JSON.stringify({noMic:true,prepFirst:300000,prepAfter:300,...lab}));},lab);
+  await ctx.addInitScript(lab=>{localStorage.setItem('pos:voice-review:lab',JSON.stringify({noMic:true,prepFirst:300000,prepAfter:300,...lab}));localStorage.setItem('pos:busy:lab',JSON.stringify({holdMs:200}));},lab);
   await page.goto(app);await page.waitForFunction(()=>window.PersonalOSAnki&&window.PersonalOSVoiceReview&&stage2Test.sync&&document.querySelector('.ak-launcher')&&!document.getElementById('pos-workspace-chrome').dataset.opening);
   await page.evaluate(async({deck,kokoro,signedIn,url,owner})=>{
    const E=PersonalOSSpeech._test.Engine;window.__made=[];window.__loads=0;

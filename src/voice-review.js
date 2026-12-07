@@ -20,9 +20,10 @@
       once and kept on the device (PersonalOSSpeech's store), so the second time a card comes it plays at
       once. The fixed phrases (the start, the verdicts, the prompts) are kept for good. Every card due today
       and tomorrow, in every deck, is made ahead (Prep): on a computer whenever the OS is open and the owner
-      is not typing, overnight included; on a phone while the Anki tab is open. Keys are the words
-      themselves, so an edited card is simply made again. Not during a session: Whisper and Kokoro would
-      share the processor, and the answer would come later. */
+      is not using it (v0.9.138: a minute after their last key, click, tap or drag), overnight included; on a
+      phone while the Anki tab is open. Start runs it even while the owner works; Pause holds it until Start.
+      Keys are the words themselves, so an edited card is simply made again. Not during a session: Whisper
+      and Kokoro would share the processor, and the answer would come later. */
 const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
  const KEY='pos:voice-review:v1',LAB='pos:voice-review:lab';
  const DEFAULTS={code:'final answer',readBack:'sentence',language:'en',introduced:false,prep:'auto'};
@@ -197,7 +198,9 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
 
  /* ---- Prepare ahead (v0.9.133): every card due today and tomorrow, said once and kept. ---- */
  const phone=()=>{try{return matchMedia('(pointer: coarse)').matches&&Math.min(screen.width,screen.height)<700;}catch{return false;}};
- const Prep={job:null,state:null,counts:null,last:null,held:false,timer:0,line:null,
+ /* The owner is doing something in the OS (src/busy.js): a key, an input, a click, a tap or a drag in the last minute. */
+ const busy=()=>{try{return !!window.PersonalOSBusy?.active();}catch{return false;}};
+ const Prep={job:null,state:null,counts:null,last:null,timer:0,line:null,
   /* What every session may say, kept for good. */
   fixed(){const p=say_();return [p.start,p.intro,p.image,p.done,p.rateAgain,p.noExtra,VERDICT.right,VERDICT.close,VERDICT.wrong,VERDICT.unclear];},
   plan(){const m=A()?.model?.();if(!m?.meta||!m.cards?.length)return null;
@@ -212,42 +215,59 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
   /* A phone takes what the computer prepared whenever it is signed in (that is what the owner prepared it for). */
   takes(){const sp=S();return this.usable()||phone()&&!!sp&&!lab()?.noPrep&&sp.settings().engine==='kokoro'&&!!sp.signedIn;},
   onAnki(){const h=A()?.ui?.host;return !!h&&h.isConnected&&h.offsetParent!==null;},
-  /* Why it waits now, if it does: a session (Whisper and Kokoro would share the processor), typing, and on a
-     phone a hidden page or another tab (a computer goes on, overnight included). */
-  waiting(tap){if(run)return 'during a review';if(tap)return '';try{if(PersonalOSWriting.active())return 'while you type';}catch{}
-   if(phone()&&(document.hidden||!this.onAnki()))return 'while the Anki tab is closed';return '';},
+  /* Paused by the owner (v0.9.138): nothing runs here on its own until Start, a reload included. */
+  get paused(){return !!settings().paused;},
+  /* Why speech may not be made here now, so a run does not start making it: a session (Whisper and Kokoro would
+     share the processor), and on a phone a hidden page or another tab (a computer goes on, overnight included). */
+  blocked(){if(run)return 'during a review';if(phone()&&(document.hidden||!this.onAnki()))return 'while the Anki tab is closed';return '';},
+  /* Why it waits now, before the next piece, if it does: the above; the owner using the OS (v0.9.138: a minute
+     after their last key, click, tap or drag, Spirit's window included); typing (the cursor still in a field,
+     or dictating). A run started with Start goes on while the owner works; only a session stops it. */
+  waiting(tap){if(run)return 'during a review';if(tap)return '';const b=this.blocked();if(b)return b;
+   if(busy())return 'while you use the OS';try{if(PersonalOSWriting.active())return 'while you type';}catch{}return '';},
   missing(){const c=this.counts;return !c||c.today.ready<c.today.total||c.tomorrow.ready<c.tomorrow.total;},
-  /* Automatically (when allowed), or on a tap, which may download Kokoro. Three steps (v0.9.134): take what
-     another device prepared (any device, signed in); make what is still missing (a computer, a tap, or a phone
-     that already has Kokoro, never while waiting); send what this computer made to the phone. */
+  /* Automatically (when allowed and not paused), or on Start, which may download Kokoro. Three steps (v0.9.134):
+     take what another device prepared (any device, signed in); make what is still missing (a computer, Start, or
+     a phone that already has Kokoro, never during a session); send what this computer made to the phone. Making
+     and sending wait while the owner uses the OS (v0.9.138), so a run that starts then waits and goes on a
+     minute after they stop; taking does not wait (a phone needs it before a session, and it is light).
+     Start during a run that waits makes that run go on while the owner works. */
   async start({tap=false}={}){
-   if(this.job||!this.takes()||run)return false;if(tap)this.held=false;
-   if(!tap&&(settings().prep!=='auto'||this.held))return false;
+   if(!this.takes()||run)return false;
+   if(this.job){if(!tap||this.job.tap&&!this.job.cancelled)return false;
+    if(!this.job.cancelled&&(this.job.making||S().modelReady)){this.job.tap=true;if(this.paused)save({paused:false});this.paint();return true;}
+    this.job.cancelled=true;await this.job.done;if(this.job||run)return false;}
+   if(tap){if(this.paused)save({paused:false});}
+   else if(settings().prep!=='auto'||this.paused)return false;
    const plan=this.plan();if(!plan)return false;
    const texts=[...this.fixed(),...plan.cards.flatMap(c=>c.texts)];
-   const job={cancelled:false,tap};this.job=job;this.state={left:null,made:0};this.last=null;this.paint();
-   const opts={pause:()=>!!this.waiting(tap),cancel:()=>job.cancelled,onProgress:p=>{this.state={...this.state,...p};this.paint();}};
+   let finished;const job={cancelled:false,tap,making:false,done:new Promise(ok=>{finished=ok;})};
+   this.job=job;this.state={left:null,made:0};this.last=null;this.paint();
+   const opts={pause:()=>!!this.waiting(job.tap),cancel:()=>job.cancelled,onProgress:p=>{this.state={...this.state,...p};this.paint();}};
    let made=0,stopped=null;
    try{
     if(S().signedIn&&!document.hidden){this.state={taking:0};this.paint();
      const d=await S().shareDown(texts,{cancel:opts.cancel,onProgress:p=>{this.state={taking:p.got};this.paint();}});
      this.share={...this.share,got:d.got,matched:d.matched,at:Date.now(),setup:d.stopped==='needs-setup',other:d.onServer>=20&&d.matched===0};
      if(d.got)this.counts=await this.count().catch(()=>this.counts);}
-    const mayMake=tap||this.usable()&&!this.waiting()&&(!phone()||S().modelReady);
-    if(mayMake&&!job.cancelled&&(tap||this.missing())){
-     if(tap&&!S().modelReady){this.state={loading:0};this.paint();await S().load(v=>{this.state={loading:v||0};this.paint();});}
+    const mayMake=job.tap||this.usable()&&!this.blocked()&&(!phone()||S().modelReady);
+    if(mayMake&&!job.cancelled&&(job.tap||this.missing())){job.making=true;
+     if(job.tap&&!S().modelReady){this.state={loading:0};this.paint();await S().load(v=>{this.state={loading:v||0};this.paint();});}
      this.state={left:null,made:0};this.paint();
      let r=await S().prepare(this.fixed(),{...opts,fixed:true});made=r.made;
      if(!r.stopped){r=await S().prepare(texts,opts);made+=r.made;}stopped=r.stopped==='cancelled'?null:r.stopped;}
     if(!phone()&&S().signedIn&&!job.cancelled){this.state={sending:true};this.paint();
-     const u=await S().shareUp(texts,{cancel:opts.cancel});this.share={...this.share,sent:(u.sent||0),setup:u.stopped==='needs-setup',upAt:Date.now()};
+     const u=await S().shareUp(texts,{cancel:opts.cancel,pause:opts.pause});this.share={...this.share,sent:(u.sent||0),setup:u.stopped==='needs-setup',upAt:Date.now()};
      /* Once a day: pieces no longer planned, older than two days, deleted from the server. */
      const day=new Date().toDateString();if(!u.stopped&&localStorage.getItem('pos:voice-share:pruned')!==day){await S().sharePrune(texts);try{localStorage.setItem('pos:voice-share:pruned',day);}catch{}}}
     this.last={at:Date.now(),made,stopped};}
    catch(e){this.last={at:Date.now(),made,stopped:String(e?.message||e)};}
-   finally{if(this.job===job)this.job=null;this.state=null;}
+   finally{if(this.job===job)this.job=null;this.state=null;finished();}
    this.counts=await this.count().catch(()=>null);this.paint();return true;},
-  stop(){if(this.job){this.job.cancelled=true;this.held=true;}},
+  /* Pause: the run stops (a piece being made is finished first) and nothing starts on its own until Start. */
+  pause(){save({paused:true});if(this.job)this.job.cancelled=true;this.paint();},
+  /* The run stops, without pausing (set to "Only when I press Start", nothing starts on its own anyway). */
+  stop(){if(this.job)this.job.cancelled=true;},
   /* Look again (counts, and start if allowed): every 10 minutes on a computer; on a phone each minute while the
      Anki tab shows, and when it is opened. */
   async tick(){clearTimeout(this.timer);this.timer=0;
@@ -263,20 +283,34 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
    const said=!c?'Voice: counting the cards due…':!c.today.total&&!c.tomorrow.total?'Voice: no cards due today or tomorrow.':
     `Voice ready: today ${c.today.ready} of ${c.today.total} ${card(c.today.total)}, tomorrow ${c.tomorrow.ready} of ${c.tomorrow.total}.`;
    kids.push(el('span',{class:'vr-ready-count',role:'status',text:said}));
-   if(st){const wait=this.waiting(this.job?.tap);
-    kids.push(el('span',{class:'vr-ready-doing',text:st.taking!=null?`Taking what your ${phone()?'computer':'other device'} prepared… ${st.taking||''}`.trim():st.sending?'Sending to your phone…':st.loading!=null?`Getting the voice (once)… ${Math.round(st.loading*100)}%`:st.left==null?'Preparing…':`Preparing: ${st.left} ${st.left===1?'piece':'pieces'} of speech left${wait?' (waiting '+wait+')':''}.`}),
-     el('button',{type:'button',class:'vr-btn',onclick:()=>{this.stop();this.paint();},text:'Stop'}));}
+   /* Start: prepare now, even while the owner uses the OS (downloads the voice once if needed). Pause: stop, and
+      nothing starts on its own until Start. */
+   const acts=el('span',{class:'vr-ready-acts'}),auto=settings().prep==='auto';
+   const go=()=>el('button',{type:'button',class:'vr-btn vr-go','data-pos-voice-start':'',onclick:()=>{this.start({tap:true});},title:'Prepare the speech for every card due today and tomorrow now, even while you use the OS (downloads the voice once if needed)',text:'▶ Start'});
+   const hold=()=>el('button',{type:'button',class:'vr-btn','data-pos-voice-pause':'',onclick:()=>this.pause(),title:'Stop preparing; nothing starts on its own until you press Start',text:'⏸ Pause'});
+   if(st&&this.job?.cancelled){kids.push(el('span',{class:'vr-ready-doing',text:'Stopping after the piece being made…'}));if(this.paused)acts.append(go());}
+   else if(st){const job=this.job,wait=this.waiting(job?.tap);
+    const why=wait==='while you use the OS'?' (waiting while you use the OS; it goes on a minute after you stop)':wait?' (waiting '+wait+')':job?.tap&&busy()?' (going on while you use the OS)':'';
+    kids.push(el('span',{class:'vr-ready-doing',text:st.taking!=null?`Taking what your ${phone()?'computer':'other device'} prepared… ${st.taking||''}`.trim():st.sending?`Sending to your phone…${why}`:st.loading!=null?`Getting the voice (once)… ${Math.round(st.loading*100)}%`:st.left==null?'Preparing…':`Preparing: ${st.left} ${st.left===1?'piece':'pieces'} of speech left${why}.`}));
+    if(wait&&!run&&!job?.tap)acts.append(go());acts.append(hold());}
+   else if(this.paused){kids.push(el('span',{class:'vr-ready-doing',text:'Paused: nothing is prepared on this device until you press Start.'}));acts.append(go());}
    else{const sh=this.share;
     if(sh?.setup)kids.push(el('span',{class:'vr-ready-doing',text:'To share with your phone, the server needs migration 049 (supabase/migrations/049_voice_clips.sql).'}));
     else if(sh?.other)kids.push(el('span',{class:'vr-ready-doing',text:'Your other device prepared with another voice, speed or read-back: make them the same (Spirit › Settings › Read aloud and Review by voice) to use its work.'}));
     else if(sh?.got&&Date.now()-sh.at<36e5)kids.push(el('span',{class:'vr-ready-doing',text:`${sh.got} ${sh.got===1?'piece':'pieces'} of speech came from your ${phone()?'computer':'other device'}.`}));
     if(this.last?.stopped)kids.push(el('span',{class:'vr-ready-doing',text:/not on this device/.test(this.last.stopped)?'The voice is not on this device yet.':'Stopped: '+this.last.stopped+'.'}));
-    if(this.missing())kids.push(el('button',{type:'button',class:'vr-btn vr-go',onclick:()=>this.start({tap:true}),title:'Make the speech for every card due today and tomorrow now (downloads the voice once if needed)',text:'Prepare now'}));}
+    if(this.missing()){acts.append(go());if(auto)acts.append(hold());}}
+   if(acts.firstChild)kids.push(acts);
    l.replaceChildren(...kids);}};
  /* A computer prepares whenever the OS is open: the first look a minute after it starts. A phone looks soon after
     it opens and whenever it shows again, to take what the computer prepared (it makes only on the Anki tab). */
  setTimeout(()=>Prep.soon(0),lab()?.prepFirst??(phone()?8e3:60e3));
  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&phone())Prep.soon(Prep.onAnki()?1500:4000);});
+ /* The owner starts or stops using the OS (v0.9.138): the line says so; a minute after they stop, a look at once
+    (a run that waits goes on by itself; this starts one when none is running, counting afresh, since cards may
+    have changed meanwhile), not at the next ten minutes. */
+ addEventListener('pos-busy',e=>{Prep.paint();
+  if(!e.detail?.busy&&!Prep.job&&!Prep.paused&&settings().prep==='auto'&&(!phone()||Prep.onAnki()))Prep.soon(lab()?.prepAfterBusy??1500);});
 
  /* Spirit › Settings › Review by voice. */
  function settingsCard(){
@@ -284,12 +318,12 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
   const code=el('input',{type:'text',value:s.code,autocomplete:'off',spellcheck:'false','data-no-dictation':'',onchange:e=>{const v=e.target.value.trim().replace(/\s+/g,' ');if(K().voiceWords(v).length){save({code:v});e.target.value=v;}else e.target.value=settings().code;}});
   const readBack=el('select',{onchange:e=>save({readBack:e.target.value})},[['answer','The answer only'],['sentence','The sentence with the answer'],['extra','The sentence and the extra']].map(([v,t])=>el('option',{value:v,text:t})));readBack.value=s.readBack;
   const lang=el('select',{onchange:e=>save({language:e.target.value})},[['en','English'],['auto','Detected for each answer']].map(([v,t])=>el('option',{value:v,text:t})));lang.value=s.language;
-  const prep=el('select',{onchange:e=>{save({prep:e.target.value});if(e.target.value==='auto')Prep.soon();else Prep.stop();}},[['auto','Automatically'],['manual','Only when I press Prepare now']].map(([v,t])=>el('option',{value:v,text:t})));prep.value=s.prep;
+  const prep=el('select',{onchange:e=>{save({prep:e.target.value});if(e.target.value==='auto')Prep.soon();else Prep.stop();}},[['auto','Automatically'],['manual','Only when I press Start']].map(([v,t])=>el('option',{value:v,text:t})));prep.value=s.prep;
   return el('section',{class:'sp-card','data-pos-voice-review-settings':''},el('h4',{text:'Review by voice'}),
    el('p',{class:'sp-muted',text:'In the Anki tab, study a deck and press 🎧 Voice (or V). The question is read; say your answer, then the code word; the OS says whether it heard the answer and reads it back; then say again, hard, good, or easy. Taps still work. Whisper writes what you say (your computer first), Kokoro reads; nothing leaves your devices.'}),
    label('Code word that ends your answer',code,'Something you would never say in an answer. Pauses never end it.'),
    label('After your answer, read',readBack),label('Your answers are in',lang,'English is surer for one-word answers; detection can mistake a word for another language.'),
-   label('Prepare the cards due today and tomorrow',prep,'Each card is said once and kept on the device, so it plays at once. A computer prepares while the OS is open (leave it open overnight); a phone while the Anki tab is open.'));}
+   label('Prepare the cards due today and tomorrow',prep,'Each card is said once and kept on the device, so it plays at once. A computer prepares while the OS is open and you are not using it: it pauses at your first key, click or tap, and goes on a minute after your last (leave it open overnight). A phone prepares while the Anki tab is open. Start and Pause are under the decks.'));}
 
  return Object.freeze({settings,save,settingsCard,start,stop:()=>end(),toggle:()=>run?end():start(),strip:stripNode,
   get active(){return !!run;},readyLine:()=>Prep.node(),prep:Prep,get state(){return run?{stage:run.stage,step:run.step,said:run.said,verdict:run.verdict?.verdict||null,speaking:run.speaking,question:run.question?.message||null}:null;},
