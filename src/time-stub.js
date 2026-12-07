@@ -87,10 +87,12 @@ const Stage2TimeStub=(()=>{
     el('button',{type:'button',className:'is-primary',disabled:!p,onClick:()=>save(value,unit,true)},'Save'))),document.body);
  }
 
- return function Stage2TimeStub({entry,row,dateKey,colors,now,progress,editing,onEdit}){
+ return function Stage2TimeStub({entry,row:planned,dateKey,colors,now,progress,editing,onEdit}){
   const [open,setOpen]=g.useState(null),api=g.useRef(null),refs={start:g.useRef(null),duration:g.useRef(null),end:g.useRef(null)};
+  /* While the seam next to it is dragged (v0.9.135, src/seam-drag.js), the times it would have. */
+  const seam=Stage2Seam.use(entry.id),row=seam&&planned?{...planned,startMin:seam.startMin,endMin:seam.endMin}:planned;
   const style={'--stub-bg':colors.bg,'--stub-tc':colors.tc,'--stub-col':colors.col};
-  const cls='pos-stub'+(now?' is-now':'')+(entry.locked?' is-locked':'')+(entry.startTime?' is-pinned':'');
+  const cls='pos-stub'+(now?' is-now':'')+(entry.locked?' is-locked':'')+(entry.startTime?' is-pinned':'')+(seam&&planned?' is-seam is-seam-'+seam.side:'');
   if(!row)return el('div',{className:cls,style},el('span',{className:'pos-stub-duration'},length(entry.durationMin||0)));
   const live=!editing&&!entry.locked&&typeof onEdit==='function',start=clock(row.startMin),end=clock(row.endMin),dur=length(row.endMin-row.startMin),late=nextDay(row.startMin,row.endMin);
   const value=(part,text,aria,extra)=>live

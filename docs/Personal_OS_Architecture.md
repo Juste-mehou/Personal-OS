@@ -1,7 +1,7 @@
 # Personal OS Architecture
 
 **Owner:** Juste Mehou
-**Revision:** 6.86, December 6, 2026 (the computer prepares, the phone takes, v0.9.134)
+**Revision:** 6.87, December 6, 2026 (the seam between two entries, v0.9.135)
 **Starting point:** Personal OS v0.9.19, backend migrations through 024
 **Purpose:** the target design of the whole system, why it is shaped this way, and every remaining step from v0.9.19 to an app that meets its principles.
 
@@ -957,6 +957,18 @@ How it runs (`Prep.start` in `src/voice-review.js`, `shareDown`, `shareUp` and `
 Tests: `tests/voice-share-browser.cjs` (a computer and a phone, Storage stood in by an in-memory bucket answering as Supabase does: each piece sent once, named and packed as above, as the owner; the phone, without Kokoro, takes them when it shows; its whole session, first instructions included, from what was sent, with no question and Kokoro never loaded; another speed takes nothing and says why; the daily deletion; the missing bucket; signed out, nothing sent), `tests/voice-clips-policy.mjs` (the policies, against the test database: the owner alone, in their folder, well-named pieces, no updates; another account and nobody signed in reach nothing), `tests/kernel-voice.mjs` (the clip format).
 
 Deploy: apply `supabase/migrations/049_voice_clips.sql` in the SQL Editor (the check query, `docs/check_installed_migrations.sql`, then says "049 voice clips: true"). Until then everything else works; the phone simply takes nothing.
+
+### 11.35 The seam between two entries (v0.9.135)
+
+Asked for by the owner on 2026-12-06: "when entries follow each other and the following one is unpinned or non locked I want to be able to drag the end of the previous entry to take time in the following entry, seeing in real time how the duration and start and end times of both are changing." The owner's choices: a grip on the seam between the two cards (not the end time itself); only where the next entry is unpinned; both ways.
+
+Premises:
+1. **An unpinned entry starts where the one above ends** (`PersonalOSKernel.plan`), so that end and its start are one minute, the seam. Moving it moves both; the next entry's end stays, so its length changes by as much as the first one's, the other way, and nothing else in the day moves.
+2. **A pinned or locked entry keeps its own time**, so there is no seam above one: the grip sits only between an entry that is not locked and the next one when that one has no pin (and so no lock). The entry above may be pinned: it keeps its start and its pin.
+3. **The day list's rows are all one height**, so the drag has no time scale of its own: one pixel is one minute (an hour is about the height of a row), in 5-minute steps of the clock, each entry keeping at least 5 minutes.
+4. **What it would do is what the day's plan says it does.** On release the whole day is planned again with the two new lengths; if anything other than the two entries would start or end elsewhere (an old locked entry with no start of its own sits where the lengths before it add up to), nothing is saved and the note says which entry would have moved.
+
+The grip (`Stage2Seam`, `src/seam-drag.js`, `src/seam-drag.css`) is rendered by the day list above each row, a small bar centred on the stubs' column straddling the gap between the cards. With a mouse it shows while either card is pointed at; on a touch screen it is always there, faint and taller, and does not scroll the page. While it moves, both stubs show their new start, length and end (`Stage2Seam.use`, read by `Stage2TimeStub`; only those two rows render again), the values that change ringed, both rows in full color even when past; nothing is saved until release. On a touch screen a chip above the finger repeats both entries, which the finger covers: "Writing 9 AM – 10:30 AM · 1h 30m / Meetings 10:30 AM – 11 AM · 30m". Releasing writes both lengths at once (`durationMin`, `requestedDurationMin`; starts and pins untouched) with `stage2PatchDay`, and the note that follows, "Writing now ends at 10:10 AM (1h 10m); Meetings starts then (50m).", can undo it. This day only: like logging together (§11.28), it does not ask about a recurring series. Escape while dragging, or letting go where it started, changes nothing. The grip is a focusable separator ("End of Writing, start of Meetings", its value the time and both lengths): the arrow keys move it by 5 minutes, Enter or leaving it saves, Escape cancels, as in the stub's editors. A click on the end time still opens its editor (§11.17). Test: `tests/seam-drag-browser.cjs` (laptop and phone, by touch).
 
 ## 12. Interface
 
