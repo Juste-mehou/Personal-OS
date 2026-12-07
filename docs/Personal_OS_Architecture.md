@@ -1072,7 +1072,7 @@ Asked for by the owner on 2026-12-07: "I'd like to make the reader read from the
 - **Counted.** A reading counts its waits (a gap of more than 0.12 s before a sentence) and their total; Spirit › Settings › Read aloud says "so it waited 2 times before a sentence (1.3 s in all)".
 - Not done, the lever left: ONNX Runtime with threads needs the page cross-origin isolated (COOP and COEP headers), which would let Kokoro use more than one core; it changes how every other origin's file loads and was not tried.
 
-The built-in voice (Spirit › Settings › Read aloud › Read with) is what Word does without the internet: the operating system's own voice through `speechSynthesis`, instant, never waiting, more mechanical. Its hint now says so, and on an iPhone that an Enhanced or Premium voice (Settings › Accessibility › Spoken Content › Voices) is used when installed.
+The built-in voice (Spirit › Settings › Read aloud › Read with) is what Word does without the internet: the operating system's own voice through `speechSynthesis`, instant, never waiting, more mechanical. Its hint now says so, and that on an iPhone Safari offers only the voices that come with iOS: the Enhanced, Premium and Siri voices one can download are not given to web pages (WebKit bug 290497).
 
 **Pause holds.** Two things, one in the test and one in the app:
 - Under `file://`, headless Chrome sometimes came back from a reload with none of the page's localStorage (every key gone, sessionStorage kept: seen with the value logged just before the reload and again at load). The app never wipes localStorage. `tests/voice-prep-browser.cjs` is now served over http (as `tests/anki-browser.cjs` is): 8 runs of 8 passed, against about 1 in 3 failing before.
