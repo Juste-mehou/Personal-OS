@@ -23,9 +23,9 @@ const TAX=[node('work','Work','work',0,node('writing','Writing','work',1)),node(
   const ctx=await browser.newContext(opts),page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
   await page.goto('file://'+path.resolve(__dirname,'../dist/test.html'));
   const ready=()=>page.waitForFunction(()=>window.PersonalOSSpeech&&window.PersonalOSDictation&&(()=>{try{return !!stage2Test.app();}catch{return false;}})());await ready();
-  await page.evaluate(async t=>{const app=stage2Test.app(),today=new Date().toLocaleDateString('en-CA');app.set('taxonomy',t);
-   /* The day starts at midnight here, so the calendar day is the app's day at any hour the test runs. */
-   app.set('settings',{...stage2Test.repository.read('settings'),dayStart:'00:00'});
+  /* The day the app shows as today (its logical day), at any hour the test runs. Setting the day start to midnight
+     instead was not enough: the first load remembers the day it showed (06:30 start), and a reload goes back to it. */
+  await page.evaluate(async t=>{const app=stage2Test.app(),today=stage2Test.Kernel.deviceLogicalToday(stage2Test.repository.read('settings')?.dayStart);app.set('taxonomy',t);
    app.set('log:'+today,[{id:'gym-1',activityId:'gym',startTime:'10:00',durationMin:45,requestedDurationMin:45,locked:false,pending:false,cost:null,loggedAt:today+'T15:00:00.000Z',note:'Legs'}]);
    app.set('log-index',[today]);localStorage.setItem('pos:dictation:v1',JSON.stringify({engine:'device'}));await stage2Test.repository.flush();},TAX);
   await page.reload();await ready();await page.waitForTimeout(600);

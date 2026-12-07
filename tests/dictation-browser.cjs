@@ -34,10 +34,9 @@ const server=http.createServer((req,res)=>{
   const ctx=await browser.newContext({...opts,permissions:['microphone']}),page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
   await page.goto('file://'+path.resolve(__dirname,'../dist/test.html'));
   const ready=()=>page.waitForFunction(()=>window.PersonalOSDictation&&window.PersonalOSWriting&&(()=>{try{return !!stage2Test.app();}catch{return false;}})());await ready();
-  await page.evaluate(async ({t,s})=>{const app=stage2Test.app(),today=new Date().toLocaleDateString('en-CA');app.set('taxonomy',t);
-   /* The day starts at midnight here, so the calendar day is the app's day at any hour the test runs (CI runs in UTC,
-      and between midnight and the usual 06:30 start the day view still showed the day before). */
-   app.set('settings',{...stage2Test.repository.read('settings'),dayStart:'00:00'});
+  /* The day the app shows as today (its logical day: before the 06:30 day start, the calendar day before), at any
+     hour the test runs. CI runs in UTC, so between midnight and 06:30 UTC the calendar date was a day ahead. */
+  await page.evaluate(async ({t,s})=>{const app=stage2Test.app(),today=stage2Test.Kernel.deviceLogicalToday(stage2Test.repository.read('settings')?.dayStart);app.set('taxonomy',t);
    app.set('log:'+today,[{id:'gym-1',activityId:'gym',startTime:'10:00',durationMin:45,requestedDurationMin:45,locked:false,pending:false,cost:null,loggedAt:today+'T15:00:00.000Z',note:'Legs'},
     {id:'w-1',activityId:'writing',startTime:'11:00',durationMin:30,requestedDurationMin:30,locked:false,pending:false,cost:null,loggedAt:today+'T15:00:00.000Z',note:null}]);
    app.set('log-index',[today]);localStorage.setItem('pos:dictation:v1',JSON.stringify(s));await stage2Test.repository.flush();},{t:TAX,s:settings});
@@ -85,7 +84,7 @@ const server=http.createServer((req,res)=>{
   assert.equal(heard.length,1);assert.deepEqual(heard[0],{path:'/v1/audio/transcriptions',wave:true,channels:1,rate:16000,form:true},'the computer gets a 16 kHz mono WAV');
   assert.equal(await page.evaluate(()=>PersonalOSDictation.last.where),'laptop');
   await page.keyboard.press('Enter');await note.waitFor({state:'detached'});
-  await page.waitForFunction(w=>{const today=new Date().toLocaleDateString('en-CA');return (stage2Test.repository.read('log:'+today)||[]).some(e=>e.note==='Ring '+w);},WRITTEN);
+  await page.waitForFunction(w=>{const today=stage2Test.Kernel.deviceLogicalToday(stage2Test.repository.read('settings')?.dayStart);return (stage2Test.repository.read('log:'+today)||[]).some(e=>e.note==='Ring '+w);},WRITTEN);
   assert.equal(await t.kept(),0,'nothing is kept once written');
   console.log('PASS laptop: the microphone sits in the focused text field and writes what was said into an entry\'s note, which saves it');
 
@@ -94,7 +93,7 @@ const server=http.createServer((req,res)=>{
   await row.getByRole('button',{name:/Open editor/}).click();const ed=page.getByRole('textbox',{name:'Activity long notes'});await ed.waitFor();await ed.click();
   await page.keyboard.type('Squats');await t.mic.waitFor();await say(t);await t.until('idle');
   assert.equal((await ed.textContent()).trim(),'Squats '+WRITTEN,'long notes: written at the cursor');
-  await page.waitForFunction(w=>{const today=new Date().toLocaleDateString('en-CA');return ((stage2Test.repository.read('log:'+today)||[]).find(e=>e.id==='gym-1')?.longNote?.text||'').includes(w);},WRITTEN,{timeout:8000});
+  await page.waitForFunction(w=>{const today=stage2Test.Kernel.deviceLogicalToday(stage2Test.repository.read('settings')?.dayStart);return ((stage2Test.repository.read('log:'+today)||[]).find(e=>e.id==='gym-1')?.longNote?.text||'').includes(w);},WRITTEN,{timeout:8000});
   const n=heard.length;await t.mic.click();await t.until('recording');await page.getByRole('button',{name:'Stop without writing'}).click();await t.until('idle');
   await t.mic.click();await t.until('recording');await page.keyboard.press('Escape');await t.until('idle');
   await page.waitForTimeout(300);assert.equal(heard.length,n,'✕ and Escape send nothing');assert.equal((await ed.textContent()).trim(),'Squats '+WRITTEN);
