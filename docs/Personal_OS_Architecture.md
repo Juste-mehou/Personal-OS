@@ -987,6 +987,17 @@ Four kinds of seam, from the day's plan (`Stage2Seam.pair`, its `mode`):
 
 While it moves, only the entry that changes shows new times and is ringed; the pinned or locked one stays as it is. On a touch screen the chip names it with its 🔒 or 📌 ("🔒 Gym 12 PM – 1 PM · 1h"). The grip's label and the note say which kind it is: "End of Meetings (Reading keeps its time)", "Meetings now ends at 10:40 AM (40m); Reading keeps its time (11 AM)."; "Start of Reading (Gym is locked)", "Reading now starts at 1:15 PM (15m), pinned there after the locked Gym." Test: `tests/seam-drag-browser.cjs`.
 
+### 11.37 The pill's place is held (v0.9.137)
+
+Seen on the daily Muse walk (2026-12-07), category 1 (the first second of opening the app): Spirit starts a beat after the day is drawn (it checks every half second whether the workspace is ready), and the pill then pushed the whole day down by its row, about 39 px, 0.6 s after opening on the laptop and 0.8 s on a phone (layout shift 0.018 and 0.022). Every entry moved under the eye or the finger.
+
+Premises:
+1. **The pill always comes.** Once Spirit has started, the day's pill stays even when nothing is left to see (it does not vanish under the hand), so its row can be held before it starts.
+2. **A control that is seen must work** (v0.9.111). What holds the place is not shown, not read out and holds no button.
+3. **A pill dragged elsewhere takes no row** (it is placed over the screen), so then nothing is held.
+
+Until Spirit has started, `Stage2SpiritDay` draws an empty pill of the same size (`section.sp-day.sp-day-hold`: the same toggle and ✎ shapes, `visibility:hidden`, `aria-hidden`); when Spirit starts, the pill takes that place and fades in over 0.15 s (none with reduced motion). Measured in the built app with a day of four entries: nothing in the day moves at open, laptop and phone (CPU 4× slower). Test: `tests/pill-hold-browser.cjs`.
+
 ## 12. Interface
 
 ### 12.1 Design system
