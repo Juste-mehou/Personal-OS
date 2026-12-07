@@ -18,15 +18,18 @@
    - The entry below keeps its end, so nothing else in the day moves. A change that would move anything else is
      refused, checked against the whole day's plan (PersonalOSKernel.plan), not assumed.
    - Both ways: up gives the time to the entry below, or leaves a gap where the entry below keeps its time.
-   - Each keeps at least 5 minutes. The seam moves in 5-minute steps of the clock, one pixel a minute, so an hour is
-     about the height of a row.
+   - Each keeps at least 5 minutes. The seam moves in 5-minute steps of the clock, three pixels a minute (v0.9.139: one
+     before), so a step is 15 px and an hour about two and a half rows: finer, so a time is easy to land on. Longer
+     changes take more than one drag, or the stub's editors.
+   - The entry happening now follows the drag (v0.9.139): if the seam crosses now, the stub's fill, the card's NOW,
+     border and glow go to the entry now falls in with the moving times, and the fill keeps up at once.
    - The entry above keeps its start, and its pin if it has one; only lengths are written, as the stub's length editor
      writes them, and in 'below' the start of the entry below. This day only: like logging together, it does not ask
      about a recurring series.
    - The arrow keys move the focused grip by 5 minutes; Enter or leaving it saves, Escape cancels, as in the stub's
      editors. Escape also cancels a drag. */
 const Stage2Seam=(()=>{
- const el=(...a)=>g.createElement(...a),K=()=>PersonalOSKernel,STEP=5,MIN=5,PX=1;
+ const el=(...a)=>g.createElement(...a),K=()=>PersonalOSKernel,STEP=5,MIN=5,PX=3;
  let live=null,gesture=null;const subs=new Set();
  const show=v=>{live=v;for(const f of subs)f();};
  const clock=m=>Stage2Split.clock(m),name=e=>Stage2Split.label(e.activityId);
@@ -66,12 +69,15 @@ const Stage2Seam=(()=>{
   const ds=Stage2Split.dayStart(),log=Stage2Split.log(date),rows=K().plan(log,ds),i=rows.findIndex(r=>r.entry.id===bId);
   const p=i>0&&rows[i-1].entry.id===aId?pair(rows,i,ds):null;if(!p)return null;
   return {date,aId,bId,p,base:p.at,at:p.at,lo:p.lo,hi:p.hi};}
- /* Only the entries that change are shown changing ('a' above the seam, 'b' below). */
+ /* Only the entries that change are shown changing ('a' above the seam, 'b' below), each with now (a minute of the
+    day, or null when the day is not today), so its stub can fill to it. `held`: those whose being now differs from
+    the day as drawn, for the card (useNow). */
  function preview(s){
-  const w=spans(s.p,s.at),rows={};
-  if(s.p.mode!=='below')rows[s.aId]={startMin:w.a[0],endMin:w.a[1],side:'a'};
-  if(s.p.mode!=='above')rows[s.bId]={startMin:w.b[0],endMin:w.b[1],side:'b'};
-  show({date:s.date,seam:s.bId,at:s.at,rows});
+  const w=spans(s.p,s.at),rows={},now=Stage2TimeStub.nowMin(s.date),held={},is=(x,y)=>now!=null&&x<=now&&now<y;
+  const put=(id,side,[x,y],r)=>{rows[id]={startMin:x,endMin:y,side,now};if(is(x,y)!==is(r.startMin,r.endMin))held[id]=is(x,y);};
+  if(s.p.mode!=='below')put(s.aId,'a',w.a,s.p.a);
+  if(s.p.mode!=='above')put(s.bId,'b',w.b,s.p.b);
+  show({date:s.date,seam:s.bId,at:s.at,rows,held:Object.keys(held).length?held:null});
   if(s.touch)chip(s);}
  const mark=e=>e.locked?'🔒 ':e.startTime?'📌 ':'';
 
@@ -137,8 +143,15 @@ const Stage2Seam=(()=>{
     or null. Only the rows whose values change are rendered again. */
  function use(id){
   const pick=()=>live&&id?live.rows[id]||null:null,[v,set]=g.useState(pick);
-  g.useEffect(()=>{if(!id){set(null);return;}const f=()=>{const n=pick();set(o=>o===n||(o&&n&&o.startMin===n.startMin&&o.endMin===n.endMin&&o.side===n.side)?o:n);};
+  g.useEffect(()=>{if(!id){set(null);return;}const f=()=>{const n=pick();set(o=>o===n||(o&&n&&o.startMin===n.startMin&&o.endMin===n.endMin&&o.side===n.side&&o.now===n.now)?o:n);};
    subs.add(f);f();return()=>{subs.delete(f);};},[id]);
+  return v;}
+
+ /* For the day list (its NOW, border and glow): {id: happening now or not} for the moving entries whose answer differs
+    from the day as drawn, or null. It changes only when an entry crosses now, so only then is the day drawn again. */
+ function useNow(date){
+  const pick=()=>live&&live.date===date?live.held:null,key=o=>o?Object.entries(o).map(([k,v])=>k+':'+v).join():'',[v,set]=g.useState(pick);
+  g.useEffect(()=>{const f=()=>{const n=pick();set(o=>key(o)===key(n)?o:n);};subs.add(f);f();return()=>{subs.delete(f);};},[date]);
   return v;}
 
  /* Where this seam is while it moves, or null. */
@@ -159,6 +172,6 @@ const Stage2Seam=(()=>{
   if(r.mode==='below')return r.b.entry.startTime?`${bn} now starts at ${clock(r.b.startMin)} (${len(r.b)}), pinned there after the locked ${an}.`:`${bn} now starts when ${an} ends (${len(r.b)}).`;
   return `${an} now ends at ${clock(r.a.endMin)} (${len(r.a)}); ${bn} starts then (${len(r.b)}).`;}
 
- return Object.assign(Stage2Seam,{use,pair,apply,say});
+ return Object.assign(Stage2Seam,{use,useNow,pair,apply,say,PX});
 })();
 window.Stage2Seam=Stage2Seam;

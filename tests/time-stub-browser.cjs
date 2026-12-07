@@ -5,7 +5,9 @@
 // start (a flowing entry keeps flowing) and an end before the start is the next day; duration keeps the start.
 // Enter or a click elsewhere saves, Esc cancels, nothing changed saves nothing; a locked entry asks to be unlocked.
 // The entry happening now fills its strip down to now, also after midnight before the day start (4:50 AM used to
-// show nothing: "now" was compared in clock minutes with the day's minutes, which run past 1440).
+// show nothing: "now" was compared in clock minutes with the day's minutes, which run past 1440). On the entry
+// happening now, Start and End open on the time now, to the minute (v0.9.139): Enter or Save keeps it, a click
+// elsewhere keeps it only if a time was typed; other entries open on their own times.
 const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');
 const node=(id,label,bucket,level,...children)=>({id,label,bucket,color:'#378ADD',level,archived:false,children});
 const tax=[node('self','Self','self',0,node('write','Writing','self',1),node('read','Reading','self',1),node('gym','Gym','self',1),node('sleep','Sleep Night','self',1))];
@@ -104,6 +106,37 @@ const DAY=[E('w','write','09:00',60),E('r','read',null,30),E('k','gym','18:00',6
   assert.equal(await page.locator('#entryrow-s .pos-stub-fill').evaluate(x=>x.style.height),'79.2%','6h 20m of 8h');
   await ctx.close();
   console.log('PASS at 4:50 AM (before the 6:30 day start) Sleep 10:30 PM – 6:30 AM shows NOW and its strip is 79% full');
+
+  // 11. Start and End of the entry happening now open on now (v0.9.139). At 10:17 Reading (10–10:30, follows) is happening.
+  ({ctx,page}=await open('2026-11-18T10:17:00-05:00'));
+  const field=()=>editor(page).locator('input[type=time]');
+  await page.locator('#entryrow-r .pos-stub-end').click();await editor(page).waitFor();
+  assert.equal(await field().inputValue(),'10:17','End opens on now');
+  assert.equal(clean(await editor(page).locator('.pos-stub-preview').textContent()),'10 AM – 10:17 AM · 17m','and shows where that lands');
+  assert.equal(clean(await editor(page).locator('.pos-stub-now').textContent()),'Filled in with the time now (its end is 10:30 AM).');
+  await page.mouse.click(5,5);await editor(page).waitFor({state:'detached'});
+  assert.deepEqual(await saved(page,'r'),[null,30],'opened and left untouched: nothing saved');
+  await page.locator('#entryrow-r .pos-stub-end').click();await editor(page).waitFor();await page.locator('#entryrow-r .pos-stub-end').click();await editor(page).waitFor({state:'detached'});
+  assert.deepEqual(await saved(page,'r'),[null,30],'a second click on the value closes it, nothing saved');
+  await page.locator('#entryrow-r .pos-stub-end').click();await editor(page).waitFor();await page.keyboard.press('Enter');await editor(page).waitFor({state:'detached'});
+  assert.deepEqual(await saved(page,'r'),[null,17],'Enter: ends now, still follows');assert.deepEqual(await stub(page,'r'),['10 AM','17m','10:17 AM']);
+  await page.evaluate(async d=>{stage2Test.app().set('log:2026-11-18',d);await stage2Test.repository.flush();},DAY);await page.waitForFunction(()=>/10:30/.test(document.querySelector('#entryrow-r .pos-stub-end')?.textContent||''));
+  await page.locator('#entryrow-r .pos-stub-end').click();await field().fill('10:25');assert.equal(await editor(page).locator('.pos-stub-now').count(),0,'the note goes once a time is typed');
+  await page.mouse.click(5,5);await editor(page).waitFor({state:'detached'});assert.deepEqual(await saved(page,'r'),[null,25],'a typed time: a click elsewhere saves it, as before');
+  await page.locator('#entryrow-r .pos-stub-start').click();await editor(page).waitFor();
+  assert.equal(await field().inputValue(),'10:17','Start opens on now');
+  assert.equal(clean(await editor(page).locator('.pos-stub-now').textContent()),'Filled in with the time now (its start is 10 AM).');
+  assert.equal(clean(await editor(page).locator('.pos-stub-preview').textContent()),'10:17 AM – 10:42 AM · 25m','keeps its length');
+  await editor(page).getByRole('button',{name:'Save'}).click();await editor(page).waitFor({state:'detached'});
+  assert.deepEqual(await saved(page,'r'),['10:17',25],'Save: pinned at now');
+  // Not happening now: their own times. Writing is over, Sleep is to come, and a day other than today.
+  await page.locator('#entryrow-w .pos-stub-end').click();assert.equal(await field().inputValue(),'10:00','an entry that is over');await page.keyboard.press('Escape');
+  await page.locator('#entryrow-s .pos-stub-start').click();assert.equal(await field().inputValue(),'22:30','an entry to come: its start');await page.keyboard.press('Escape');
+  await page.locator('#entryrow-s .pos-stub-end').click();assert.equal(await field().inputValue(),'06:30','and its end');assert.equal(await editor(page).locator('.pos-stub-now').count(),0);await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(()=>[Stage2TimeStub.nowMin('2026-11-18'),Stage2TimeStub.nowMin('2026-11-17'),Stage2TimeStub.nowMin('2026-11-18',new Date('2026-11-19T04:50:00-05:00'))].join()),
+   '617,,1730','now as a minute of today only; after midnight, past 1440');
+  await ctx.close();
+  console.log('PASS the entry happening now: End and Start open on 10:17; untouched, a click elsewhere or on the value again saves nothing; Enter ends it now (17m), Save pins it at now (keeps 25m); a typed time saves on a click elsewhere; entries over or to come open on their own times');
 
   // 10. Phone: the strip stays full height while the buttons go under the text.
   ({ctx,page}=await open('2026-11-18T10:10:00-05:00',390));

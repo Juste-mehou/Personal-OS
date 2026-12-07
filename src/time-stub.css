@@ -52,6 +52,8 @@
 .pos-stub-preview{margin-top:8px;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;color:var(--text)}
 .pos-stub-preview.is-bad{font-weight:400;color:var(--red-tc)}
 .pos-stub-why{margin-top:2px;font-size:11px;color:var(--text3);line-height:1.35}
+/* Start or End of the entry happening now, opened on the time now (v0.9.139). */
+.pos-stub-now{margin-top:6px;font-size:11px;color:var(--text3);line-height:1.35}
 .pos-stub-actions{display:flex;justify-content:flex-end;gap:6px;margin-top:10px}
 .pos-stub-actions button{padding:5px 12px;border:1px solid var(--border);border-radius:var(--rad);background:transparent;color:var(--text2);font-size:12px;cursor:pointer}
 .pos-stub-actions button.is-primary{border-color:#1D9E75;background:#1D9E75;color:#fff;font-weight:500}
