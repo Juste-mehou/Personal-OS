@@ -251,14 +251,15 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
   catch(e){out.stopped=e.why||String(e?.message||e);}
   return out;}
  /* What this device made for these texts and has not sent: sent ({sent, stopped}). A piece the server already has
-    counts as sent. */
- async function shareUp(texts,{cancel}={}){
-  const want=keysOf(texts),out={sent:0,stopped:null};
+    counts as sent. It waits while pause() is true (v0.9.138: reading every kept piece is work the owner
+    would feel while using the OS). */
+ async function shareUp(texts,{cancel,pause}={}){
+  const want=keysOf(texts),out={sent:0,stopped:null},hold=async()=>{while(!cancel?.()&&pause?.())await sleep(500);};
   try{if(!Share.auth())throw Object.assign(new Error('not signed in'),{why:'signed-out'});
-   const local=[];for(const key of want.keys()){const c=await Clips.peek(key);if(c&&!c.shared&&c.pcm)local.push(key);}
-   if(!local.length)return out;
+   const local=[];for(const key of want.keys()){await hold();if(cancel?.())break;const c=await Clips.peek(key);if(c&&!c.shared&&c.pcm)local.push(key);}
+   if(!local.length||cancel?.())return cancel?.()?{...out,stopped:'cancelled'}:out;
    const server=await Share.list(),done=[];
-   await pool(local,3,async key=>{if(cancel?.())return;const c=await Clips.peek(key);if(!c)return;
+   await pool(local,3,async key=>{await hold();if(cancel?.())return;const c=await Clips.peek(key);if(!c)return;
     if(!server.has(c.key)){const body=PersonalOSKernel.voiceClipPack(new Int16Array(c.pcm),c.rate);
      const r=await Share.call('object/'+BUCKET+'/'+Share.path(c.key),{method:'POST',headers:{'Content-Type':'application/octet-stream','x-upsert':'false'},body:new Blob([body],{type:'application/octet-stream'})});
      if(!r.ok&&r.status!==409&&!(r.status===400&&/exist|duplicate/i.test(await r.clone().text().catch(()=>''))))throw await Share.fail(r);out.sent++;}
@@ -295,9 +296,10 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
   while(prepared.size>KEEP)prepared.delete(prepared.keys().next().value);
   p.audio.then(()=>{if(prepared.get(key)===p)prepared.delete(key);},()=>{if(prepared.get(key)===p)prepared.delete(key);});return true;}
  /* Prepare ahead (review by voice, v0.9.133): every piece of these texts made and kept, one at a time, in order.
-    It waits while the OS reads, and while pause() is true (asked before each piece: typing, a review, a hidden
-    page on a phone). A piece being made is one a reading of the same words waits for, not makes again. Never
-    downloads: without Kokoro on the device it stops with why. Returns {made, had, pieces, stopped}. */
+    It waits while the OS reads, and while pause() is true (asked before each piece: the owner using the OS, a
+    review, a hidden page on a phone); a piece already being made is finished first. A piece being made is one
+    a reading of the same words waits for, not makes again. Never downloads: without Kokoro on the device it
+    stops with why. Returns {made, had, pieces, stopped}. */
  async function prepare(texts,{pause,fixed=false,onProgress,cancel}={}){
   const s=settings(),todo=[],mark=[];let had=0,made=0;
   if(s.engine!=='kokoro')return {made,had,pieces:0,stopped:'reading is set to another voice'};

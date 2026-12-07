@@ -4,23 +4,30 @@
 // says (kept for good), then each card's question and what is read after its answer. (2) A session then plays
 // everything from the store: Kokoro makes nothing, even unloaded. (3) An edited card is made again, and only it.
 // (4) It waits while the owner types. (5) A card due tomorrow is counted and prepared under tomorrow. (6) Set to
-// "Only when I press Prepare now": nothing on its own; Prepare now downloads the voice if it is not here, then
-// prepares; Stop stops. (7) On a phone, only while the Anki tab shows.
+// "Only when I press Start": nothing on its own; Start downloads the voice if it is not here, then prepares;
+// Pause stops. (7) On a phone, only while the Anki tab shows; a tap counts as using the OS, a scroll does not.
+// (8) Using the OS (v0.9.138): a click or a key anywhere, Spirit's window included, pauses it before the next
+// piece; scrolling, moving the mouse and the page's own events do not; it goes on by itself once the owner
+// stops (the minute is 1.5 s here), with no ten-minute look; Start makes it go on while the owner works; Pause
+// holds it, a reload included, until Start.
 const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');
 const app='file://'+path.resolve(__dirname,'../dist/test.html');
 const DECK=['#separator:tab','#notetype:Cloze','#deck:Bio','The {{c1::mitochondria}} makes ATP.\tPowerhouse of the cell','A {{c1::ribosome}} reads mRNA.','Blood is pumped by the {{c1::heart}}.'].join('\n');
 (async()=>{
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--disable-gpu','--autoplay-policy=no-user-gesture-required']});
- async function open(opts={viewport:{width:1280,height:900}},{lab={prepEvery:500},modelReady=true,introduced=true}={}){
+ /* Kokoro stood in: made pieces recorded; loading counted. */
+ const standIn=(page,modelReady)=>page.evaluate(modelReady=>{
+  const E=PersonalOSSpeech._test.Engine;window.__made=[];window.__loads=0;window.__delay=10;
+  E.load=async p=>{__loads++;p?.(0.5);E.__ready=true;PersonalOSSpeech.save({modelReady:true});return 'wasm';};E.ready=()=>!!E.__ready;E.__ready=modelReady;
+  E.run=async text=>{__made.push(text);await new Promise(r=>setTimeout(r,__delay));const n=2400,a=new Float32Array(n);for(let i=0;i<n;i++)a[i]=0.1*Math.sin(i/9);return {audio:a,rate:24000};};
+  PersonalOSSpeech._test.Store.has=async()=>true;},modelReady);
+ const loaded=page=>page.waitForFunction(()=>window.PersonalOSAnki&&window.PersonalOSVoiceReview&&document.querySelector('.ak-launcher')&&!document.getElementById('pos-workspace-chrome').dataset.opening);
+ async function open(opts={viewport:{width:1280,height:900}},{lab={prepEvery:500},modelReady=true,introduced=true,busyHold=200}={}){
   const ctx=await browser.newContext({...opts,timezoneId:'America/New_York'}),page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await ctx.addInitScript(lab=>{localStorage.setItem('pos:voice-review:lab',JSON.stringify({noMic:true,prepFirst:0,prepAfter:300,...lab}));},lab);
-  await page.goto(app);await page.waitForFunction(()=>window.PersonalOSAnki&&window.PersonalOSVoiceReview&&document.querySelector('.ak-launcher')&&!document.getElementById('pos-workspace-chrome').dataset.opening);
+  await ctx.addInitScript(({lab,busyHold})=>{localStorage.setItem('pos:voice-review:lab',JSON.stringify({noMic:true,prepFirst:0,prepAfter:300,...lab}));localStorage.setItem('pos:busy:lab',JSON.stringify({holdMs:busyHold}));},{lab,busyHold});
+  await page.goto(app);await loaded(page);await standIn(page,modelReady);
   await page.evaluate(async({deck,modelReady,introduced})=>{
-   /* Kokoro stood in: made pieces recorded; loading counted. */
-   const E=PersonalOSSpeech._test.Engine;window.__made=[];window.__loads=0;window.__delay=10;
-   E.load=async p=>{__loads++;p?.(0.5);E.__ready=true;PersonalOSSpeech.save({modelReady:true});return 'wasm';};E.ready=()=>!!E.__ready;E.__ready=modelReady;
-   E.run=async text=>{__made.push(text);await new Promise(r=>setTimeout(r,__delay));const n=2400,a=new Float32Array(n);for(let i=0;i<n;i++)a[i]=0.1*Math.sin(i/9);return {audio:a,rate:24000};};
-   PersonalOSSpeech._test.Store.has=async()=>true;PersonalOSSpeech.save({engine:'kokoro',modelReady});PersonalOSVoiceReview.save({introduced});
+   PersonalOSSpeech.save({engine:'kokoro',modelReady});PersonalOSVoiceReview.save({introduced});
    await PersonalOSAnki.importText(deck);
    const m=PersonalOSAnki.model(),img=[...m.notes.values()].find(n=>/ribosome/.test(n.text));
    PersonalOSAnki.write({['note:'+img.id]:{...img,kind:'occlusion',image:'cell.png',masks:[{n:1,shape:'rect',x:.1,y:.1,w:.2,h:.2}]}});
@@ -91,22 +98,23 @@ const DECK=['#separator:tab','#notetype:Cloze','#deck:Bio','The {{c1::mitochondr
   assert.deepEqual(t.errors,[]);await t.ctx.close();
   console.log('PASS it waits while the owner types, and goes on after');
 
-  /* (6) Only when I press Prepare now; the voice not on this device: Prepare now downloads it, then prepares. */
+  /* (6) Only when I press Start; the voice not on this device: Start downloads it, then prepares. */
   t=await open(undefined,{modelReady:false,introduced:true});
   await t.page.evaluate(()=>PersonalOSVoiceReview.save({prep:'manual'}));await t.anki();
   await t.until(/^Voice ready: today 1 of 3 cards, tomorrow 0 of 0\.$/);await t.page.waitForTimeout(1200);
   assert.deepEqual(await made(t.page),[],'nothing on its own');
-  await t.line.getByRole('button',{name:'Prepare now'}).click();
+  assert.equal(await t.line.getByRole('button',{name:/Pause/}).count(),0,'set to Only when I press Start: nothing to pause');
+  await t.line.getByRole('button',{name:/Start/}).click();
   await t.until(/^Voice ready: today 3 of 3 cards/);
   assert.equal(await t.page.evaluate(()=>__loads),1,'the voice was downloaded on the tap');
-  assert.equal(await t.line.getByRole('button',{name:'Prepare now'}).count(),0,'nothing left to prepare');
-  /* Stop: a long run stops, and stays stopped. */
+  assert.equal(await t.line.getByRole('button',{name:/Start/}).count(),0,'nothing left to prepare');
+  /* Pause: a long run stops, and stays stopped. */
   await t.page.evaluate(()=>{__delay=400;PersonalOSSpeech._test.Clips.clear();PersonalOSSpeech._test.Clips.recent.clear();});
-  await t.page.evaluate(()=>PersonalOSVoiceReview.prep.tick());await t.line.getByRole('button',{name:'Prepare now'}).click();
-  await t.line.getByRole('button',{name:'Stop'}).click();const n=(await made(t.page)).length;await t.page.waitForTimeout(1500);
+  await t.page.evaluate(()=>PersonalOSVoiceReview.prep.tick());await t.line.getByRole('button',{name:/Start/}).click();
+  await t.line.getByRole('button',{name:/Pause/}).click();const n=(await made(t.page)).length;await t.page.waitForTimeout(1500);
   assert.ok((await made(t.page)).length<=n+1,'stopped');
   assert.deepEqual(t.errors,[]);await t.ctx.close();
-  console.log('PASS set to "Only when I press Prepare now": nothing on its own; the tap downloads the voice once, then prepares; Stop stops');
+  console.log('PASS set to "Only when I press Start": nothing on its own; Start downloads the voice once, then prepares; Pause stops');
 
   /* (7) A phone: only while the Anki tab shows. */
   t=await open({viewport:{width:390,height:844},isMobile:true,hasTouch:true},{lab:{prepEvery:300}});
@@ -114,7 +122,74 @@ const DECK=['#separator:tab','#notetype:Cloze','#deck:Bio','The {{c1::mitochondr
   assert.equal(await t.page.evaluate(()=>PersonalOSVoiceReview.prep.waiting()),'while the Anki tab is closed');
   await t.anki();await t.until(/^Voice ready: today 3 of 3 cards/);
   assert.ok((await made(t.page)).length>0);
+  /* A tap counts as using the OS; a finger scrolling does not (the browser cancels it). */
+  await t.page.waitForFunction(()=>!PersonalOSBusy.active());
+  const cdp=await t.ctx.newCDPSession(t.page);
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:195,y:600}]});
+  for(let i=1;i<=10;i++){await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:195,y:600-i*30}]});await t.page.waitForTimeout(30);}
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await t.page.waitForTimeout(100);
+  assert.equal(await t.page.evaluate(()=>PersonalOSBusy.active()),false,'a scroll by finger does not count');
+  await t.page.touchscreen.tap(195,500);
+  assert.equal(await t.page.evaluate(()=>PersonalOSBusy.active()),true,'a tap counts');
   assert.deepEqual(t.errors,[]);await t.ctx.close();
-  console.log('PASS phone: prepared only while the Anki tab shows');
+  console.log('PASS phone: prepared only while the Anki tab shows; a tap counts as using the OS, a scroll does not');
+
+  /* (8) Using the OS. The minute is 1.5 s here; the ten-minute look is off (prepEvery 10 minutes), so going on
+     after the owner stops is the run's own doing. */
+  t=await open(undefined,{lab:{prepEvery:600000},busyHold:1500});
+  {const {page,line}=t;await t.anki();await t.until(/^Voice ready: today 3 of 3 cards/);
+   const busy=()=>page.evaluate(()=>PersonalOSBusy.active()),idle=()=>page.waitForFunction(()=>!PersonalOSBusy.active(),null,{timeout:10000});
+   const poke=()=>line.locator('.vr-ready-icon').click(),doing=()=>line.locator('.vr-ready-doing').first().textContent();
+   const fresh=()=>page.evaluate(async()=>{__made.length=0;await PersonalOSSpeech._test.Clips.clear();});
+   await idle();
+   await page.mouse.move(400,400);await page.mouse.move(600,500,{steps:5});await page.mouse.wheel(0,300);
+   await page.evaluate(()=>{document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'a',bubbles:true}));document.body.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));document.body.click();});
+   assert.equal(await busy(),false,'moving the mouse, scrolling and the page\'s own events do not count');
+   await page.evaluate(()=>{const s=document.createElement('div');s.className='sp-shell';s.id='spirit-test';s.innerHTML='<input id="spirit-in" data-no-dictation>';document.body.append(s);document.getElementById('spirit-in').focus();});
+   await page.keyboard.type('hi');
+   assert.deepEqual(await page.evaluate(()=>[PersonalOSBusy.active(),PersonalOSWriting.active()]),[true,false],'a key in Spirit\'s window is using the OS (and still not writing, which Spirit waits for)');
+   await page.evaluate(()=>{document.getElementById('spirit-test').remove();});await idle();
+   console.log('PASS using the OS: a key anywhere, Spirit\'s window included, counts; moving the mouse, scrolling and the page\'s own events do not');
+
+   /* Clicking: a run waits, with Start and Pause; it goes on by itself once the clicks stop. */
+   await page.evaluate(()=>{__delay=250;});await fresh();await poke();
+   await page.evaluate(()=>PersonalOSVoiceReview.prep.tick());
+   await page.waitForFunction(()=>/waiting while you use the OS; it goes on a minute after you stop/.test(document.querySelector('[data-pos-voice-ready]').textContent));
+   for(let i=0;i<4;i++){await page.waitForTimeout(400);await poke();}
+   assert.deepEqual(await made(page),[],'nothing is made while the owner clicks');
+   assert.equal(await line.getByRole('button',{name:/Start/}).count(),1,'Start shows while it waits');
+   assert.equal(await line.getByRole('button',{name:/Pause/}).count(),1,'Pause shows while it waits');
+   await page.waitForFunction(()=>__made.length>=3,null,{timeout:10000});
+   /* A click while it makes: no new piece (the one being made is finished). */
+   await poke();const atClick=(await made(page)).length;await page.waitForTimeout(1200);
+   assert.ok((await made(page)).length<=atClick+1,'it pauses at the click: '+atClick+' then '+(await made(page)).length);
+   await t.until(/^Voice ready: today 3 of 3 cards/);
+   console.log('PASS clicking: a run waits while the owner clicks, shows Start and Pause, goes on by itself after, and pauses again at the next click');
+
+   /* Nothing running and a card edited while the owner works: it starts once they stop, without the ten-minute look. */
+   await poke();await page.evaluate(()=>{__made.length=0;const m=PersonalOSAnki.model(),n=[...m.notes.values()].find(n=>/mitochondria/.test(n.text));PersonalOSAnki.write({['note:'+n.id]:{...n,text:'The {{c1::mitochondria}} makes ATP in cells.'}});});
+   await page.waitForTimeout(600);assert.deepEqual(await made(page),[],'not while the owner works');
+   await page.waitForFunction(()=>__made.includes('The blank makes ATP in cells.'),null,{timeout:8000});
+   console.log('PASS an edited card is prepared as soon as the owner stops, not at the next ten-minute look');
+
+   /* Start while it waits: it goes on while the owner clicks. */
+   await page.waitForFunction(()=>!PersonalOSVoiceReview.prep.job,null,{timeout:8000});await fresh();await poke();await page.evaluate(()=>PersonalOSVoiceReview.prep.tick());
+   await page.waitForFunction(()=>/waiting while you use the OS/.test(document.querySelector('[data-pos-voice-ready]').textContent));
+   await line.getByRole('button',{name:/Start/}).click();
+   let got=0;for(let i=0;i<20&&got<3;i++){await poke();await page.waitForTimeout(250);got=(await made(page)).length;}
+   assert.ok(got>=3&&await busy(),'Start: it makes while the owner clicks ('+got+')');
+   assert.match(await doing(),/going on while you use the OS/);
+   /* Pause: it stops, says so, and stays paused across a reload, idle included. */
+   await line.getByRole('button',{name:/Pause/}).click();const atPause=(await made(page)).length;await page.waitForTimeout(1200);
+   assert.ok((await made(page)).length<=atPause+1,'Pause stops it');
+   await page.waitForFunction(()=>/^Paused: nothing is prepared on this device until you press Start\.$/.test(document.querySelector('[data-pos-voice-ready] .vr-ready-doing')?.textContent||''));
+   assert.equal(await line.getByRole('button',{name:/Pause/}).count(),0);
+   await page.reload();await loaded(page);await standIn(page,true);await t.anki();await idle();await page.waitForTimeout(1500);
+   assert.deepEqual([await page.evaluate(()=>!!PersonalOSVoiceReview.prep.job),await made(page)],[false,[]],'paused after a reload: nothing starts, even with the owner idle');
+   assert.equal(await doing(),'Paused: nothing is prepared on this device until you press Start.');
+   await line.getByRole('button',{name:/Start/}).click();await t.until(/^Voice ready: today 3 of 3 cards/);
+   assert.equal(await page.evaluate(()=>PersonalOSVoiceReview.settings().paused),false,'Start ends the pause');
+   assert.deepEqual(t.errors,[]);await t.ctx.close();
+   console.log('PASS Start makes it go on while the owner works; Pause stops it and holds, a reload included, until Start');}
  }finally{await browser.close();}
 })().catch(e=>{console.error('FAIL voice-prep:',e.message);process.exit(1);});
