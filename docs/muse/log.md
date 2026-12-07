@@ -17,7 +17,7 @@ Newest day first. A short copy of the running report kept in the Claude project 
 
 **Candidates** (category; impact − effort): the pill's place held (1; 3−1=2) → built; Spirit's chat answers read aloud (5; capability, backlog); what review by voice heard shown as text (3; audit first); one note at the bottom (7; 1). Category 1 had a worthwhile unblocked candidate, so category 1 today.
 
-**Built**: v0.9.137, PR (see below), branch `muse/2026-12-07-pill-place-held`, §11.37. Until Spirit starts, `Stage2SpiritDay` draws an empty pill of the same size (not shown, `aria-hidden`, no buttons), skipped when the pill was dragged elsewhere; the pill then takes the place with a 0.15 s fade (none with reduced motion). Nothing in the day moves at open now, laptop and phone. Test `tests/pill-hold-browser.cjs`. Nothing for Juste to run.
+**Built**: v0.9.137, [PR #163](https://github.com/Juste-mehou/Personal-OS/pull/163), branch `muse/2026-12-07-pill-place-held`, §11.37. Until Spirit starts, `Stage2SpiritDay` draws an empty pill of the same size (not shown, `aria-hidden`, no buttons), skipped when the pill was dragged elsewhere; the pill then takes the place with a 0.15 s fade (none with reduced motion). Nothing in the day moves at open now, laptop and phone. Test `tests/pill-hold-browser.cjs`. Nothing for Juste to run.
 
 **Answers integrated**: none. **Questions**: none new.
 
