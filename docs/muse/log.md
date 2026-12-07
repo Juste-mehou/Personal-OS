@@ -2,6 +2,27 @@
 
 Newest day first. A short copy of the running report kept in the Claude project "OS" (`claude/muse/log.md`, with `questions.md` and `backlog.md`). Muse is Meta's personal AI agent app (September 2026); it is a lens for ideas, never a template: Personal OS is local-first, owner-owned and calm.
 
+## 2026-12-07 — angle 5: conversation and voice
+
+**State**: PR #154 merged (accepted, no comments). No answers anywhere (PR comments, the questions doc, `docs/muse/answers.md`); Q1–Q9 and P1 still open, none 🔴. Main is v0.9.136 after Juste's #155–#162 (relationship notes in the editor, voice on the iPhone, kept speech, the seam drag), so today is v0.9.137 / §11.37.
+
+**Findings**
+- Meta (Nov 5): Muse Voice starts from a phone icon at the top right; "you can even interrupt"; voice only, the avatar beside the conversation, or full screen; "hundreds of voices"; tasks handled "in the background as you talk". The post says nothing about a transcript. https://about.fb.com/news/2026/11/introducing-muse-ai-voice-expressive-avatars/amp/ ; https://www.androidauthority.com/meta-muse-real-time-voice-chat-mode-3732321/
+- MindStudio (walkthrough): calling is "a new input and output layer, not a new set of abilities"; spoken answers leave "no visual record to scan quickly"; voice "less useful as a primary way to handle detailed or sensitive tasks". https://www.mindstudio.ai/blog/meta-muse-voice-video-calls
+- An independent guide (not Meta's): no wake word and no hold-to-talk; voice transcripts, "where they exist, are searchable but often long and messy" (uncertain). https://www.museaicodes.com/guides/muse-ai-voice-mode
+- Crescitaly checklist (Nov 6): check transcript fidelity on names and dates; "a correction updates the visible plan immediately"; "the destination service confirms the final state, not the spoken reply". https://blog.crescitaly.com/meta-muse-voice-ai-avatar-call-checklist-2026/
+- Last 7 days: Muse Charm in retail stores (press the fingerprint button, speak; replies by speaker; no apps; Meta Dec 3, PPC Land Dec 5) https://ppc.land/meta-puts-its-muse-agent-in-a-299-pocket-device-with-no-apps/ ; Muse appearing in the EU through app stores, countries unconfirmed (TestingCatalog, Dec 7) https://www.testingcatalog.com/muse-ai-agent-from-meta-is-now-available-in-the-eu/ ; Bloomberg (Dec 3) on a phone-like Muse device.
+
+**App walk** (built app, a day of four entries, laptop and phone at CPU 4×, layout shifts recorded): 0.6 s (laptop) and 0.8 s (phone) after opening, the Spirit pill arrives and pushes every entry down 39 px (layout shift 0.018 laptop, 0.022 phone; larger than the 0.007 noted on 12-02, since the rows grew). Also a 0.002 shift in the header's launchers on the laptop (left). Chat: Spirit's answers have no 🔊; voice in the OS stays in editors and the Anki tab.
+
+**Candidates** (category; impact − effort): the pill's place held (1; 3−1=2) → built; Spirit's chat answers read aloud (5; capability, backlog); what review by voice heard shown as text (3; audit first); one note at the bottom (7; 1). Category 1 had a worthwhile unblocked candidate, so category 1 today.
+
+**Built**: v0.9.137, PR (see below), branch `muse/2026-12-07-pill-place-held`, §11.37. Until Spirit starts, `Stage2SpiritDay` draws an empty pill of the same size (not shown, `aria-hidden`, no buttons), skipped when the pill was dragged elsewhere; the pill then takes the place with a 0.15 s fade (none with reduced motion). Nothing in the day moves at open now, laptop and phone. Test `tests/pill-hold-browser.cjs`. Nothing for Juste to run.
+
+**Answers integrated**: none. **Questions**: none new.
+
+**Tomorrow** (angle 6, Spaces, mini-apps and devices): address comments if any; else the hourglass's confirm → undo note (2) if Q6 is answered, or the review-by-voice transcript audit (3).
+
 ## 2026-12-06 — angle 4: criticism and failures
 
 **State**: PR #146 merged (accepted, no comments). No answers anywhere (PR comments, the questions doc, `docs/muse/answers.md`); Q1–Q8 and P1 still open, none 🔴. Main is v0.9.129 after Juste's #147–#153 (everything on the row, the editor retired), so today is v0.9.130 / §11.30.

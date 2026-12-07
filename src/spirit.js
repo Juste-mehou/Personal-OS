@@ -2427,6 +2427,13 @@ function Stage2SpiritDay({dateKey}){
  /* The panel can be made larger (remembered on this device), and resized by its corner. */
  const [wide,setWide]=g.useState(()=>{try{return localStorage.getItem('pos-spirit-strip-wide')==='1';}catch{return false;}});
  const S=window.PersonalOSSpirit;let info=null;try{info=S?.dayInfo?.(dateKey);}catch(e){console.warn('Spirit day strip',e);}
+ /* The pill's place is held from the first frame (v0.9.137): Spirit starts a beat after the day is drawn
+    (up to half a second later, more on a phone), and until then an empty pill of the same size keeps its
+    row, so the day's entries do not jump down when the pill arrives. It is not shown (a control that is
+    seen must work, v0.9.111) and is skipped when the pill was dragged elsewhere, where it takes no row. */
+ if(!info&&!S?.memory&&!SpiritPlaces.get('pill')){const c=g.createElement;return c('section',{className:'sp-day sp-day-hold','aria-hidden':'true','data-open':'false'},
+  c('span',{className:'sp-day-toggle'},c('span',{className:'sp-day-mark'},'✦'),c('span',{className:'sp-day-name'},'Spirit'),c('span',{className:'sp-day-chevron'},'▾')),
+  c('span',{className:'sp-day-note'},'✎'));}
  if(!info)return null;/* The pill stays, even when nothing is left to see, so it does not vanish under the hand. */
  const T=info.todos||{suggestions:[],notices:[]};
  const empty=!info.proposals.length&&!info.confirms.length&&!info.notices.length&&!info.comments.length&&!asked&&!T.suggestions.length&&!T.notices.length;
