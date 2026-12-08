@@ -1,8 +1,9 @@
 // Dragging a Spirit suggestion into the day (v0.9.110), with made-up data, the clock on Wednesday 2026-11-18 08:00
 // New York, the day starting at 06:30: Writing 9 AM 📌 (1h), Meetings (7h, not pinned), Dumb scrolling 5:30 PM 📌,
 // Sleep 8:30 PM 🔒. Every suggestion that would add an entry has a ⠿ grip, and dragged into the day it follows
-// the rules for dragging an entry: above the entry it is dropped on, starting where the entry above ends; at the
-// end below the last entry; inside an entry it is held on (cut around it); shortened before a locked entry; never
+// the rules for dragging an entry: into the interstice nearest the pointer (v0.9.142: above an entry dropped on its
+// top half, below it on its bottom half), starting where the entry above ends; at the end below the last entry;
+// inside an entry it is held on 1.5 s (cut around it); shortened before a locked entry; never
 // pushing a pinned or locked entry later (the chip says why before the release, and nothing changes). Where it
 // lands, it is pinned. Then the 📌 beside an entry's time pins and unpins it. On a phone, by touch: the panel that
 // covers the day fades away, and an empty day takes it as its first entry.
@@ -59,20 +60,22 @@ async function touchDragOn(page,cdp,P,what,to){const grip=P.getByRole('button',{
    for(let i=1;i<=10;i++)await page.mouse.move(x0+(to.x-x0)*i/10,y0+(to.y-y0)*i/10);
    if(hold){await page.waitForTimeout(hold);await page.mouse.move(to.x+1,to.y);await page.waitForTimeout(80);}
    const said=await chip();if(release){await page.mouse.up();await page.waitForTimeout(150);}return said;};
-  const on=async(id,fx=0.5)=>{await page.evaluate(id=>{const r=document.getElementById('entryrow-'+id),b=r.getBoundingClientRect();if(b.top<180||b.bottom>innerHeight-20)r.scrollIntoView({block:'center'});},id);const b=await page.locator('#entryrow-'+id).boundingBox();return {x:b.x+b.width*fx,y:b.y+b.height/2};};
+  const line=()=>page.evaluate(()=>{const b=document.getElementById('pos-gap-line');return b?[b.dataset.before,b.className]:null;});
+  /* A point on an entry: fx across, fy down (its top half by default: the interstice above it). */
+  const on=async(id,fx=0.5,fy=0.3)=>{await page.evaluate(id=>{const r=document.getElementById('entryrow-'+id),b=r.getBoundingClientRect();if(b.top<180||b.bottom>innerHeight-20)r.scrollIntoView({block:'center'});},id);const b=await page.locator('#entryrow-'+id).boundingBox();return {x:b.x+b.width*fx,y:b.y+b.height*fy};};
 
   // 1. Every suggestion that would add an entry has a grip; one whose activity is not chosen yet is not draggable.
   await openPill();
   for(const what of ['Walk','Gym','Design review','Dentist','Reading','tidy desk'])assert.equal(await pill.getByRole('button',{name:'Drag '+what+' into the day'}).count(),1,what);
   assert.equal(await pill.getByRole('button',{name:'Drag Dentist into the day'}).getAttribute('aria-disabled'),'true');
   await pill.getByRole('button',{name:'Drag Dentist into the day'}).click({force:true});await pill.getByText('Choose the activity first').first().waitFor();
-  await pill.getByRole('button',{name:'Drag Walk into the day'}).click();await pill.getByText(/Drag ⠿ into your day: it goes above the entry you drop it on/).waitFor();
+  await pill.getByRole('button',{name:'Drag Walk into the day'}).click();await pill.getByText(/Drag ⠿ into your day: it goes between the two entries nearest where you drop it/).waitFor();
   console.log('PASS every suggestion that adds an entry has a ⠿ grip (rule, rule whose time is taken, calendar, keep-in-mind, to-do); without an activity it says to choose one; a click says how');
 
   // 2. The rule's Walk dropped on Meetings: above it, from 10 AM where Writing ends, pinned there; Meetings follows.
   let said=await drag('Walk',()=>on('m'),{release:false});
   assert.deepEqual(said,{state:'ok',text:'Above Meetings · 10 AM – 10:30 AM'},'the chip says where before the release');
-  assert.equal(await page.locator('#entryrow-m').getAttribute('class'),'sp-drop-above','a green line above Meetings');
+  assert.deepEqual(await line(),['m','pos-gap-line'],'a green line above Meetings');
   assert.equal(await page.locator('section.sp-day .sp-day-body').evaluate(el=>getComputedStyle(el).opacity),'0','the panel fades while dragging');
   await page.mouse.up();await page.waitForTimeout(150);
   assert.deepEqual(await rows(),[['writing','09:00',60],['walk','10:00',30],['meet',null,420],['scroll','17:30',90],['sleep','20:30',420]]);
@@ -88,7 +91,7 @@ async function touchDragOn(page,cdp,P,what,to){const grip=P.getByRole('button',{
   await openPill();let before=await rows();
   said=await drag('Gym',()=>on('s'),{release:false});
   assert.equal(said.state,'no');assert.equal(said.text,'📌 Not enough room: Gym (1h) would push Dumb scrolling (5:30 PM) later. Drop it somewhere else.');
-  assert.equal(await page.locator('#entryrow-s').getAttribute('class'),'sp-drop-above sp-drop-refused','the line over Dumb scrolling turns red');
+  assert.deepEqual(await line(),['s','pos-gap-line is-refused'],'the line over Dumb scrolling turns red');
   await page.mouse.up();await page.waitForTimeout(150);
   assert.match(await page.locator('#sp-drop-note').textContent(),/would push Dumb scrolling/);
   assert.deepEqual(await rows(),before,'nothing moved');
@@ -99,16 +102,21 @@ async function touchDragOn(page,cdp,P,what,to){const grip=P.getByRole('button',{
   // 4. Released outside the day, or Escape: nothing changes.
   await drag('Gym',{x:640,y:120});assert.deepEqual(await rows(),before);
   await drag('Gym',()=>on('w'),{release:false});await page.keyboard.press('Escape');await page.mouse.up();await page.waitForTimeout(100);
-  assert.deepEqual(await rows(),before);assert.equal(await page.locator('.sp-drop-ghost').count(),0);assert.equal(await page.locator('.sp-drop-above,.sp-drop-below').count(),0);
-  console.log('PASS released outside the day, or Escape during the drag: nothing changes and nothing is left on screen');
+  assert.deepEqual(await rows(),before);assert.equal(await page.locator('.sp-drop-ghost').count(),0);assert.equal(await page.locator('#pos-gap-line').count(),0);
+  // The bottom half of an entry is the interstice under it (v0.9.142): Gym on Dumb scrolling's bottom half would go above Sleep.
+  said=await drag('Gym',()=>on('s',0.5,0.75),{release:false});assert.deepEqual(said,{state:'ok',text:'Above Sleep Night · 7 PM – 8 PM'});assert.deepEqual(await line(),['n','pos-gap-line'],'the line above Sleep');
+  await page.keyboard.press('Escape');await page.mouse.up();await page.waitForTimeout(100);assert.deepEqual(await rows(),before);
+  console.log('PASS released outside the day, or Escape during the drag: nothing changes and nothing is left on screen; an entry\'s bottom half is the interstice under it');
 
   // 5. Held on Meetings (10:30 AM – 5:30 PM): inside it, Meetings cut around it.
-  said=await drag('Gym',()=>on('m',0.5),{hold:800});
+  said=await drag('Gym',()=>on('m',0.5,0.3),{hold:1000,release:false});assert.doesNotMatch(said.text,/Inside Meetings/,'1 s on Meetings: not inside it yet');assert.equal((await line())[0],'m','the line above it still');
+  await page.keyboard.press('Escape');await page.mouse.up();await page.waitForTimeout(100);assert.deepEqual(await rows(),before);
+  said=await drag('Gym',()=>on('m',0.5,0.5),{hold:1700});
   assert.equal(said.state,'ok');assert.match(said.text,/^Inside Meetings, cut around it · /);
   let r=await rows();assert.deepEqual(r.map(x=>x[0]),['writing','walk','meet','gym','meet','scroll','sleep']);
   const gym=await full('gym');assert.ok(gym.startTime&&gym.durationMin===60&&gym.spiritRule,JSON.stringify(gym));
   assert.equal(r[2][2]+r[4][2],360,'Meetings keeps the rest of its 7h');
-  console.log('PASS held on Meetings: Gym goes inside it, pinned, and Meetings is cut around it ('+gym.startTime+')');
+  console.log('PASS held 1.5 s on Meetings (not at 1 s): Gym goes inside it, pinned, and Meetings is cut around it ('+gym.startTime+')');
 
   // 6. The calendar event below the last entry: at the end of the day, after Sleep; it keeps its lock.
   await openPill();
@@ -158,7 +166,7 @@ async function touchDragOn(page,cdp,P,what,to){const grip=P.getByRole('button',{
   await T.waitFor();await T.click();await P.locator('.sp-day-body').waitFor();
   /* The open panel covers the day on a phone: Meetings is under it, and still the target. */
   let under=null;
-  let t=await touchDrag('Walk',async()=>{const mb=await page.locator('#entryrow-m').boundingBox(),body=await P.locator('.sp-day-body').boundingBox(),y=mb.y+mb.height/2;
+  let t=await touchDrag('Walk',async()=>{const mb=await page.locator('#entryrow-m').boundingBox(),body=await P.locator('.sp-day-body').boundingBox(),y=mb.y+mb.height*0.3;
    under=y>body.y&&y<body.y+body.height&&mb.x+mb.width/2>body.x;return {x:mb.x+mb.width/2,y};});
   assert.ok(under,'Meetings is under the open panel');
   assert.equal(t.faded,'0','the panel fades while dragging');assert.equal(t.said,'Above Meetings · 10 AM – 10:30 AM');

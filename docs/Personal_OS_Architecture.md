@@ -1080,6 +1080,31 @@ The built-in voice (Spirit › Settings › Read aloud › Read with) is what Wo
 
 Tests: `tests/read-aloud-browser.cjs` section 11 (from "Two" across a new paragraph; the cursor left in place; waits counted with a slow stand-in; the rest made ahead from the cursor in a pause, then a reading that makes nothing and waits for nothing; the settings line), `tests/voice-prep-browser.cjs` (http; the Start-then-Pause race).
 
+### 11.42 Dragging between two entries: the split waits 1.5 s, the interstice is marked (v0.9.142)
+
+Asked for by the owner on 2026-12-08: "When I drag an entry it's hard to keep it between two entries if I don't want to split entries. So I want the split to activate one, two seconds after the drag has hovered on top of the entry. That way it leaves me time to put it in between the entries if that's what I want to do."
+
+The owner's choices (2026-12-08):
+- **1.5 s** on an entry before its split turns on (chosen over 1 s and 2 s; it was 0.55 s since v0.9.82).
+- **Until then, only the interstice between the two entries the drag is nearest to is marked** (chosen over a line filling along the entry to show the split coming). The entry under the pointer is not marked itself.
+
+Premises:
+1. **Rows are 4 px apart** (72 px rows on a laptop, 81 px on a phone), so a pointer is almost always on an entry, and every move went through "on an entry". With 0.55 s, settling the pointer took longer than the hold, and the split came first.
+2. **What is marked is what a release does.** So releasing before the split puts the entry into the interstice that is marked, and the split, once on, takes the line away.
+3. **Nearest is by half:** between the middles of two rows, the nearest interstice is the one between them. So an entry's top half is the interstice above it and its bottom half the one below it, the 4 px between two rows is that one, and the bottom half of the last entry is the end of the day.
+
+What changed:
+- **Released before 1.5 s**, the entry goes into the marked interstice. Before, a mouse put it above the entry it was dropped on, wherever on it, and a finger put it in that entry's place (below it when dragging down); the end of the day could not be reached with the mouse. A drop where the entry already is (just above or just under itself) changes nothing, and nothing is marked there. A move still never pushes a pinned or locked entry later (v0.9.93).
+- **The line:** one green bar, 3 px, in the middle of the 4 px between two rows (just above the first, just under the last), 6 px wider than the rows each side, drawn over the page so a row's rounded border or `overflow` never hides it and it follows a scroll. It replaces the mouse's coloured top edge inside the entry and the finger's outline around it. Held 1.5 s, the line goes and the dashed block shows inside (the split of v0.9.82, as before); on an entry too short to hold it, "Too short…" shows and the line stays, as releasing still moves it.
+- **The mouse:** the day list takes the drag, not each row, so the 4 px between two rows and the margin beside them are part of it, and a drop there lands in that interstice (before, nothing happened).
+- **A Spirit suggestion's ⠿** (§11.14) follows the same rule and the same line (red where it cannot go, as before), and holds 1.5 s before going inside; its hint says "it goes between the two entries nearest where you drop it (a green line shows where)".
+
+The parts. `src/split-insert.js`: `HOLD_MS` 1500; `gapAt(date, x, y)` (the interstice from the day's rows, null away from the list); `follow` (where a release would move the entry, `{from, to}`, or nothing where it already is); `mark` and `bar` (the line, `#pos-gap-line`, `data-before` the entry under it); `listOver` / `listLeave` (the mouse, on the list); `release()` (`'split'`, `{from, to}`, or null). `src/reorder.js` (the finger) and `legacy/stage1-patched-before.js` (the day list's `onDragOver`, `onDragLeave` and `onDrop`, taken off the row) call them. `src/spirit-drop.js` takes the interstice from `gapAt` and draws its line with `bar`. CSS: `.pos-gap-line` in `src/stage2-base.css`; `.pos-reorder-target` and Spirit's `sp-drop-above` / `sp-drop-below` shadows are gone.
+
+Not measured on the owner's devices: whether 1.5 s feels right under a real finger, and whether the half rule makes a long entry's middle easy to aim for (the interstice changes at its middle).
+
+Tests: `tests/split-insert-browser.cjs` section 3 (laptop: `HOLD_MS` 1500; at 1 s on Deep work's bottom half no split, the line between Deep work and Reading, at 1.7 s the split and no line; released at 1 s it moves there; the end under the last entry; the 4 px between two rows; no line just above or just under itself; never pushing the pinned Deep work; too short keeps the line) and section 4 (phone, by touch: the same at 1 s and 1.7 s, the entry under the finger not marked), `tests/spirit-drop-browser.cjs` (the line as `#pos-gap-line`; an entry's bottom half is above the next; 1 s on Meetings is not inside it, 1.7 s is).
+
 ## 12. Interface
 
 ### 12.1 Design system

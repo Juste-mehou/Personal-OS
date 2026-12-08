@@ -8,21 +8,17 @@ function Stage2ReorderHandle({entry,entries,onReorder,dateKey}) {
     const active=gesture.current;if(!active)return;
     cancelAnimationFrame(active.frame);
     active.source?.classList.remove('pos-reorder-source');
-    active.target?.classList.remove('pos-reorder-target');
     gesture.current=null;
   }
   g.useEffect(()=>()=>clear(),[]);
+  /* The interstice between the two entries nearest the finger is marked, and releasing moves the entry there; held
+     1.5 s on another entry, that entry is split around it instead (v0.9.82, v0.9.142). The entry under the finger is
+     not marked itself. */
   function targetAt(active) {
     const row=document.elementFromPoint(active.x,active.y)?.closest('[id^="entryrow-"]');
     const id=row?.id.slice('entryrow-'.length);
     const valid=row&&latest.current.entries.some(entry=>entry.id===id);
-    if(active.target!==row||!valid) {
-      active.target?.classList.remove('pos-reorder-target');active.target=valid?row:null;
-      active.target?.classList.add('pos-reorder-target');
-    }
-    active.targetId=valid?id:null;
-    /* Held over another entry: split it around this one (v0.9.82). */
-    if(active.moved&&latest.current.dateKey)Stage2Split.over({row:valid?row:null,hostId:active.targetId,date:latest.current.dateKey,dragged:latest.current.entry,x:active.x});
+    if(active.moved&&latest.current.dateKey)Stage2Split.over({row:valid?row:null,hostId:valid?id:null,date:latest.current.dateKey,dragged:latest.current.entry,x:active.x,y:active.y});
   }
   function scroll(active) {
     if(gesture.current!==active)return;
@@ -47,22 +43,21 @@ function Stage2ReorderHandle({entry,entries,onReorder,dateKey}) {
     event.preventDefault();event.stopPropagation();active.x=event.clientX;active.y=event.clientY;
     if(!active.moved&&Math.hypot(active.x-active.startX,active.y-active.startY)>8) {
       active.moved=true;suppressClick.current=true;active.source?.classList.add('pos-reorder-source');
-      setMessage('Drag to another entry, then release to move. Hold it on an entry to split that entry around it.');
+      setMessage('Drag between two entries, then release to move it there. Hold it on an entry for a moment to split that entry around it.');
     }
     if(active.moved)targetAt(active);
   }
   function finish(event,cancelled=false) {
     const active=gesture.current;if(!active||event.pointerId!==active.pointer)return;
     event.stopPropagation();const current=latest.current;
-    const from=current.entries.findIndex(row=>row.id===current.entry.id),to=current.entries.findIndex(row=>row.id===active.targetId);
     const changed=active.signature!==signature(current.entries);
     clear();
-    if(active.moved&&!cancelled&&!changed&&Stage2Split.drop()){suppressClick.current=true;setMessage('Split the entry around this one.');return;}
-    Stage2Split.leave();
+    const done=active.moved&&!cancelled&&!changed?Stage2Split.release():(Stage2Split.leave(),null);
+    if(done==='split'){suppressClick.current=true;setMessage('Split the entry around this one.');return;}
     if(active.moved) {
       suppressClick.current=true;
-      if(!cancelled&&!changed&&from>=0&&to>=0&&from!==to&&!current.entry.locked)current.onReorder(from,to);
-      setMessage(changed?'The list changed during the drag. Try again.':cancelled?'Move cancelled.':'Drag finished.');
+      if(done&&!current.entry.locked)current.onReorder(done.from,done.to);
+      setMessage(changed?'The list changed during the drag. Try again.':cancelled?'Move cancelled.':done?'Drag finished.':'Left where it was.');
     }
   }
   function menu(event) {

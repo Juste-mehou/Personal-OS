@@ -2,9 +2,10 @@
    (a rule's proposal, a rule whose time is taken, a calendar event, a keep-in-mind note's entry or move, a
    to-do's block, the times to offer for one, a swap for a hard to-do) has a ⠿ grip. Dragged onto the day, it
    follows the rules for dragging an entry (reorder.js, split-insert.js):
-   - released on an entry, or in the gap above it, it goes above that entry and starts where the entry above
-     ends; below the last entry, or anywhere on an empty day, it goes at the end;
-   - held on an entry for a moment, it goes inside it, and the entry is cut around it (Stage2Split draws where);
+   - released, it goes into the interstice between the two entries nearest the pointer (v0.9.142: the top half
+     of an entry is the one above it, the bottom half the one below it; before, anywhere on an entry was above
+     it) and starts where the entry above ends; below the last entry, or anywhere on an empty day, at the end;
+   - held on an entry for 1.5 s, it goes inside it, and the entry is cut around it (Stage2Split draws where);
    - it never pushes a pinned or locked entry later.
    Where it lands, it is pinned (PersonalOSSpirit's dropEntry decides and writes; this file only finds the place).
    While it is carried, the pill's panel fades so the day shows, a chip follows the pointer and says where it
@@ -29,21 +30,22 @@ const SpiritDrop={
   const g=a.ghost=document.createElement('div');g.className='sp-drop-ghost';g.setAttribute('aria-hidden','true');
   const head=document.createElement('b');head.textContent='⠿ '+a.what+' · '+this.dur(a.minutes);a.line=document.createElement('span');g.append(head,a.line);document.body.append(g);},
  dur(m){m=Math.round(m||0);const h=Math.floor(m/60),r=m%60;return h&&r?h+'h '+r+'m':h?h+'h':r+'m';},
- /* The place under the pointer: {kind:'on'|'gap', id, row} (above that entry), {kind:'end', row} (after the
-    last entry; row null on an empty day), or null (not over the day's list). */
+ /* The place under the pointer: {kind:'on', id, row} on an entry (held there, it goes inside it), {kind:'gap'} between
+    two, {kind:'end'} below the last entry (row null on an empty day); each with before, the entry it would go above
+    (null: at the end), and line, where its line goes ({row, cls: 'above' or 'below'}; Stage2Split.gapAt, the
+    interstice nearest the pointer, v0.9.142). Null: not over the day's list. */
  targetAt(a){const ids=(stage2Repository.read('log:'+a.date)||[]).map(e=>e.id),rows=ids.map(id=>document.getElementById('entryrow-'+id)).filter(Boolean);
   const hit=document.elementFromPoint(a.x,a.y);if(!hit||hit.closest('section.sp-day'))return null;
-  const row=hit.closest('[id^="entryrow-"]');if(row&&rows.includes(row))return {kind:'on',id:row.id.slice('entryrow-'.length),row};
-  const pane=document.getElementById('pos-panel-daily')?.getBoundingClientRect(),inPane=!pane||a.x>=pane.left&&a.x<=pane.right&&a.y>=pane.top&&a.y<=pane.bottom;
-  if(!inPane)return null;if(!rows.length)return ids.length?null:{kind:'end',row:null};
-  const first=rows[0].getBoundingClientRect(),last=rows.at(-1).getBoundingClientRect();
-  if(a.x<first.left-28||a.x>first.right+8||a.y<first.top-16)return null;
-  if(a.y>=last.bottom)return {kind:'end',row:rows.at(-1)};
-  const next=rows.find(r=>r.getBoundingClientRect().bottom>a.y);return next?{kind:'gap',id:next.id.slice('entryrow-'.length),row:next}:null;},
+  const row=hit.closest('[id^="entryrow-"]'),on=row&&rows.includes(row)?row:null;
+  if(!on){const pane=document.getElementById('pos-panel-daily')?.getBoundingClientRect(),inPane=!pane||a.x>=pane.left&&a.x<=pane.right&&a.y>=pane.top&&a.y<=pane.bottom;
+   if(!inPane)return null;if(!rows.length)return ids.length?null:{kind:'end',row:null,before:null,line:null};
+   const first=rows[0].getBoundingClientRect(),last=rows.at(-1).getBoundingClientRect();
+   if(a.x<first.left-28||a.x>first.right+8||a.y<first.top-16)return null;
+   if(a.y>=last.bottom)return {kind:'end',row:rows.at(-1),before:null,line:{row:rows.at(-1),cls:'below'}};}
+  const g=Stage2Split.gapAt(a.date,a.x,a.y);if(!g)return null;
+  return {kind:on?'on':g.before?'gap':'end',id:on?on.id.slice('entryrow-'.length):g.before,row:on||g.row,before:g.before,line:{row:g.row,cls:g.cls}};},
  mark(a,t){const inside=t?.kind==='on'&&Stage2Split.held()?.hostId===t.id;
-  const want=t?.row&&!inside?{row:t.row,cls:t.kind==='end'?'sp-drop-below':'sp-drop-above'}:null;
-  if(a.marked&&(!want||a.marked.row!==want.row||a.marked.cls!==want.cls)){a.marked.row.classList.remove(a.marked.cls,'sp-drop-refused');a.marked=null;}
-  if(want&&!a.marked){want.row.classList.add(want.cls);a.marked=want;}},
+  a.marked=t?.line&&!inside?Stage2Split.bar({...t.line,before:t.before}):Stage2Split.bar(null);},
  update(a){const t=a.target=this.targetAt(a);
   if(t?.kind==='on')Stage2Split.over({row:t.row,hostId:t.id,date:a.date,dragged:{id:'spirit-drop',activityId:a.activityId,durationMin:a.minutes},x:a.x});else Stage2Split.leave();
   this.mark(a,t);this.say(a);this.place(a);},
@@ -53,13 +55,13 @@ const SpiritDrop={
   x=Math.min(Math.max(m,x),innerWidth-r.width-m);y=Math.min(Math.max(m,y),innerHeight-r.height-m);g.style.left=Math.round(x)+'px';g.style.top=Math.round(y)+'px';},
  /* Where it would land, from Spirit itself (the same code that writes it), worked out again only when the place changes. */
  say(a){const t=a.target,split=t?.kind==='on'?Stage2Split.held():null,d=Stage2Split.drag,short=t?.kind==='on'&&d.armed&&d.hostId===t.id&&!split;
-  const key=t?t.kind+':'+(t.id||'')+':'+(split?split.offset:short?'short':''):'';
+  const key=t?t.kind+':'+(t.id||'')+':'+(t.before||'')+':'+(split?split.offset:short?'short':''):'';
   if(key===a.key&&a.ghost?.dataset.state)return;a.key=key;
-  const drop=split?{split,what:a.what}:t?{before:t.kind==='end'?null:t.id,what:a.what}:null;
+  const drop=split?{split,what:a.what}:t?{before:t.before,what:a.what}:null;
   let state='none',text='Drop it on an entry in your day';
   if(drop){let r;try{r=window.PersonalOSSpirit.previewDrop(a.date,{activityId:a.activityId,minutes:a.minutes,locked:a.locked,without:a.without||null},drop);}catch(err){r={ok:false,reason:''};}
    if(r?.ok){state='ok';const w=r.where||'';text=(short?'Too short to go inside it. ':'')+(w?w[0].toUpperCase()+w.slice(1)+' · ':'')+Stage2Split.span(r.start,r.end);}else{state='no';text=r?.reason||'It cannot go there.';}}
-  if(a.ghost){a.ghost.dataset.state=state;a.line.textContent=text;}a.marked?.row.classList.toggle('sp-drop-refused',state==='no');},
+  if(a.ghost){a.ghost.dataset.state=state;a.line.textContent=text;}a.marked?.classList.toggle('is-refused',state==='no');},
  /* Every frame: scroll the day near the edges of its pane, and notice when holding on an entry starts the split. */
  tick(a){if(this.active!==a)return;
   if(a.moved){const pane=document.getElementById('pos-panel-daily'),b=pane?.getBoundingClientRect(),top=Math.max(0,b?.top??0),bottom=Math.min(innerHeight,b?.bottom??innerHeight),edge=48;
@@ -73,13 +75,13 @@ const SpiritDrop={
   e.preventDefault();e.stopPropagation();a.x=e.clientX;a.y=e.clientY;
   const t=this.targetAt(a),split=t?.kind==='on'?Stage2Split.take():(Stage2Split.leave(),null);this.end(a);this.recent=Date.now();
   if(!t)return;
-  const drop=split?{split,what:a.what}:{before:t.kind==='end'?null:t.id,what:a.what};
+  const drop=split?{split,what:a.what}:{before:t.before,what:a.what};
   let r;try{r=a.run(drop);}catch(err){console.warn('Spirit drop',err);r={ok:false,reason:'It could not be added there.'};}
   a.done?.(r||{ok:false,reason:''});},
  cancel(){const a=this.active;if(!a)return;Stage2Split.leave();if(a.moved)this.recent=Date.now();this.end(a);},
  end(a){cancelAnimationFrame(a.frame);removeEventListener('pointermove',a.on.move,true);removeEventListener('pointerup',a.on.up,true);removeEventListener('pointercancel',a.on.cancel,true);removeEventListener('keydown',a.on.key,true);
   try{a.handle.releasePointerCapture(a.pointer);}catch{}
-  a.marked?.row.classList.remove(a.marked.cls,'sp-drop-refused');a.ghost?.remove();a.section?.classList.remove('sp-day-dropping');document.body.classList.remove('sp-drop-active');
+  Stage2Split.bar(null);a.ghost?.remove();a.section?.classList.remove('sp-day-dropping');document.body.classList.remove('sp-drop-active');
   if(this.active===a)this.active=null;},
  /* A press on the grip that was the end of a drag is not a click. */
  wasDrag(){return Date.now()-this.recent<500;},

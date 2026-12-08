@@ -2442,9 +2442,9 @@ function Stage2SpiritDay({dateKey}){
  const btn=(label,onClick,extra={})=>e('button',{type:'button',onClick,...extra},label);
  /* ⠿ on a suggestion that would add an entry (v0.9.110): drag it into the day (spirit-drop.js), where it lands by
     the rules for dragging an entry and is pinned. A click on it only says how. */
- const HOW_DROP='Drag ⠿ into your day: it goes above the entry you drop it on, or at the end below the last one, and is pinned there. Hold it on an entry to put it inside that entry.';
+ const HOW_DROP='Drag ⠿ into your day: it goes between the two entries nearest where you drop it (a green line shows where), or at the end below the last one, and is pinned there. Hold it on an entry for a moment to put it inside that entry.';
  const grip=({what,minutes,activityId,locked=false,without=null,run,disabled=null})=>e('button',{type:'button',className:'sp-day-drag','aria-disabled':disabled?'true':null,
-   title:disabled||'Drag into your day: above the entry you drop it on, or below the last one. Hold it on an entry to put it inside.','aria-label':'Drag '+what+' into the day',
+   title:disabled||'Drag into your day: between the two entries nearest where you drop it, or below the last one. Hold it on an entry for a moment to put it inside.','aria-label':'Drag '+what+' into the day',
    onPointerDown:ev=>{if(disabled)return;SpiritDrop.start(ev,{date:dateKey,what,minutes,activityId,locked,without,section:self.current,run,
     done:r=>{if(r.ok){setOpen(false);setMessage('');SpiritDrop.note('Added '+what+' '+Stage2Split.span(r.start,r.end)+(r.where&&r.where!=='into the day'?', '+r.where:'')+'.');}else{setMessage(r.reason||'It could not be added there.');SpiritDrop.note(r.reason||'It could not be added there.');}refresh();}});},
    onClick:()=>{if(!SpiritDrop.wasDrag())setMessage(disabled||HOW_DROP);}},'⠿');
