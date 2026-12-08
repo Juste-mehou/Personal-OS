@@ -9,11 +9,18 @@
 // (8) Using the OS (v0.9.138): a click or a key anywhere, Spirit's window included, pauses it before the next
 // piece; scrolling, moving the mouse and the page's own events do not; it goes on by itself once the owner
 // stops (the minute is 1.5 s here), with no ten-minute look; Start makes it go on while the owner works; Pause
-// holds it, a reload included, until Start.
-const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');
-const app='file://'+path.resolve(__dirname,'../dist/test.html');
+// holds it, a reload included, until Start, and wins over a Start still waiting for the run before (v0.9.141).
+// Served over http (v0.9.141): under file:// headless Chrome sometimes came back from a reload with none of the
+// page's localStorage (every key gone, sessionStorage kept), so Pause seemed not to hold across a reload.
+const assert=require('assert/strict'),path=require('path'),fs=require('fs'),http=require('http'),{chromium}=require('playwright');
+const DIST=path.resolve(__dirname,'../dist');let app;
+const serve=()=>new Promise(ok=>{const s=http.createServer((req,res)=>{const p=path.join(DIST,decodeURIComponent(req.url.split('?')[0]));
+ if(!p.startsWith(DIST)||!fs.existsSync(p)||fs.statSync(p).isDirectory()){res.statusCode=404;return res.end();}
+ res.setHeader('Content-Type',p.endsWith('.html')?'text/html; charset=utf-8':'application/octet-stream');fs.createReadStream(p).pipe(res);});
+ s.listen(0,'127.0.0.1',()=>ok(s));});
 const DECK=['#separator:tab','#notetype:Cloze','#deck:Bio','The {{c1::mitochondria}} makes ATP.\tPowerhouse of the cell','A {{c1::ribosome}} reads mRNA.','Blood is pumped by the {{c1::heart}}.'].join('\n');
 (async()=>{
+ const server=await serve();app='http://127.0.0.1:'+server.address().port+'/test.html';
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--disable-gpu','--autoplay-policy=no-user-gesture-required']});
  /* Kokoro stood in: made pieces recorded; loading counted. */
  const standIn=(page,modelReady)=>page.evaluate(modelReady=>{
@@ -189,7 +196,14 @@ const DECK=['#separator:tab','#notetype:Cloze','#deck:Bio','The {{c1::mitochondr
    assert.equal(await doing(),'Paused: nothing is prepared on this device until you press Start.');
    await line.getByRole('button',{name:/Start/}).click();await t.until(/^Voice ready: today 3 of 3 cards/);
    assert.equal(await page.evaluate(()=>PersonalOSVoiceReview.settings().paused),false,'Start ends the pause');
+   /* Start pressed while the run before is still finishing its piece, then Pause: the Pause wins. */
+   const race=await page.evaluate(async()=>{const P=PersonalOSVoiceReview.prep;__delay=400;__made.length=0;await PersonalOSSpeech._test.Clips.clear();
+    const first=P.start({tap:true});await new Promise(r=>{const w=()=>__made.length?r():setTimeout(w,20);w();});
+    P.stop();const second=P.start({tap:true});P.pause();await first;const started=await second;
+    await new Promise(r=>setTimeout(r,900));return {started,paused:PersonalOSVoiceReview.settings().paused,job:!!P.job,made:__made.length};});
+   assert.deepEqual([race.started,race.paused,race.job],[false,true,false],'a Pause pressed while a Start waits wins: '+JSON.stringify(race));
+   assert.ok(race.made<=2,'nothing more is made after the Pause: '+JSON.stringify(race));
    assert.deepEqual(t.errors,[]);await t.ctx.close();
-   console.log('PASS Start makes it go on while the owner works; Pause stops it and holds, a reload included, until Start');}
- }finally{await browser.close();}
+   console.log('PASS Start makes it go on while the owner works; Pause stops it and holds, a reload included, until Start, even pressed while a Start waits');}
+ }finally{await browser.close();server.close();}
 })().catch(e=>{console.error('FAIL voice-prep:',e.message);process.exit(1);});

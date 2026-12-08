@@ -8,7 +8,12 @@
    The same speak() serves later features (Anki's review by voice).
    Ready ahead (v0.9.124): when an editor gets the cursor, Kokoro is loaded if it was downloaded before (never
    a download), and when the owner pauses, the first piece the 🔊 would read is made; the 🔊 then plays at
-   once. Spirit › Settings › Read aloud says how long the last reading took to start. */
+   once. Spirit › Settings › Read aloud says how long the last reading took to start.
+   From the cursor (v0.9.141): with nothing selected, the 🔊 reads from the word at the cursor to the end, as Word
+   does (everything when the cursor is at the very start or end). Where Kokoro makes speech slower than it is
+   spoken (a phone's processor), a reading waits before each sentence it has to make; so while the owner pauses
+   in an editor, the rest of the text from the cursor is made ahead too (prepare, `limit`), and a reading never
+   waits for the store between sentences. */
 const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
  const KEY='pos:speech:v1',LAB='pos:speech:lab',IDLE_MS=5*60000,AHEAD_S=12,MAX_CHARS=260;
  const LIB='https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist/transformers.min.js';
@@ -205,10 +210,11 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
  async function find(piece,s){const key=clipKey(piece,s.voice,s.speed),p=prepared.get(key);
   if(p)try{const r=await p.audio;if(r)return {...r,from:'ahead'};}catch{}
   const c=await Clips.get(key);return c?{audio:toFloat(c.pcm),rate:c.rate,from:'store'}:null;}
- async function make(piece,s,{fixed=false,wanted}={}){
+ /* A reading does not wait for the store (wait:false): the next sentence starts being made at once (v0.9.141). */
+ async function make(piece,s,{fixed=false,wanted,wait=true}={}){
   const r=await synth(piece,s.voice,s.speed,wanted),pcm=toPcm(r.audio);
-  await Clips.put({key:clipKey(piece,s.voice,s.speed),text:piece.slice(0,120),voice:s.voice,speed:s.speed,rate:r.rate,format:'pcm16',pcm:pcm.buffer,bytes:pcm.byteLength,seconds:Math.round(pcm.length/r.rate*100)/100,madeAt:Date.now(),usedAt:Date.now(),fixed,from:'device'});
-  return r;}
+  const stored=Clips.put({key:clipKey(piece,s.voice,s.speed),text:piece.slice(0,120),voice:s.voice,speed:s.speed,rate:r.rate,format:'pcm16',pcm:pcm.buffer,bytes:pcm.byteLength,seconds:Math.round(pcm.length/r.rate*100)/100,madeAt:Date.now(),usedAt:Date.now(),fixed,from:'device'});
+  if(wait)await stored;return r;}
  /* ---- Kept speech shared between the owner's devices (v0.9.134) ----
     A computer prepares overnight; the phone takes what it lacks, so it starts the morning with everything
     ready and need not run Kokoro at all. Pieces travel through the owner's Supabase storage (bucket
@@ -299,12 +305,13 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
     It waits while the OS reads, and while pause() is true (asked before each piece: the owner using the OS, a
     review, a hidden page on a phone); a piece already being made is finished first. A piece being made is one
     a reading of the same words waits for, not makes again. Never downloads: without Kokoro on the device it
-    stops with why. Returns {made, had, pieces, stopped}. */
- async function prepare(texts,{pause,fixed=false,onProgress,cancel}={}){
-  const s=settings(),todo=[],mark=[];let had=0,made=0;
+    stops with why. Returns {made, had, pieces, stopped}. limit (characters): only the pieces up to it, in order
+    (an editor's text from the cursor, v0.9.141). */
+ async function prepare(texts,{pause,fixed=false,onProgress,cancel,limit=Infinity}={}){
+  const s=settings(),todo=[],mark=[];let had=0,made=0,chars=0;
   if(s.engine!=='kokoro')return {made,had,pieces:0,stopped:'reading is set to another voice'};
   const have=await Clips.keys(),seen=new Set();
-  for(const t of [].concat(texts||[]))for(const piece of pieces(t)){const key=clipKey(piece,s.voice,s.speed);if(seen.has(key))continue;seen.add(key);if(have.has(key)){had++;if(fixed)mark.push(key);}else todo.push(piece);}
+  for(const t of [].concat(texts||[]))for(const piece of pieces(t)){if(chars>=limit)break;chars+=piece.length;const key=clipKey(piece,s.voice,s.speed);if(seen.has(key))continue;seen.add(key);if(have.has(key)){had++;if(fixed)mark.push(key);}else todo.push(piece);}
   if(mark.length)await Clips.fix(mark);
   const out=stopped=>({made,had,pieces:seen.size,stopped});
   onProgress?.({made,had,left:todo.length});
@@ -364,20 +371,21 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
    if(use==='system'){
     if(!hasSystem()||!systemVoice())throw new Error(hasSystem()?'This device has no English voice of its own installed.':'This browser cannot read aloud.');
     return say(parts,job,tell);}
-   const t0=performance.now();let loadMs=0,end=0,first=0,made=0,work=0,fresh=0,kept=0,usedAhead=false;
+   const t0=performance.now();let loadMs=0,end=0,first=0,made=0,work=0,fresh=0,kept=0,usedAhead=false,waits=0,waited=0;
    const load=async()=>{if(Engine.ready())return;const t=performance.now();tell('loading',0);await Engine.load(v=>tell('loading',v));loadMs+=performance.now()-t;};
    for(let i=0;i<parts.length&&!job.stopped;i++){
     while(!job.stopped&&end-ctx.currentTime>AHEAD_S)await sleep(200);
     const t1=performance.now();let r=await find(parts[i],s);
     if(r){kept++;if(i===0)usedAhead=true;}
-    else{await load();if(job.stopped)break;const t2=performance.now();r=await make(parts[i],s);work+=performance.now()-t2;fresh+=r.audio.length/r.rate;}
+    else{await load();if(job.stopped)break;const t2=performance.now();r=await make(parts[i],s,{wait:false});work+=performance.now()-t2;fresh+=r.audio.length/r.rate;}
     if(job.stopped)break;
     const buf=ctx.createBuffer(1,r.audio.length,r.rate);buf.copyToChannel(r.audio,0);made+=buf.duration;
     const src=ctx.createBufferSource();src.buffer=buf;src.connect(ctx.destination);
-    const at=Math.max(end,ctx.currentTime+0.04);src.start(at);end=at+buf.duration;job.sources.push(src);
+    /* A wait: the sentence before had ended (by more than a breath) before this one was ready. */
+    const at=Math.max(end,ctx.currentTime+0.04);if(i>0&&at-end>0.12){waits++;waited+=at-end;}src.start(at);end=at+buf.duration;job.sources.push(src);
     if(i===0){first=performance.now()-t0;tell('speaking');}}
    /* speed: seconds of speech made per second of work; below 1 the reading pauses between sentences. */
-   last={engine:'kokoro',device:Engine.device,pieces:parts.length,kept,firstMs:Math.round(first),loadMs:Math.round(loadMs),ahead:usedAhead,seconds:Math.round(made*10)/10,speed:work?Math.round(fresh*1000/work*100)/100:null,at:Date.now()};
+   last={engine:'kokoro',device:Engine.device,pieces:parts.length,kept,firstMs:Math.round(first),loadMs:Math.round(loadMs),ahead:usedAhead,seconds:Math.round(made*10)/10,speed:work?Math.round(fresh*1000/work*100)/100:null,waits,waited:Math.round(waited*10)/10,at:Date.now()};
    save({lastReading:last});
    while(!job.stopped&&ctx.currentTime<end-0.02)await sleep(Math.min(200,(end-ctx.currentTime)*1000));
   })().then(()=>{if(current===job)current=null;if(!job.stopped)tell('done');},e=>{if(current===job)current=null;if(!job.stopped){job.stopped=true;tell('error',String(e?.message||e));}});
@@ -393,12 +401,33 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
  /* Speak and wait until it has been said (for features that talk and then listen). */
  const speak=(text,opts)=>read(text,opts).done;
 
- /* The text of a field: what is selected in it, else all of it. */
+ /* The text of a field: what is selected in it, else from the word at the cursor to the end (v0.9.141), else all of
+    it (the cursor at the very start, or with nothing but spaces after it: just after typing). */
  function textOf(el){
   if(!el)return '';
-  if(el.isContentEditable){const s=getSelection();if(s.rangeCount&&!s.isCollapsed&&el.contains(s.getRangeAt(0).commonAncestorContainer))return s.toString();return el.innerText||'';}
-  const v=el.value||'',a=el.selectionStart,b=el.selectionEnd;return a!=null&&b!=null&&b>a?v.slice(a,b):v;}
+  if(selected(el)){if(el.isContentEditable)return getSelection().toString();return el.value.slice(el.selectionStart,el.selectionEnd);}
+  const c=caretIn(el);return c?fromCaret(c.text,c.at):(el.isContentEditable?el.innerText||'':el.value||'');}
  const selected=el=>{if(!el)return false;if(el.isContentEditable){const s=getSelection();return !!(s.rangeCount&&!s.isCollapsed&&el.contains(s.getRangeAt(0).commonAncestorContainer));}return el.selectionEnd>el.selectionStart;};
+ function fromCaret(text,at){if(!(at>0)||!text.slice(at).trim())return text;let a=at;while(a>0&&/\S/.test(text[a-1]))a--;return text.slice(a);}
+ /* The cursor as an offset in the text that is read. In an editor that text is innerText (its lines kept), and the
+    cursor is found in the flat text of a Range, then carried across: the two differ only in white space (a <p>
+    or <div> line has no break in the flat text, and two in innerText). */
+ function caretIn(el){
+  if(!el.isContentEditable){const v=el.value||'';return el.selectionEnd==null?null:{text:v,at:el.selectionEnd};}
+  const s=getSelection();if(!s.rangeCount||!el.contains(s.focusNode))return null;
+  const full=el.innerText||'',r=document.createRange();r.selectNodeContents(el);const flat=r.toString();
+  try{r.setEnd(s.focusNode,s.focusOffset);}catch{return null;}const n=r.toString().length;
+  let i=0,j=0;while(i<n&&j<full.length){if(flat[i]===full[j]){i++;j++;}else if(/\s/.test(full[j]))j++;else if(/\s/.test(flat[i]))i++;else{i++;j++;}}
+  /* At the start of a line or paragraph the flat text has no break where innerText has one: the cursor is after it. */
+  while(j<full.length&&/\s/.test(full[j])&&full[j]!==flat[i])j++;
+  return {text:full,at:j};}
+ /* What the 🔊 would read, cheaply (for its label, as the cursor moves: no layout): 'selection', 'cursor' or 'all'. */
+ function readsFrom(el){if(!el)return 'all';if(selected(el))return 'selection';
+  let before='',after='';
+  if(el.isContentEditable){const s=getSelection();if(!s.rangeCount||!el.contains(s.focusNode))return 'all';const r=document.createRange();r.selectNodeContents(el);
+   try{r.setEnd(s.focusNode,s.focusOffset);before=r.toString();r.selectNodeContents(el);r.setStart(s.focusNode,s.focusOffset);after=r.toString();}catch{return 'all';}}
+  else{const v=el.value||'',at=el.selectionEnd??v.length;before=v.slice(0,at);after=v.slice(at);}
+  return before.trim()&&after.trim()?'cursor':'all';}
 
  /* Spirit › Settings › Read aloud. */
  const node=(tag,attrs={},...kids)=>{const n=document.createElement(tag);for(const [k,v] of Object.entries(attrs)){if(k.startsWith('on'))n[k]=v;else if(v!=null&&v!==false)n.setAttribute(k,v===true?'':v);}n.append(...kids.flat().filter(x=>x!=null&&x!==false));return n;};
@@ -420,8 +449,8 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
     else if(st==='speaking'){progress.hidden=true;hear.textContent='Stop';stat.textContent='Reading with '+(last?.engine==='system'||settings().engine==='system'?(systemVoice()?.name||'this device\'s voice'):'Kokoro')+'.';}
     else{progress.hidden=true;reading=null;hear.textContent=hearLabel();if(st==='error')stat.textContent=d;else stat.textContent=settings().modelReady?`Kokoro is ready on ${here()}.`:stat.textContent;}}});}},hearLabel());
   return node('section',{class:'sp-card','data-pos-speech-settings':''},node('h4',{},'Read aloud'),
-   node('p',{class:'sp-muted'},'The 🔊 sits beside the microphone in the corner of an editor (long notes and other text boxes). It reads what you selected there, or all of it. Nothing read leaves your devices.'),
-   label('Read with',engine),label('Voice',voice,'Kokoro\'s voices. The built-in voice is the one your device offers.'),label('Speed',speed),
+   node('p',{class:'sp-muted'},'The 🔊 sits beside the microphone in the corner of an editor (long notes and other text boxes). It reads what you selected there, or from the cursor to the end, or all of it when the cursor is at the start or the end. Nothing read leaves your devices.'),
+   label('Read with',engine,'Kokoro sounds natural; where it is made slower than it is spoken (a phone), it may wait before a sentence. The built-in voice starts at once and never waits, and sounds more mechanical (as Word without the internet).'),label('Voice',voice,'Kokoro\'s voices. The built-in voice is the best English voice your browser offers from the device: on an iPhone, Safari offers only the voices that come with iOS, not the Enhanced, Premium or Siri voices you can download.'),label('Speed',speed),
    stat,progress,lastLine(),keptLine(),node('div',{class:'sp-actions'},hear));}
  /* "Kept on this device: 312 pieces of speech (45 MB), played at once when they are read again." */
  function keptLine(){const p=node('p',{class:'sp-muted','data-pos-speech-kept':''});
@@ -433,13 +462,13 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
  function lastLine(){const L=settings().lastReading;if(!L)return null;
   const sec=v=>(v/1000).toFixed(1)+' s',where=L.device==='webgpu'?'on the graphics chip':'on the processor';
   const start=L.ahead?`${sec(L.firstMs)} (its first sentence was ready)`:L.loadMs>300?`${sec(L.firstMs)}, ${sec(L.loadMs)} of it loading the voice`:sec(L.firstMs);
-  const pace=L.speed?`; speech is made at ${L.speed}× real time ${where}${L.speed<1?', so it pauses between sentences':''}`:'';
+  const pace=L.speed?`; speech is made at ${L.speed}× real time ${where}${L.waits?`, so it waited ${L.waits} time${L.waits===1?'':'s'} before a sentence (${L.waited} s in all)`:L.speed<1?', so it may wait before a sentence':''}`:'';
   return node('p',{class:'sp-muted','data-pos-speech-last':''},`Last reading: the first sound came after ${start}${pace}.`);}
 
- return Object.freeze({settings,save,settingsCard,read,speak,stop,textOf,selected,enabled,pieces,
+ return Object.freeze({settings,save,settingsCard,read,speak,stop,textOf,selected,readsFrom,enabled,pieces,
   get reading(){return !!current;},
   /* The last reading: which voice, how many pieces, and for Kokoro how long until the first sound. */
   get last(){return last;},
   warm,webkit,stopNote,prepare,readyCount,kept,load,shareDown,shareUp,sharePrune,get signedIn(){return !!Share.auth();},get modelReady(){return Engine.ready()||!!settings().modelReady;},clipStats:()=>Clips.stats(),sweep:cap=>Clips.sweep(cap),
-  _test:{Clips,clipKey,Share,core,Engine,speakable,sentences,cut,systemVoice,plan,Store,get prepared(){return [...prepared.values()].pop()||null;}}});
+  _test:{Clips,clipKey,Share,core,Engine,speakable,sentences,cut,systemVoice,plan,Store,fromCaret,get prepared(){return [...prepared.values()].pop()||null;}}});
 })();
