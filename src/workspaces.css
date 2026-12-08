@@ -47,3 +47,5 @@ html,body{height:100%;min-height:0;overflow:hidden}body{display:flex;flex-direct
 [id^=entryrow-]>.pos-entry-row>span:not(.pos-screen-reader){margin-left:36px!important}
 [id^=entryrow-] .pos-activity-notes{width:auto!important;white-space:nowrap;min-height:0!important;padding:2px 8px!important;font-size:11.5px!important;margin-top:3px!important}
 }
+/* Spirit's and Anki's launcher places, held until their modules start (v0.9.143). */
+.pos-launcher-hold{visibility:hidden;pointer-events:none}

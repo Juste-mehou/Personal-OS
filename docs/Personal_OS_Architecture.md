@@ -1105,6 +1105,17 @@ Not measured on the owner's devices: whether 1.5 s feels right under a real fing
 
 Tests: `tests/split-insert-browser.cjs` section 3 (laptop: `HOLD_MS` 1500; at 1 s on Deep work's bottom half no split, the line between Deep work and Reading, at 1.7 s the split and no line; released at 1 s it moves there; the end under the last entry; the 4 px between two rows; no line just above or just under itself; never pushing the pinned Deep work; too short keeps the line) and section 4 (phone, by touch: the same at 1 s and 1.7 s, the entry under the finger not marked), `tests/spirit-drop-browser.cjs` (the line as `#pos-gap-line`; an entry's bottom half is above the next; 1 s on Meetings is not inside it, 1.7 s is).
 
+### 11.43 The header's launchers hold Spirit's and Anki's places (v0.9.143)
+
+Seen on the daily Muse walk (2026-12-08), category 1 (the first second of opening the app): Spirit and Anki add their launchers to the header once they start, about 0.6 s after the header is shown (each checks every half second whether the workspace is ready). On a laptop the launcher row is right-aligned, so Review, Companions and Goals & reflections slid 160 px left when they came (layout shift 0.002). On a phone the row scrolls and the two arrive off screen, so nothing visible moved there.
+
+Premises:
+1. **Both launchers always come** once their modules start, and their labels are fixed, so their widths are known before they start.
+2. **A control that is seen must work** (v0.9.111, §11.37). What holds a place is not shown, not read out, never focused and takes no click.
+3. **A module that never starts gives its place back**, so the row never keeps an invisible gap.
+
+`PersonalOSWorkspaces` draws two held launchers after the first three (`.pos-launcher-hold`, `data-hold` spirit and anki, the same label and a 15 px icon, `visibility:hidden`, `aria-hidden`, `tabIndex -1`). `claim(parent, id, label, icon, action)` puts the working button in the held place (Spirit and Anki call it instead of `utility`); `release(id)` removes a held place when a module gives up waiting or fails before its launcher exists. The order is now fixed: Review, Companions, Goals & reflections, Spirit, Anki (before, whichever module started first came first). Measured in the built app: nothing in the header or the day moves at open, laptop and phone (CPU 4× slower). Test: `tests/launchers-hold-browser.cjs`.
+
 ## 12. Interface
 
 ### 12.1 Design system
