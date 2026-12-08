@@ -16,7 +16,7 @@ Newest day first. A short copy of the running report kept in the Claude project 
 
 **Candidates** (category; impact − effort): the launchers' places held (1; 2−1=1, re-scored from 0: every laptop morning, the whole row moves) → built; the pill's grip bar without words (1; 1); hide the launchers you don't use, like Spaces (7/2; waits for Q3); Spaces scheduled to appear (4; already in the backlog). Category 1 had a worthwhile unblocked candidate.
 
-**Built**: v0.9.143, PR (see below), branch `muse/2026-12-08-launchers-held`, §11.43. The header draws Spirit's and Anki's launchers' places from the first frame (not shown, `aria-hidden`, never focused); the modules `claim` them when they start, or `release` them if they never do. Nothing in the header or the day moves at open now, laptop and phone; the launchers' order is fixed (Review, Companions, Goals & reflections, Spirit, Anki). Test `tests/launchers-hold-browser.cjs`. Nothing for Juste to run.
+**Built**: v0.9.143, [PR #169](https://github.com/Juste-mehou/Personal-OS/pull/169), branch `muse/2026-12-08-launchers-held`, §11.43. The header draws Spirit's and Anki's launchers' places from the first frame (not shown, `aria-hidden`, never focused); the modules `claim` them when they start, or `release` them if they never do. Nothing in the header or the day moves at open now, laptop and phone; the launchers' order is fixed (Review, Companions, Goals & reflections, Spirit, Anki). Test `tests/launchers-hold-browser.cjs`. Nothing for Juste to run.
 
 **Answers integrated**: none. **Questions**: none new.
 
