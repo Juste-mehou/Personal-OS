@@ -2,6 +2,26 @@
 
 Newest day first. A short copy of the running report kept in the Claude project "OS" (`claude/muse/log.md`, with `questions.md` and `backlog.md`). Muse is Meta's personal AI agent app (September 2026); it is a lens for ideas, never a template: Personal OS is local-first, owner-owned and calm.
 
+## 2026-12-08 — angle 6: Spaces, mini-apps and devices
+
+**State**: PR #163 merged (accepted, no comments). No answers anywhere (PR comments, the questions doc, `docs/muse/answers.md`); Q1–Q9 and P1 still open, none 🔴. Main is v0.9.142 after Juste's #164–#168 (voice prepared while idle, now in the time editor, review by voice without the check, read aloud from the cursor, dragging between entries), so today is v0.9.143 / §11.43.
+
+**Findings**
+- Spaces are pages in the sidebar or the main tabs, and the ones you don't need can be hidden; a space can be scheduled to appear (a weekly planner on workdays, weekend plans on Saturday); direct edits (tick, notes) persist; "for now, every space is personal". https://www.digitalcitizen.life/meta-muse-spaces-custom-apps/
+- "Describe an idea in chat, and Muse builds a space"; spaces "keep themselves up to date in the background" from connected apps. https://techcrunch.com/2026/11/06/meta-introduces-spaces-a-new-way-to-collaborate-with-your-muse-agent/
+- Muse Charm: the 2-inch screen is given entirely to the avatar; press the fingerprint button to speak; cameras "only capture an image when you ask"; no alerts described. https://about.fb.com/news/2026/12/meet-muse-charm-the-on-the-go-device-made-just-for-your-muse/amp/
+- Last 7 days: Muse on CarPlay (Dec 7), voice only, no wake word, conversations continue from the phone; it "cannot control vehicle or iPhone functions". https://www.macrumors.com/2026/12/07/meta-muse-carplay/ ; Muse in the EU (Dec 7), memory "carries across" the app and WhatsApp. https://9to5mac.com/2026/12/07/metas-muse-ai-agent-expands-to-the-eu-following-us-charm-hardware-release/
+
+**App walk** (built app, a day of four entries, laptop and phone at CPU 4×, layout shifts recorded): the pill and the header now stay still, but on the laptop the launcher row slid 160 px left at 0.63 s (layout shift 0.002), when Spirit and Anki added their launchers. On the phone they arrive off screen (the row scrolls), and Spirit's launcher and the Metrics tab are cut at 390 px (the phone-header candidate, waits for Q3).
+
+**Candidates** (category; impact − effort): the launchers' places held (1; 2−1=1, re-scored from 0: every laptop morning, the whole row moves) → built; the pill's grip bar without words (1; 1); hide the launchers you don't use, like Spaces (7/2; waits for Q3); Spaces scheduled to appear (4; already in the backlog). Category 1 had a worthwhile unblocked candidate.
+
+**Built**: v0.9.143, [PR #169](https://github.com/Juste-mehou/Personal-OS/pull/169), branch `muse/2026-12-08-launchers-held`, §11.43. The header draws Spirit's and Anki's launchers' places from the first frame (not shown, `aria-hidden`, never focused); the modules `claim` them when they start, or `release` them if they never do. Nothing in the header or the day moves at open now, laptop and phone; the launchers' order is fixed (Review, Companions, Goals & reflections, Spirit, Anki). Test `tests/launchers-hold-browser.cjs`. Nothing for Juste to run.
+
+**Answers integrated**: none. **Questions**: none new.
+
+**Tomorrow** (angle 0, visual design and first run): address comments if any; else the pill's grip bar without words (1), or the press-feedback audit (1).
+
 ## 2026-12-07 — angle 5: conversation and voice
 
 **State**: PR #154 merged (accepted, no comments). No answers anywhere (PR comments, the questions doc, `docs/muse/answers.md`); Q1–Q9 and P1 still open, none 🔴. Main is v0.9.136 after Juste's #155–#162 (relationship notes in the editor, voice on the iPhone, kept speech, the seam drag), so today is v0.9.137 / §11.37.
