@@ -2,6 +2,26 @@
 
 Newest day first. A short copy of the running report kept in the Claude project "OS" (`claude/muse/log.md`, with `questions.md` and `backlog.md`). Muse is Meta's personal AI agent app (September 2026); it is a lens for ideas, never a template: Personal OS is local-first, owner-owned and calm.
 
+## 2026-12-09 — angle 0: visual design, motion and first run
+
+**State**: PR #169 merged (accepted, no comments). No answers anywhere (PR comments, the questions doc, `docs/muse/answers.md`); Q1–Q9 and P1 still open, none 🔴. Main is v0.9.143, so today is v0.9.144 / §11.44.
+
+**Findings**
+- Meta's design team for Muse includes "sound design, interaction, illustration, photography and visual design"; the interface is built around the character ("How could this not just be the interface itself?"); Charm's screen "turns a glowing yellow when in use". https://fastcompany.com/91651799/meta-muse-design-apple-brainstrust
+- Muse was built "to feel like messaging, not an AI app", with "a three-layer status display" serving "your mom and an engineer with the same interface" (episode summary only; details uncertain). https://www.lennysnewsletter.com/p/how-meta-designed-muse-an-ai-agent
+- Android Authority, one week in: the assistant sends "little emojis in response or to acknowledge messages"; the avatar types at a laptop while it works; "Don't underestimate the importance of aesthetics." https://www.androidauthority.com/meta-muse-one-week-later-hands-on-3718233/
+- Last 7 days: Muse in the EU (Dec 7–8) with "local connector partners"; Charm still US only; Apple Watch since Nov 9. https://www.macrumors.com/2026/12/07/meta-muse-ai-agent-ios-app-eu/ ; https://www.pymnts.com/news/artificial-intelligence/2026/meta-launches-muse-and-local-connectors-in-eu/
+
+**App walk** (press-feedback audit): only 2 of the app's controls had a press state (the microphone, the seam). A held button on the laptop looked like a resting one; on a phone the browser drew its own grey (iPhone) or blue (Android) box.
+
+**Candidates** (category; impact − effort): a press answers at once (1; 3−1=2) → built; grip bar without words (1; 1); one note at the bottom (7; 1). Category 1 had a worthwhile unblocked candidate.
+
+**Built**: v0.9.144, branch `muse/2026-12-09-press-answers`, §11.44. One weightless CSS rule: a held button, tab, link or summary dims to 0.6 and comes back on release; no movement, no size change; the browser's tap box off; disabled controls and drag handles left out; an empty passive touch listener so an iPhone shows it. Test `tests/press-answers-browser.cjs`. Nothing for Juste to run; worth one tap on the iPhone to feel it.
+
+**Answers integrated**: none. **Questions**: none new.
+
+**Tomorrow** (angle 1, interaction economy): address comments if any; else the grip bar without words (1) or one note at the bottom (7).
+
 ## 2026-12-08 — angle 6: Spaces, mini-apps and devices
 
 **State**: PR #163 merged (accepted, no comments). No answers anywhere (PR comments, the questions doc, `docs/muse/answers.md`); Q1–Q9 and P1 still open, none 🔴. Main is v0.9.142 after Juste's #164–#168 (voice prepared while idle, now in the time editor, review by voice without the check, read aloud from the cursor, dragging between entries), so today is v0.9.143 / §11.43.
