@@ -16,7 +16,7 @@ Newest day first. A short copy of the running report kept in the Claude project 
 
 **Candidates** (category; impact − effort): a press answers at once (1; 3−1=2) → built; grip bar without words (1; 1); one note at the bottom (7; 1). Category 1 had a worthwhile unblocked candidate.
 
-**Built**: v0.9.144, branch `muse/2026-12-09-press-answers`, §11.44. One weightless CSS rule: a held button, tab, link or summary dims to 0.6 and comes back on release; no movement, no size change; the browser's tap box off; disabled controls and drag handles left out; an empty passive touch listener so an iPhone shows it. Test `tests/press-answers-browser.cjs`. Nothing for Juste to run; worth one tap on the iPhone to feel it.
+**Built**: v0.9.144, [PR #170](https://github.com/Juste-mehou/Personal-OS/pull/170), branch `muse/2026-12-09-press-answers`, §11.44. One weightless CSS rule: a held button, tab, link or summary dims to 0.6 and comes back on release; no movement, no size change; the browser's tap box off; disabled controls and drag handles left out; an empty passive touch listener so an iPhone shows it. Test `tests/press-answers-browser.cjs`. Nothing for Juste to run; worth one tap on the iPhone to feel it.
 
 **Answers integrated**: none. **Questions**: none new.
 
