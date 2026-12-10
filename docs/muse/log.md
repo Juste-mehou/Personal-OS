@@ -2,6 +2,26 @@
 
 Newest day first. A short copy of the running report kept in the Claude project "OS" (`claude/muse/log.md`, with `questions.md` and `backlog.md`). Muse is Meta's personal AI agent app (September 2026); it is a lens for ideas, never a template: Personal OS is local-first, owner-owned and calm.
 
+## 2026-12-10 — angle 1: interaction economy
+
+**State**: [PR #170](https://github.com/Juste-mehou/Personal-OS/pull/170) still open, CI green, no review comments, so today polishes it rather than opening a second PR (the rule). No answers anywhere (PR comments, the questions doc, `docs/muse/answers.md`); Q1–Q9 and P1 still open, none 🔴. Main is v0.9.143; #170 stays v0.9.144 / §11.44.
+
+**Findings**
+- Muse reached Messenger and Facebook on Dec 9 ("get help without leaving the chat window you already have open"); over 10 million users, shopping about 25% of daily use; "Users must approve sensitive actions such as purchases." https://cryptobriefing.com/meta-muse-ai-agent-messenger-facebook/ ; https://www.digit.in/news/general/meta-brings-new-muse-ai-agent-to-facebook-and-messenger-here-is-what-it-can-do.html
+- Korea launch Dec 10: an Ideas tab "suggests tasks to automate", a Goals feature; in the reporter's tests Muse reserved a train but "failed to open the payment page" and the reporter finished in the Korail app; the cart was filled, the payment left to the user. https://www.koreatimes.co.kr/business/tech-science/20261210/metas-muse-enters-korea-as-ai-agent-race-heats-up
+- Before a checkout Muse "prompts the user with the exact merchant total, shipping terms, and item details"; "Requires human confirmation before booking, sending, or paying"; "continues executing steps after users exit the application" (Layer3Labs, Sept 22). https://www.layer3labs.io/guides/meta-muse-review
+- Sentinel "can approve an action, block it or defer the decision to the user"; the reviewer's measure of friction is "how much real work Muse removes without creating cleanup" (Build Fast with AI, Sept 9). No public source gives tap or message counts per task, response times, or an undo other than asking in chat (eesel, Sept 9 / Nov 24). https://www.buildfastwithai.com/blogs/muse-personal-ai-agent-review ; https://www.eesel.ai/blog/meta-muse-agent-review
+
+**App walk** (built app, a day of four entries, laptop and phone): on the phone each row's seven buttons (⌛, duplicate, split, 📅, $, lock, 🗑) are 17–23 px wide and 17–19 px tall, in a 180 px band; the first entry starts at 52% of the screen (Q3). Also found: the microphone never dimmed on any device, because keeping the cursor in the field cancels the pointer's default, which stops the browser's `:active`; its own press style from v0.9.121 was dead.
+
+**Candidates** (category; impact − effort): one press state, the microphone included (7, folded into #170 today); the row's buttons take a finger on the phone (2; 4−2=2, hit area widened by CSS in `src/` without changing the glyphs or the row's height) → tomorrow if #170 is merged; grip bar without words (1; 1); one note at the bottom (7; 1).
+
+**Built** (polish on #170, commit `afe8140`): `src/dictation.js` marks the held button `data-pressed`, the one press rule treats it as `:active`, `.pos-dict button:active{brightness}` removed; `tests/press-answers-browser.cjs` holds the microphone too; §11.44 says why. `npm run check`, dictation, read-aloud and voice-review tests pass. Nothing for Juste to run; merge #170 when ready.
+
+**Answers integrated**: none. **Questions**: none new.
+
+**Tomorrow** (angle 2, approvals and trust): address comments on #170 if any; else the row's buttons take a finger on the phone (2).
+
 ## 2026-12-09 — angle 0: visual design, motion and first run
 
 **State**: PR #169 merged (accepted, no comments). No answers anywhere (PR comments, the questions doc, `docs/muse/answers.md`); Q1–Q9 and P1 still open, none 🔴. Main is v0.9.143, so today is v0.9.144 / §11.44.
