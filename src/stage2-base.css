@@ -20,7 +20,8 @@
  * drew its own grey or blue box over the button (iOS, Android), in no colour of the app's. Now the control
  * itself dims while held and comes back on release: no movement and no size change, so nothing next to it
  * shifts and reduced motion has nothing to stop. :where() keeps the rule at no weight, so a control's own
- * filter (a pin's greyscale, the microphone's) still wins. Drag handles are left out: a drag holds the press
+ * filter (a pin's greyscale) still wins. [data-pressed] stands for :active where a control keeps the cursor in
+ * its field by cancelling the pointer's default (the microphone, dictation.js), which stops the browser's :active. Drag handles are left out: a drag holds the press
  * for its whole length and its own styles already say "moving". Test: tests/press-answers-browser.cjs. */
 html{-webkit-tap-highlight-color:transparent}
-:where(button,[role=button],[role=tab],summary,a[href]):where(:active):where(:not(:disabled,[aria-disabled=true],.pos-reorder-handle,.sp-day-grip,.sp-day-drag,.pos-seam,.pos-split-new,.sp-dragging,.sp-dragging *)){filter:opacity(.6)}
+:where(button,[role=button],[role=tab],summary,a[href]):where(:active,[data-pressed]):where(:not(:disabled,[aria-disabled=true],.pos-reorder-handle,.sp-day-grip,.sp-day-drag,.pos-seam,.pos-split-new,.sp-dragging,.sp-dragging *)){filter:opacity(.6)}

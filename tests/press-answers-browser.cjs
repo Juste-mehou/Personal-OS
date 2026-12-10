@@ -1,6 +1,6 @@
 // A press answers at once (v0.9.144), in the built app, on the laptop (mouse) and on the phone (touch).
 // Before, a held press showed nothing on a laptop, and each phone browser drew its own grey or blue box.
-// Checks: the browser's tap box is off; a passive touch listener sits on the document (iPhone); a held launcher, the Settings button and a workspace tab dim to
+// Checks: the browser's tap box is off; a passive touch listener sits on the document (iPhone); a held launcher, the Settings button, a workspace tab and the microphone dim to
 // 0.6 and come back on release, without moving or changing size; a disabled button and a drag handle do
 // not dim; a control's own filter still wins (the rule has no weight).
 const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');
@@ -37,8 +37,14 @@ const app='file://'+path.resolve(__dirname,'../dist/test.html');
    assert.equal((await press('#pp-off')).held.filter,'none',name+': a disabled button does not dim');
    assert.equal((await press('#pp-handle')).held.filter,'none',name+': a drag handle does not dim');
    assert.equal((await press('#pp-own')).held.filter,'grayscale(1)',name+': a control\'s own filter wins');
+   // The microphone (v0.9.121) had a press style of its own (brightness .9); it now dims like every other button.
+   await page.evaluate(()=>{const host=document.createElement('div');host.style.cssText='position:fixed;left:10px;top:360px;background:#fff';const t=document.createElement('textarea');t.id='pp-field';t.style.cssText='width:200px;height:40px';host.append(t);document.body.append(host);t.focus();});
+   await page.locator('.pos-dict-mic').waitFor({timeout:5000});await page.waitForTimeout(400);
+   const mic=await press('.pos-dict-mic');
+   assert.equal(mic.held.filter,'opacity(0.6)',name+': the microphone dims like every other button');
+   assert.equal(mic.after.filter,'none',name+': the microphone comes back on release');
    assert.deepEqual(errors,[]);
-   console.log('PASS press answers '+name+': launchers, Settings and tabs dim to 0.6 while held, nothing moves; disabled buttons and drag handles stay as they are');
+   console.log('PASS press answers '+name+': launchers, Settings, tabs and the microphone dim to 0.6 while held, nothing moves; disabled buttons and drag handles stay as they are');
    await ctx.close();
   }
  }finally{await browser.close();}
