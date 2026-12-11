@@ -5,9 +5,21 @@
    Enter or a click elsewhere saves, Escape leaves it as it was. A new price's category is the one this activity's
    last price had, else the budget's default category. Clearing every amount removes the price. The note that
    follows names where it went, not how much, and can undo it. A locked entry's price is set without unlocking.
-   Expenses are the entry's `expenses` (with `cost` as their total), the editor's and the budget's own fields. */
+   Expenses are the entry's `expenses` (with `cost` as their total), the editor's and the budget's own fields.
+   The $ asks (v0.9.145): since the editor went nothing asks for a price, so a new entry's $ flashes until it is
+   answered. One click on it answers "no price" (it stops, opens nothing; a second click opens the price), and a
+   price answers too. The answer is the entry's own `priceSeen`, so it holds on every device and after a reload,
+   and a copy (duplicate, move to another day) keeps it. "New" is the entry's own `loggedAt`, on or after `since`:
+   entries logged before this version never ask. Time with Spirit and the piece of an entry continued after a cut
+   (`continuedFrom`: the price stays with the entry it continues) never ask. */
 const Stage2Price={
  has(entry){return ExpenseItems.total(Array.isArray(entry?.expenses)?entry.expenses:[{amount:entry?.cost||0}])>0;},
+ since:Date.parse('2026-12-11T11:00:00Z'),
+ asks(entry){if(!entry||entry.priceSeen||entry.spiritSession||entry.continuedFrom||!(Date.parse(entry.loggedAt)>=this.since)||this.has(entry))return false;
+  try{const withSpirit=window.PersonalOSSpirit?.withSpiritId?.();if(withSpirit&&entry.activityId===withSpirit)return false;}catch{}
+  return true;},
+ /* "No price": said once, no note (nothing is lost; the $ still opens the price). */
+ seen(dateKey,id){stage2PatchEntry(dateKey,id,{priceSeen:true});},
  /* The budget's categories, leaves only, as "Parent › Child". */
  categories(){const out=[];(function walk(list,path){for(const c of list||[]){if(!c||c.archived)continue;const label=path?path+' › '+c.label:c.label;
   if(c.children&&c.children.some(x=>!x.archived))walk(c.children,label);else out.push({id:c.id,label});}})(stage2Repository.read('expense-tax'),'');return out;},
@@ -25,10 +37,12 @@ window.Stage2Price=Stage2Price;
 
 function Stage2PriceButton({entry,dateKey}){
  const el=g.createElement,anchor=g.useRef(null),[open,setOpen]=g.useState(false),priced=Stage2Price.has(entry),name=Stage2Split.label(entry.activityId);
+ const asking=!open&&Stage2Price.asks(entry);
  return el(g.Fragment,null,
-  el('button',{type:'button',ref:anchor,className:'pos-row-price','aria-pressed':String(priced),'aria-haspopup':'dialog','aria-expanded':String(open),
-   title:priced?'Price set: open it':'Add a price','aria-label':priced?'Price of '+name+' (set)':'Add a price to '+name,
-   onClick:ev=>{ev.stopPropagation();setOpen(o=>!o);},onKeyDown:ev=>ev.stopPropagation()},'$'),
+  el('button',{type:'button',ref:anchor,className:'pos-row-price'+(asking?' is-asking':''),'aria-pressed':String(priced),'aria-haspopup':asking?undefined:'dialog','aria-expanded':asking?undefined:String(open),
+   title:asking?'No price yet. Click if there is none, again to add one':priced?'Price set: open it':'Add a price',
+   'aria-label':asking?'No price yet for '+name+': press if there is none':priced?'Price of '+name+' (set)':'Add a price to '+name,
+   onClick:ev=>{ev.stopPropagation();if(asking){Stage2Price.seen(dateKey,entry.id);return;}setOpen(o=>!o);},onKeyDown:ev=>ev.stopPropagation()},'$'),
   open&&el(Stage2PricePop,{entry,dateKey,anchor,name,onDone:()=>setOpen(false)}));
 }
 window.Stage2PriceButton=Stage2PriceButton;

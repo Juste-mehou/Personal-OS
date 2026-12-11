@@ -1116,6 +1116,17 @@ Premises:
 
 `PersonalOSWorkspaces` draws two held launchers after the first three (`.pos-launcher-hold`, `data-hold` spirit and anki, the same label and a 15 px icon, `visibility:hidden`, `aria-hidden`, `tabIndex -1`). `claim(parent, id, label, icon, action)` puts the working button in the held place (Spirit and Anki call it instead of `utility`); `release(id)` removes a held place when a module gives up waiting or fails before its launcher exists. The order is now fixed: Review, Companions, Goals & reflections, Spirit, Anki (before, whichever module started first came first). Measured in the built app: nothing in the header or the day moves at open, laptop and phone (CPU 4× slower). Test: `tests/launchers-hold-browser.cjs`.
 
+### 11.45 A new entry's $ asks (v0.9.145)
+
+Asked by the owner (2026-12-11): since the entry editor went (§11.29), nothing asks for a price, even a zero one, so prices get forgotten. Now a new entry's $ flashes until it is answered.
+
+- **Answered by one click.** A click (a tap on a phone) on a flashing $ means "no price": the flash stops and nothing opens; a second click opens the price as before (the owner's choice over a click that also opens the price). No note follows, since nothing is lost: the $ still opens the price. A price set anywhere (the popover, the budget, another device) answers too.
+- **Kept on the entry** (`priceSeen: true`, written with `stage2PatchEntry`), so the answer holds after a reload and on every device, and a copy (duplicate, 📅 move) keeps it. The owner chose this over this device only or this visit only.
+- **Which entries ask** (`Stage2Price.asks`): logged on or after this version (`loggedAt` from 2026-12-11 11:00 UTC; entries already in the days never ask, the owner's choice), with no price and no answer, every activity (the owner's choice over activities priced before), whoever added it, Spirit included (rules, calendar, Chat, to-dos, recurrences), except time with Spirit (`spiritSession` entries and the Relationships › With Spirit activity) and the piece of an entry continued after a cut (`continuedFrom`: the price stays with the entry it continues).
+- **The look**: red on its pale chip, as a person's ⤢ is red until its notes are written (§11.31); it flashes by opacity only (0.7 s each way), which the compositor draws, so typing is not slowed. With reduced motion it holds still. On a past row the day's grey still applies (§11.20); the chip and the flash still show. The label says it: "No price yet. Click if there is none, again to add one"; never an amount.
+
+`src/row-price.js` (`Stage2Price.since`, `asks`, `seen`; `Stage2PriceButton`), `src/row.css` (`.pos-row-price.is-asking`). Test: `tests/price-ask-browser.cjs` (laptop, reduced motion, phone).
+
 ## 12. Interface
 
 ### 12.1 Design system
