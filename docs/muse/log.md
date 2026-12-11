@@ -2,6 +2,67 @@
 
 Newest day first. A short copy of the running report kept in the Claude project "OS" (`claude/muse/log.md`, with `questions.md` and `backlog.md`). Muse is Meta's personal AI agent app (September 2026); it is a lens for ideas, never a template: Personal OS is local-first, owner-owned and calm.
 
+## 2026-12-11 — angle 2: approvals, trust and evidence
+
+**State**: [PR #170](https://github.com/Juste-mehou/Personal-OS/pull/170) still open, CI green, mergeable, no review comments, so today polishes it (docs only) rather than opening a second PR (the rule). No answers anywhere (PR comments, the questions doc, `docs/muse/answers.md`); Q1–Q9 and P1 still open, none 🔴. Main is v0.9.143; #170 stays v0.9.144 / §11.44.
+
+**Findings**
+- Meta (Nov 23, updated Dec 7): "Muse keeps a full record of everything it has done and plans to do next"; "You can see and edit what it remembers at any time", forget a topic or person, or reset all data; "Each yes covers only what you approved"; purchases need approval every time. https://about.fb.com/news/2026/11/muse-is-rolling-out-to-more-people-around-the-world-muse-does-the-work-you-stay-in-control/
+- Meta help, managing Muse data: memory is an editable `Memory.md` file (Identity › Memory); deleting a message does not erase what was learned from it ("Muse may still remember information it learned from what you deleted"); forgetting a topic is done "to the best of its ability"; Reset Muse "cannot be undone". https://www.meta.com/help/superintelligence/2225571704857152/
+- Remio (Oct 1) on the Inc. dispute: users expect "a declined permission to mean no access", to see why a suggestion appeared, and what revoking access does to cached data; no "why am I seeing this" display exists. https://www.remio.ai/post/meta-muse-privacy-dispute-tests-its-permission-promises
+- Hugging Face forum (Oct 1): "A log holding only successful executions lies"; "Nothing found means no value, and no value means execution does not proceed". https://discuss.huggingface.co/t/he-asked-the-agent-to-handle-his-listings-it-set-up-a-meeting-what-meta-muse-already-does-and-what-is-still-missing/182566
+- Last 7 days: seven more business connectors (22 in all) and professional tiers from $14.99/month, basic access still free (Dec 10) https://frnt.com/story/100295/meta-expands-muse-ai-agent-with-new-business-integrations-and-subscription-tiers ; Muse in Messenger and Facebook (Dec 11) https://theaiinsider.tech/2026/12/11/meta-brings-its-muse-ai-agent-to-messenger/
+
+**App walk** (built app, laptop and phone, Spirit › Settings): "Forget what Spirit has learned" says "Your rules and your OS data are kept", but `Memory.forget()` keeps only `rule:` records: the `todo:` records and `todos-meta` go too, so afterwards every existing `[]` line is re-baselined and the open to-dos vanish from planning (checked: 2 to-dos before, 0 after, the rule kept, on both widths). The button also sits in the Presence card, beside "Put the pill back", and nothing lists what is about to be forgotten.
+
+**Candidates** (category; impact − effort): Forget keeps your to-dos and says exactly what goes (3; 3−1=2) → tomorrow, first thing, once #170 is merged or has comments; what Spirit has learned, listed with counts before the button (3; 1, same card); the row's buttons take a finger on the phone (2; 2); grip bar without words (1; 1).
+
+**Built**: nothing new; #170 unchanged in code (its test passes here again). Nothing for Juste to run; merge #170 when ready, and until the fix lands, leave "Forget what Spirit has learned" alone if you have open to-dos.
+
+**Answers integrated**: none. **Questions**: none new.
+
+**Tomorrow** (angle 3, proactivity and presence): the Forget fix (3) on a fresh branch if #170 is merged; else address its comments.
+
+## 2026-12-10 — angle 1: interaction economy
+
+**State**: [PR #170](https://github.com/Juste-mehou/Personal-OS/pull/170) still open, CI green, no review comments, so today polishes it rather than opening a second PR (the rule). No answers anywhere (PR comments, the questions doc, `docs/muse/answers.md`); Q1–Q9 and P1 still open, none 🔴. Main is v0.9.143; #170 stays v0.9.144 / §11.44.
+
+**Findings**
+- Muse reached Messenger and Facebook on Dec 9 ("get help without leaving the chat window you already have open"); over 10 million users, shopping about 25% of daily use; "Users must approve sensitive actions such as purchases." https://cryptobriefing.com/meta-muse-ai-agent-messenger-facebook/ ; https://www.digit.in/news/general/meta-brings-new-muse-ai-agent-to-facebook-and-messenger-here-is-what-it-can-do.html
+- Korea launch Dec 10: an Ideas tab "suggests tasks to automate", a Goals feature; in the reporter's tests Muse reserved a train but "failed to open the payment page" and the reporter finished in the Korail app; the cart was filled, the payment left to the user. https://www.koreatimes.co.kr/business/tech-science/20261210/metas-muse-enters-korea-as-ai-agent-race-heats-up
+- Before a checkout Muse "prompts the user with the exact merchant total, shipping terms, and item details"; "Requires human confirmation before booking, sending, or paying"; "continues executing steps after users exit the application" (Layer3Labs, Sept 22). https://www.layer3labs.io/guides/meta-muse-review
+- Sentinel "can approve an action, block it or defer the decision to the user"; the reviewer's measure of friction is "how much real work Muse removes without creating cleanup" (Build Fast with AI, Sept 9). No public source gives tap or message counts per task, response times, or an undo other than asking in chat (eesel, Sept 9 / Nov 24). https://www.buildfastwithai.com/blogs/muse-personal-ai-agent-review ; https://www.eesel.ai/blog/meta-muse-agent-review
+
+**App walk** (built app, a day of four entries, laptop and phone): on the phone each row's seven buttons (⌛, duplicate, split, 📅, $, lock, 🗑) are 17–23 px wide and 17–19 px tall, in a 180 px band; the first entry starts at 52% of the screen (Q3). Also found: the microphone never dimmed on any device, because keeping the cursor in the field cancels the pointer's default, which stops the browser's `:active`; its own press style from v0.9.121 was dead.
+
+**Candidates** (category; impact − effort): one press state, the microphone included (7, folded into #170 today); the row's buttons take a finger on the phone (2; 4−2=2, hit area widened by CSS in `src/` without changing the glyphs or the row's height) → tomorrow if #170 is merged; grip bar without words (1; 1); one note at the bottom (7; 1).
+
+**Built** (polish on #170, commit `afe8140`): `src/dictation.js` marks the held button `data-pressed`, the one press rule treats it as `:active`, `.pos-dict button:active{brightness}` removed; `tests/press-answers-browser.cjs` holds the microphone too; §11.44 says why. `npm run check`, dictation, read-aloud and voice-review tests pass. Nothing for Juste to run; merge #170 when ready.
+
+**Answers integrated**: none. **Questions**: none new.
+
+**Tomorrow** (angle 2, approvals and trust): address comments on #170 if any; else the row's buttons take a finger on the phone (2).
+
+## 2026-12-09 — angle 0: visual design, motion and first run
+
+**State**: PR #169 merged (accepted, no comments). No answers anywhere (PR comments, the questions doc, `docs/muse/answers.md`); Q1–Q9 and P1 still open, none 🔴. Main is v0.9.143, so today is v0.9.144 / §11.44.
+
+**Findings**
+- Meta's design team for Muse includes "sound design, interaction, illustration, photography and visual design"; the interface is built around the character ("How could this not just be the interface itself?"); Charm's screen "turns a glowing yellow when in use". https://fastcompany.com/91651799/meta-muse-design-apple-brainstrust
+- Muse was built "to feel like messaging, not an AI app", with "a three-layer status display" serving "your mom and an engineer with the same interface" (episode summary only; details uncertain). https://www.lennysnewsletter.com/p/how-meta-designed-muse-an-ai-agent
+- Android Authority, one week in: the assistant sends "little emojis in response or to acknowledge messages"; the avatar types at a laptop while it works; "Don't underestimate the importance of aesthetics." https://www.androidauthority.com/meta-muse-one-week-later-hands-on-3718233/
+- Last 7 days: Muse in the EU (Dec 7–8) with "local connector partners"; Charm still US only; Apple Watch since Nov 9. https://www.macrumors.com/2026/12/07/meta-muse-ai-agent-ios-app-eu/ ; https://www.pymnts.com/news/artificial-intelligence/2026/meta-launches-muse-and-local-connectors-in-eu/
+
+**App walk** (press-feedback audit): only 2 of the app's controls had a press state (the microphone, the seam). A held button on the laptop looked like a resting one; on a phone the browser drew its own grey (iPhone) or blue (Android) box.
+
+**Candidates** (category; impact − effort): a press answers at once (1; 3−1=2) → built; grip bar without words (1; 1); one note at the bottom (7; 1). Category 1 had a worthwhile unblocked candidate.
+
+**Built**: v0.9.144, [PR #170](https://github.com/Juste-mehou/Personal-OS/pull/170), branch `muse/2026-12-09-press-answers`, §11.44. One weightless CSS rule: a held button, tab, link or summary dims to 0.6 and comes back on release; no movement, no size change; the browser's tap box off; disabled controls and drag handles left out; an empty passive touch listener so an iPhone shows it. Test `tests/press-answers-browser.cjs`. Nothing for Juste to run; worth one tap on the iPhone to feel it.
+
+**Answers integrated**: none. **Questions**: none new.
+
+**Tomorrow** (angle 1, interaction economy): address comments if any; else the grip bar without words (1) or one note at the bottom (7).
+
 ## 2026-12-08 — angle 6: Spaces, mini-apps and devices
 
 **State**: PR #163 merged (accepted, no comments). No answers anywhere (PR comments, the questions doc, `docs/muse/answers.md`); Q1–Q9 and P1 still open, none 🔴. Main is v0.9.142 after Juste's #164–#168 (voice prepared while idle, now in the time editor, review by voice without the check, read aloud from the cursor, dragging between entries), so today is v0.9.143 / §11.43.

@@ -1116,6 +1116,17 @@ Premises:
 
 `PersonalOSWorkspaces` draws two held launchers after the first three (`.pos-launcher-hold`, `data-hold` spirit and anki, the same label and a 15 px icon, `visibility:hidden`, `aria-hidden`, `tabIndex -1`). `claim(parent, id, label, icon, action)` puts the working button in the held place (Spirit and Anki call it instead of `utility`); `release(id)` removes a held place when a module gives up waiting or fails before its launcher exists. The order is now fixed: Review, Companions, Goals & reflections, Spirit, Anki (before, whichever module started first came first). Measured in the built app: nothing in the header or the day moves at open, laptop and phone (CPU 4× slower). Test: `tests/launchers-hold-browser.cjs`.
 
+### 11.44 A press answers at once (v0.9.144)
+
+Seen on the daily Muse walk (2026-12-09), category 1 (feel): a press had no answer of the app's own. On a laptop a held button looked exactly like a resting one until its result came; on a phone each browser drew its own box over the tapped control (grey on an iPhone, blue on Android), in no colour of the app's and square on rounded buttons. Only the microphone (`.pos-dict`) and the seam had a press state of their own.
+
+Premises:
+1. **Every press should be acknowledged the moment it lands**, before its result, which may take a frame or a save.
+2. **The acknowledgement must not move anything** (§11.37, §11.43): no scale, no size change, so nothing beside the control shifts, and reduced motion has nothing to stop.
+3. **One rule for every workspace** (§12.1, one interface language), weaker than any control's own style.
+
+`src/stage2-base.css`: the browser's tap box is off (`html{-webkit-tap-highlight-color:transparent}`), and a held `button`, `[role=button]`, `[role=tab]`, `summary` or link dims to 0.6 (`filter:opacity(.6)`) and comes back on release, with no transition. The rule sits in `:where()`, so it has no weight: a control's own filter (a pin's greyscale) still wins. The microphone and the dictation strip's buttons keep the cursor in the field by cancelling the pointer's default, which also stops the browser from setting `:active` (so their own press style, `brightness(.9)` from v0.9.121, never showed); `src/dictation.js` now marks the held button `data-pressed`, which the one rule treats as `:active`, and the second style is gone. Disabled controls and drag handles (the reorder handle, the pill's grip and drag, the seam, the split bar, anything being dragged) are left out, since a drag holds the press for its whole length. `src/workspaces.js` adds an empty passive `touchstart` listener on the document, because Safari on an iPhone sets `:active` only below one. Test: `tests/press-answers-browser.cjs` (laptop and phone width; headless Chromium sets no `:active` for emulated touches, so the iPhone's tap is to be confirmed on the device).
+
 ## 12. Interface
 
 ### 12.1 Design system
