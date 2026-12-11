@@ -225,8 +225,12 @@ const PersonalOSDictation=window.PersonalOSDictation=(()=>{
   /* Pressing the microphone must not take the cursor out of the field (nor close the phone's keyboard). */
   const keepFocus=e=>{if(e.target.closest('button'))e.preventDefault();};
   root.addEventListener('pointerdown',keepFocus);root.addEventListener('mousedown',keepFocus);root.addEventListener('touchstart',keepFocus,{passive:false});
-  let pressed=null;root.addEventListener('pointerdown',e=>{pressed=e.target.closest('button');});
-  root.addEventListener('pointerup',e=>{const b=e.target.closest('button');if(b&&b===pressed){e.preventDefault();act(b.dataset.act);}pressed=null;});
+  /* Keeping the cursor cancels the pointer's default, so the browser never sets :active here; data-pressed says
+     the same thing for the one press rule in stage2-base.css (v0.9.144), so these buttons dim like every other. */
+  let pressed=null;const unpress=()=>{pressed?.removeAttribute('data-pressed');pressed=null;};
+  root.addEventListener('pointerdown',e=>{unpress();pressed=e.target.closest('button');pressed?.setAttribute('data-pressed','');});
+  root.addEventListener('pointerup',e=>{const b=e.target.closest('button');if(b&&b===pressed){e.preventDefault();act(b.dataset.act);}unpress();});
+  root.addEventListener('pointercancel',unpress);root.addEventListener('pointerleave',unpress);
   root.addEventListener('click',e=>{const b=e.target.closest('button');if(b&&e.detail===0)act(b.dataset.act);});}
  function render(){
   const state=job?.state||'idle';root.dataset.state=state;root.toggleAttribute('data-long',['error','ask','pending','closed','voice-ask'].includes(state));let kids;

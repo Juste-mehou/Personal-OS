@@ -1,5 +1,8 @@
 /* Single-instance internal workspaces. Mounted panels retain drafts and scroll state. */
 let stage2Workspaces=null;
+/* Safari on an iPhone applies :active to a tapped control only when a touch listener sits on it or above it;
+ * this empty one lets the press rule in stage2-base.css (v0.9.144) answer every tap. Passive: no scroll cost. */
+document.addEventListener('touchstart',()=>{},{passive:true});
 class PersonalOSWorkspaces {
  constructor(){
   /* The header takes its place from the first paint (v0.9.111): its shape needs no data. Until the

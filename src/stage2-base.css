@@ -15,3 +15,13 @@
 .pos-spill-move{font:inherit;font-size:11px;font-weight:500;padding:3px 10px;border-radius:var(--rad);border:1px solid var(--border2);background:var(--bg);color:var(--text);cursor:pointer}
 .pos-spill-dismiss{font-size:12px;background:none;border:none;cursor:pointer;color:var(--text3);padding:0 2px}
 .pos-pin{display:inline-block;margin:-6px 0 -6px 2px;padding:6px 3px;border:0;border-radius:4px;background:none;font:inherit;line-height:1;color:inherit;cursor:pointer;vertical-align:baseline}.pos-pin:hover{background:var(--bg2)}.pos-pin:focus-visible{outline:2px solid #1D9E75;outline-offset:0}.pos-pin[aria-pressed=false]{opacity:.3;filter:grayscale(1)}[id^=entryrow-]:hover .pos-pin[aria-pressed=false],.pos-pin[aria-pressed=false]:hover,.pos-pin[aria-pressed=false]:focus-visible{opacity:.7}
+/* A press answers at once (v0.9.144): one rule for every button, tab, link and summary in every workspace.
+ * Before, a press on a laptop showed nothing between the click and its result, and on a phone each browser
+ * drew its own grey or blue box over the button (iOS, Android), in no colour of the app's. Now the control
+ * itself dims while held and comes back on release: no movement and no size change, so nothing next to it
+ * shifts and reduced motion has nothing to stop. :where() keeps the rule at no weight, so a control's own
+ * filter (a pin's greyscale) still wins. [data-pressed] stands for :active where a control keeps the cursor in
+ * its field by cancelling the pointer's default (the microphone, dictation.js), which stops the browser's :active. Drag handles are left out: a drag holds the press
+ * for its whole length and its own styles already say "moving". Test: tests/press-answers-browser.cjs. */
+html{-webkit-tap-highlight-color:transparent}
+:where(button,[role=button],[role=tab],summary,a[href]):where(:active,[data-pressed]):where(:not(:disabled,[aria-disabled=true],.pos-reorder-handle,.sp-day-grip,.sp-day-drag,.pos-seam,.pos-split-new,.sp-dragging,.sp-dragging *)){filter:opacity(.6)}
