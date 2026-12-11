@@ -2,6 +2,27 @@
 
 Newest day first. A short copy of the running report kept in the Claude project "OS" (`claude/muse/log.md`, with `questions.md` and `backlog.md`). Muse is Meta's personal AI agent app (September 2026); it is a lens for ideas, never a template: Personal OS is local-first, owner-owned and calm.
 
+## 2026-12-11 — angle 2: approvals, trust and evidence
+
+**State**: [PR #170](https://github.com/Juste-mehou/Personal-OS/pull/170) still open, CI green, mergeable, no review comments, so today polishes it (docs only) rather than opening a second PR (the rule). No answers anywhere (PR comments, the questions doc, `docs/muse/answers.md`); Q1–Q9 and P1 still open, none 🔴. Main is v0.9.143; #170 stays v0.9.144 / §11.44.
+
+**Findings**
+- Meta (Nov 23, updated Dec 7): "Muse keeps a full record of everything it has done and plans to do next"; "You can see and edit what it remembers at any time", forget a topic or person, or reset all data; "Each yes covers only what you approved"; purchases need approval every time. https://about.fb.com/news/2026/11/muse-is-rolling-out-to-more-people-around-the-world-muse-does-the-work-you-stay-in-control/
+- Meta help, managing Muse data: memory is an editable `Memory.md` file (Identity › Memory); deleting a message does not erase what was learned from it ("Muse may still remember information it learned from what you deleted"); forgetting a topic is done "to the best of its ability"; Reset Muse "cannot be undone". https://www.meta.com/help/superintelligence/2225571704857152/
+- Remio (Oct 1) on the Inc. dispute: users expect "a declined permission to mean no access", to see why a suggestion appeared, and what revoking access does to cached data; no "why am I seeing this" display exists. https://www.remio.ai/post/meta-muse-privacy-dispute-tests-its-permission-promises
+- Hugging Face forum (Oct 1): "A log holding only successful executions lies"; "Nothing found means no value, and no value means execution does not proceed". https://discuss.huggingface.co/t/he-asked-the-agent-to-handle-his-listings-it-set-up-a-meeting-what-meta-muse-already-does-and-what-is-still-missing/182566
+- Last 7 days: seven more business connectors (22 in all) and professional tiers from $14.99/month, basic access still free (Dec 10) https://frnt.com/story/100295/meta-expands-muse-ai-agent-with-new-business-integrations-and-subscription-tiers ; Muse in Messenger and Facebook (Dec 11) https://theaiinsider.tech/2026/12/11/meta-brings-its-muse-ai-agent-to-messenger/
+
+**App walk** (built app, laptop and phone, Spirit › Settings): "Forget what Spirit has learned" says "Your rules and your OS data are kept", but `Memory.forget()` keeps only `rule:` records: the `todo:` records and `todos-meta` go too, so afterwards every existing `[]` line is re-baselined and the open to-dos vanish from planning (checked: 2 to-dos before, 0 after, the rule kept, on both widths). The button also sits in the Presence card, beside "Put the pill back", and nothing lists what is about to be forgotten.
+
+**Candidates** (category; impact − effort): Forget keeps your to-dos and says exactly what goes (3; 3−1=2) → tomorrow, first thing, once #170 is merged or has comments; what Spirit has learned, listed with counts before the button (3; 1, same card); the row's buttons take a finger on the phone (2; 2); grip bar without words (1; 1).
+
+**Built**: nothing new; #170 unchanged in code (its test passes here again). Nothing for Juste to run; merge #170 when ready, and until the fix lands, leave "Forget what Spirit has learned" alone if you have open to-dos.
+
+**Answers integrated**: none. **Questions**: none new.
+
+**Tomorrow** (angle 3, proactivity and presence): the Forget fix (3) on a fresh branch if #170 is merged; else address its comments.
+
 ## 2026-12-10 — angle 1: interaction economy
 
 **State**: [PR #170](https://github.com/Juste-mehou/Personal-OS/pull/170) still open, CI green, no review comments, so today polishes it rather than opening a second PR (the rule). No answers anywhere (PR comments, the questions doc, `docs/muse/answers.md`); Q1–Q9 and P1 still open, none 🔴. Main is v0.9.143; #170 stays v0.9.144 / §11.44.
