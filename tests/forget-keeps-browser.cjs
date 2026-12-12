@@ -1,4 +1,4 @@
-// "Forget what Spirit has learned" (Spirit › Settings) does exactly what its words say (v0.9.145): what Spirit learned goes
+// "Forget what Spirit has learned" (Spirit › Settings) does exactly what its words say (v0.9.146): what Spirit learned goes
 // on every device (ledger, dismissed suggestions, answers learned from, notes about you, this device's conversation);
 // the owner's rules, to-dos (with their bookkeeping, so existing [] lines are not read again as new) and settings stay.
 // The card and the question list what goes and what stays, with counts, and the code is held to them. Laptop and phone.

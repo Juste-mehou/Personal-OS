@@ -4,7 +4,7 @@ Newest day first. A short copy of the running report kept in the Claude project 
 
 ## 2026-12-12 — angle 3: proactivity and presence
 
-**State**: [PR #170](https://github.com/Juste-mehou/Personal-OS/pull/170) merged (accepted, no comments). No answers anywhere (PR comments, the questions doc, `docs/muse/answers.md`); Q1–Q9 and P1 still open, none 🔴. Main is v0.9.144, so today is v0.9.145 / §11.45.
+**State**: [PR #170](https://github.com/Juste-mehou/Personal-OS/pull/170) merged (accepted, no comments). No answers anywhere (PR comments, the questions doc, `docs/muse/answers.md`); Q1–Q9 and P1 still open, none 🔴. Main is v0.9.144, so today is v0.9.146 / §11.46 (Juste's open #171 holds v0.9.145).
 
 **Findings**
 - Meta (Sept): Muse "keeps working after people close the app, and comes back when something changes or when it needs approval"; it "can make suggestions unprompted and act on details that person only mentioned once"; people "can always tell it to 'forget' specific things it's learned". https://about.fb.com/news/2026/09/introducing-muse-personal-ai-agent/
@@ -16,7 +16,7 @@ Newest day first. A short copy of the running report kept in the Claude project 
 
 **Candidates** (category; impact − effort): Forget keeps your to-dos and says exactly what goes (3; 3−1=2) → built, with the counts folded in (the second item, scored 1, cost one paragraph); the row's buttons take a finger on the phone (2; 2); grip bar without words (1; 1). Nothing in categories 1 and 2 beat a trust break that loses the owner's open to-dos.
 
-**Built**: v0.9.145, branch `muse/2026-12-12-forget-keeps-todos`, §11.45. `Memory.forget()` keeps rules, to-dos with their bookkeeping and settings (synced and this device's), removes the rest everywhere; the button moves out of Presence into "What Spirit has learned", whose paragraph and question list what goes (with counts) and what stays. Test `tests/forget-keeps-browser.cjs` (laptop and phone). Nothing for Juste to run; merge when ready.
+**Built**: v0.9.146, [PR #172](https://github.com/Juste-mehou/Personal-OS/pull/172), branch `muse/2026-12-12-forget-keeps-todos`, §11.46. `Memory.forget()` keeps rules, to-dos with their bookkeeping and settings (synced and this device's), removes the rest everywhere; the button moves out of Presence into "What Spirit has learned", whose paragraph and question list what goes (with counts) and what stays. Test `tests/forget-keeps-browser.cjs` (laptop and phone). Nothing for Juste to run; merge when ready.
 
 **Answers integrated**: none. **Questions**: none new.
 

@@ -117,9 +117,9 @@ const PersonalOSSpirit=(()=>{
    this.lastSynced=c;repo().commit({[SYNC_KEY]:next});},
   /* Called when the workspace changes, including changes pulled from other devices. */
   refresh(state){const synced=this.synced(),c=canon(synced);if(c===this.lastSynced)return false;this.lastSynced=c;this.merge(state,synced);return true;},
-  /* What forgetting keeps: the owner's own writing and choices (rules, to-dos with their bookkeeping, settings), on every device. Everything else Spirit learned goes (v0.9.145). */
+  /* What forgetting keeps: the owner's own writing and choices (rules, to-dos with their bookkeeping, settings), on every device. Everything else Spirit learned goes (v0.9.146). */
   kept(k){return /^(rule|todo):/.test(k)||k==='todos-meta'||k==='settings';},
-  /* What Spirit has learned, counted, so the owner sees what forgetting removes and what stays (v0.9.145). */
+  /* What Spirit has learned, counted, so the owner sees what forgetting removes and what stays (v0.9.146). */
   learned(state){const n=o=>Object.keys(o||{}).length;
    return {ledgerDays:n(state.ledger),dismissed:n(state.dismissed)+Object.values(state.decisions?.rejected||{}).reduce((s,ids)=>s+n(ids),0),
     answers:Object.values(state.arecs||{}).filter(a=>a&&!a.withdrawn).length,notes:Object.values(state.prefs||{}).filter(p=>p&&!p.forgotten&&p.text).length,
@@ -2248,7 +2248,7 @@ tailscale serve --bg 11434
      field('Needs at least this many occurrences',num('minOccurrences',2,10,1)),field('Look back (days)',num('lookbackDays',14,180,7)),field('Recent weeks count more: half-life (days)',num('halfLifeDays',7,90,7))),
     h('section',{class:'sp-card'},h('h4',{text:'Time with Spirit'}),h('p',{class:withSpiritId()?'sp-muted':'sp-warn',text:withSpiritId()?'Time you spend in this tab or in a day\'s Spirit strip is logged as "'+fullPath(taxonomy(),withSpiritId())+'" entries (2 minutes or more; pauses under 5 minutes count as one session). An entry it overlaps is split around it.':'To log your time with Spirit, add a category named "With Spirit" under Relationships in Taxonomy. Until then, nothing is logged.'})),
     h('section',{class:'sp-card'},h('h4',{text:'Presence'}),h('p',{class:'sp-muted',text:'Drag a day\'s Spirit pill to put it anywhere on the screen. Each device remembers its own place.'}),h('div',{class:'sp-actions'},h('button',{type:'button',onclick:()=>{SpiritPlaces.set('pill',null);const pill=document.querySelector('section.sp-day');if(pill)SpiritPlaces.apply(pill,'pill');this.toast('The pill is back in its usual place.');}},'Put the pill back in its usual place'))),
-    /* What Spirit has learned, counted, and what forgetting it keeps: the same words in the card and in the question, and the code holds to them (v0.9.145). */
+    /* What Spirit has learned, counted, and what forgetting it keeps: the same words in the card and in the question, and the code holds to them (v0.9.146). */
     (()=>{const L=Memory.learned(mem),c=(n,one,many)=>n+' '+(n===1?one:many||one+'s'),list=a=>a.length>1?a.slice(0,-1).join(', ')+' and '+a[a.length-1]:a[0]||'';
      const learned=[L.ledgerDays&&c(L.ledgerDays,'day')+' of its ledger',L.dismissed&&c(L.dismissed,'dismissed suggestion'),L.answers&&c(L.answers,'answer')+' it learned from',L.notes&&c(L.notes,'note')+' about you',L.messages&&'this device\'s conversation ('+c(L.messages,'message')+')'].filter(Boolean);
      const goes=learned.length?list(learned)+', on all your devices':'',stays=list([L.rules&&'your '+c(L.rules,'rule'),L.todos&&'your '+c(L.todos,'open to-do'),'your settings','everything in your OS'].filter(Boolean));
