@@ -2,6 +2,26 @@
 
 Newest day first. A short copy of the running report kept in the Claude project "OS" (`claude/muse/log.md`, with `questions.md` and `backlog.md`). Muse is Meta's personal AI agent app (September 2026); it is a lens for ideas, never a template: Personal OS is local-first, owner-owned and calm.
 
+## 2026-12-12 — angle 3: proactivity and presence
+
+**State**: [PR #170](https://github.com/Juste-mehou/Personal-OS/pull/170) merged (accepted, no comments). No answers anywhere (PR comments, the questions doc, `docs/muse/answers.md`); Q1–Q9 and P1 still open, none 🔴. Main is v0.9.144, so today is v0.9.146 / §11.46 (Juste's open #171 holds v0.9.145).
+
+**Findings**
+- Meta (Sept): Muse "keeps working after people close the app, and comes back when something changes or when it needs approval"; it "can make suggestions unprompted and act on details that person only mentioned once"; people "can always tell it to 'forget' specific things it's learned". https://about.fb.com/news/2026/09/introducing-muse-personal-ai-agent/
+- Tom's Guide (Oct 7), ten automations: nearly every "proactive" behaviour ran on a schedule the author wrote (a weekday briefing, daily price checks, an hour-before-deadline nudge); the one thing Muse noticed on its own was a bedtime inferred from sleep data, "usually in bed by 10 pm from Sunday to Thursday". https://www.tomsguide.com/ai/i-used-meta-muse-to-automate-10-tasks-from-reminders-to-trip-alerts-and-i-cant-believe-how-well-metas-ai-handled-everything
+- Digg thread (Sheel Mohnot, ~late Sept): Muse is "reactive like it is today"; the wanted loop is "AI notices something → suggests an action → you approve"; a reply: another agent "pinged me about my emails way too often so I had to turn it off". https://digg.com/ai/73kkibse
+- Last 7 days: unreleased WhatsApp code (Dec 12, leak, unconfirmed by Meta) would let Muse send messages and create polls; whether it would ask first or label them is not shown. https://insideai.news/news/agentic-ai/muse-ai-whatsapp-features/17007/
+
+**App walk** (built app, laptop and phone, Spirit › Settings): yesterday's finding reproduced in a script (2 to-dos and a baseline before Forget, 0 and none after, the synced record emptied).
+
+**Candidates** (category; impact − effort): Forget keeps your to-dos and says exactly what goes (3; 3−1=2) → built, with the counts folded in (the second item, scored 1, cost one paragraph); the row's buttons take a finger on the phone (2; 2); grip bar without words (1; 1). Nothing in categories 1 and 2 beat a trust break that loses the owner's open to-dos.
+
+**Built**: v0.9.146, [PR #172](https://github.com/Juste-mehou/Personal-OS/pull/172), branch `muse/2026-12-12-forget-keeps-todos`, §11.46. `Memory.forget()` keeps rules, to-dos with their bookkeeping and settings (synced and this device's), removes the rest everywhere; the button moves out of Presence into "What Spirit has learned", whose paragraph and question list what goes (with counts) and what stays. Test `tests/forget-keeps-browser.cjs` (laptop and phone). Nothing for Juste to run; merge when ready.
+
+**Answers integrated**: none. **Questions**: none new.
+
+**Tomorrow** (angle 4, criticism and failures): address comments if any; else the row's buttons take a finger on the phone (2).
+
 ## 2026-12-11 — angle 2: approvals, trust and evidence
 
 **State**: [PR #170](https://github.com/Juste-mehou/Personal-OS/pull/170) still open, CI green, mergeable, no review comments, so today polishes it (docs only) rather than opening a second PR (the rule). No answers anywhere (PR comments, the questions doc, `docs/muse/answers.md`); Q1–Q9 and P1 still open, none 🔴. Main is v0.9.143; #170 stays v0.9.144 / §11.44.
