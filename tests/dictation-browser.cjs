@@ -38,7 +38,8 @@ const server=http.createServer((req,res)=>{
      hour the test runs. CI runs in UTC, so between midnight and 06:30 UTC the calendar date was a day ahead. */
   await page.evaluate(async ({t,s})=>{const app=stage2Test.app(),today=stage2Test.Kernel.deviceLogicalToday(stage2Test.repository.read('settings')?.dayStart);app.set('taxonomy',t);
    app.set('log:'+today,[{id:'gym-1',activityId:'gym',startTime:'10:00',durationMin:45,requestedDurationMin:45,locked:false,pending:false,cost:null,loggedAt:today+'T15:00:00.000Z',note:'Legs'},
-    {id:'w-1',activityId:'writing',startTime:'11:00',durationMin:30,requestedDurationMin:30,locked:false,pending:false,cost:null,loggedAt:today+'T15:00:00.000Z',note:null}]);
+    // priceSeen: logged today, so without it the $ would ask and its first click would answer instead of opening (v0.9.145).
+    {id:'w-1',activityId:'writing',startTime:'11:00',durationMin:30,requestedDurationMin:30,locked:false,pending:false,cost:null,loggedAt:today+'T15:00:00.000Z',note:null,priceSeen:true}]);
    app.set('log-index',[today]);localStorage.setItem('pos:dictation:v1',JSON.stringify(s));await stage2Test.repository.flush();},{t:TAX,s:settings});
   await page.reload();await ready();await page.waitForTimeout(600);
   const state=()=>page.evaluate(()=>PersonalOSDictation.state);
