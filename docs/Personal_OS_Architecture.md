@@ -1138,6 +1138,22 @@ Premises:
 
 `src/spirit.js`: `Memory.kept(k)` names what forgetting keeps in the synced record (`rule:`, `todo:`, `todos-meta`, `settings`); `Memory.forget()` keeps those and this device's own settings (model choices, nudges), and removes everything else here and in `spirit-v1`. `Memory.learned(state)` counts what would go (ledger days, dismissed suggestions, answers learned from, notes about you, this device's messages) and what stays (rules, open to-dos). The button now sits in its own card, "What Spirit has learned", whose one paragraph says "Forgetting removes … on all your devices. It cannot be undone. Forgetting keeps your N rules, your N open to-dos, your settings and everything in your OS" (only what exists is listed; with nothing learned it says so), and the question repeats the same words. Test: `tests/forget-keeps-browser.cjs` (laptop and phone: after Forget the two to-dos, their fingerprints, the rule and the device's model choice remain, a new scan finds no third to-do from the old line, and the synced record holds only `rule`, `todo` and `todos-meta` keys).
 
+### 11.47 The over or under carries into the next half (v0.9.147)
+
+Asked by the owner (2026-12-12): at the end of each 15 days, the total by which the budget was over or under carries into the next 15 days as one fixed line, positive or negative.
+
+Premises (the owner's choices):
+1. **A line in the budget**, not an entry on the schedule: it counts in the next half's spend and is the first row of 💰 Expenses, "Carried from Nov 16–30", with "over budget" (+, red) or "under budget" (−, green). Nothing on it can be edited.
+2. **It follows the record**: worked out every time from the days and the budgets, never stored, so a price added late to an old half changes every carry after it.
+3. **It rolls**: a half's over or under includes what it received, so what carries is the running balance.
+4. **Nov 16–30 2026 is the first half to carry** (into Dec 1–15); it receives nothing itself.
+
+Decided without asking: a half carries only once it has ended (the logical day after its last day); a half with no budget passes on what it received and adds nothing; a carry of $0.00 is no carry; the day's budget card says what its spend includes ("Includes +$80 carried from Nov 16–30 (over budget)", 12 px, 13 on a phone), and the budget's 🙈 hides it with the rest; a spend below zero reads "−$320", not "$-320".
+
+A half's spend and budget are the budget's own (v0.9.83; the row's price, §11.27): every expense item above $0 in the half of the day it happened, against the leaf categories' budgets shown in that half (a monthly one in the half it is shown in), else the half's single budget. So the carry is what 💰 Expenses showed as "left" or "over" when the half ended, plus what that half had received.
+
+`src/kernel/budget.js` (`budgetPeriod`, `budgetPeriodNext`, `budgetPeriodPrev`, `budgetPeriodDays`, `budgetPeriodLabel`, `budgetCarry`, `BUDGET_CARRY_START`), `src/budget-carry.js` (`Stage2BudgetCarry`: the spend per half once per version of the day map, the budget per half, `into`; `Stage2BudgetCarryLine`), four small patches in the bundle's budget (`lr`: the card's spend, its line, 💰 Expenses' total and first row; `ue` signs a negative), `src/stage2-base.css`. Spirit's description of the budget says so. Tests: `tests/kernel-budget.mjs`, `tests/budget-carry-browser.cjs` (laptop and phone).
+
 ## 12. Interface
 
 ### 12.1 Design system

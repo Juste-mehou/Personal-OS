@@ -25,3 +25,13 @@
  * for its whole length and its own styles already say "moving". Test: tests/press-answers-browser.cjs. */
 html{-webkit-tap-highlight-color:transparent}
 :where(button,[role=button],[role=tab],summary,a[href]):where(:active,[data-pressed]):where(:not(:disabled,[aria-disabled=true],.pos-reorder-handle,.sp-day-grip,.sp-day-drag,.pos-seam,.pos-split-new,.sp-dragging,.sp-dragging *)){filter:opacity(.6)}
+/* The carry in the budget (v0.9.147): a line under the day's budget bar, and the first row of 💰 Expenses.
+   Over (+) in the budget's red, under (−) in its green, like the bar's own over and left. */
+.pos-budget-carry{margin-top:5px;font-size:12px;line-height:1.35;color:var(--text3)}
+.pos-budget-carry-row{display:flex;align-items:baseline;gap:6px;margin-bottom:8px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+.pos-budget-carry-label{font-size:12px;font-weight:600;color:var(--text)}
+.pos-budget-carry-why{flex:1;font-size:12px;color:var(--text3)}
+.pos-budget-carry-amount{font-size:12px;font-weight:600}
+.pos-budget-carry-row[data-carry=over] .pos-budget-carry-amount{color:var(--red-tc)}
+.pos-budget-carry-row[data-carry=under] .pos-budget-carry-amount{color:var(--green-tc)}
+@media(max-width:600px){.pos-budget-carry,.pos-budget-carry-label,.pos-budget-carry-why,.pos-budget-carry-amount{font-size:13px}}
