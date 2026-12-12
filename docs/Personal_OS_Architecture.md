@@ -1127,6 +1127,17 @@ Premises:
 
 `src/stage2-base.css`: the browser's tap box is off (`html{-webkit-tap-highlight-color:transparent}`), and a held `button`, `[role=button]`, `[role=tab]`, `summary` or link dims to 0.6 (`filter:opacity(.6)`) and comes back on release, with no transition. The rule sits in `:where()`, so it has no weight: a control's own filter (a pin's greyscale) still wins. The microphone and the dictation strip's buttons keep the cursor in the field by cancelling the pointer's default, which also stops the browser from setting `:active` (so their own press style, `brightness(.9)` from v0.9.121, never showed); `src/dictation.js` now marks the held button `data-pressed`, which the one rule treats as `:active`, and the second style is gone. Disabled controls and drag handles (the reorder handle, the pill's grip and drag, the seam, the split bar, anything being dragged) are left out, since a drag holds the press for its whole length. `src/workspaces.js` adds an empty passive `touchstart` listener on the document, because Safari on an iPhone sets `:active` only below one. Test: `tests/press-answers-browser.cjs` (laptop and phone width; headless Chromium sets no `:active` for emulated touches, so the iPhone's tap is to be confirmed on the device).
 
+### 11.45 Forget keeps your to-dos and says exactly what goes (v0.9.145)
+
+Seen on the daily Muse walk (2026-12-11), category 3 (trust): Spirit › Settings had "Forget what Spirit has learned" in the Presence card, beside "Put the pill back", and its question promised "Your rules and your OS data are kept". `Memory.forget()` kept only the `rule:` records: the `todo:` records and `todos-meta` went with the rest, so every open to-do vanished from planning and, the baseline gone, every existing `[]` line was read again as a new to-do. The question also named nothing that was actually about to go.
+
+Premises:
+1. **A destructive button does exactly what its words say, in both directions** (principle 6): what it names as kept is kept, and what goes is named before, not discovered after.
+2. **The owner's own writing and choices are not "what Spirit has learned"**: rules, to-dos (with the bookkeeping that tells old `[]` lines from new ones) and settings are the owner's, on every device.
+3. **An irreversible action is the one case for a question** (§12.4), and the question lists what goes and what stays, from the record, with counts (data visibly the owner's, principle 9).
+
+`src/spirit.js`: `Memory.kept(k)` names what forgetting keeps in the synced record (`rule:`, `todo:`, `todos-meta`, `settings`); `Memory.forget()` keeps those and this device's own settings (model choices, nudges), and removes everything else here and in `spirit-v1`. `Memory.learned(state)` counts what would go (ledger days, dismissed suggestions, answers learned from, notes about you, this device's messages) and what stays (rules, open to-dos). The button now sits in its own card, "What Spirit has learned", whose one paragraph says "Forgetting removes … on all your devices. It cannot be undone. Forgetting keeps your N rules, your N open to-dos, your settings and everything in your OS" (only what exists is listed; with nothing learned it says so), and the question repeats the same words. Test: `tests/forget-keeps-browser.cjs` (laptop and phone: after Forget the two to-dos, their fingerprints, the rule and the device's model choice remain, a new scan finds no third to-do from the old line, and the synced record holds only `rule`, `todo` and `todos-meta` keys).
+
 ## 12. Interface
 
 ### 12.1 Design system

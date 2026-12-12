@@ -117,8 +117,17 @@ const PersonalOSSpirit=(()=>{
    this.lastSynced=c;repo().commit({[SYNC_KEY]:next});},
   /* Called when the workspace changes, including changes pulled from other devices. */
   refresh(state){const synced=this.synced(),c=canon(synced);if(c===this.lastSynced)return false;this.lastSynced=c;this.merge(state,synced);return true;},
-  /* Forgets what Spirit learned; the owner's rules are the owner's writing and stay. */
-  forget(){localStorage.removeItem(this.key());const all=this.synced(),keep=Object.fromEntries(Object.entries(all).filter(([k])=>k.startsWith('rule:')));if(canon(keep)!==canon(all)){this.lastSynced=canon(keep);repo().commit({[SYNC_KEY]:keep});}}
+  /* What forgetting keeps: the owner's own writing and choices (rules, to-dos with their bookkeeping, settings), on every device. Everything else Spirit learned goes (v0.9.145). */
+  kept(k){return /^(rule|todo):/.test(k)||k==='todos-meta'||k==='settings';},
+  /* What Spirit has learned, counted, so the owner sees what forgetting removes and what stays (v0.9.145). */
+  learned(state){const n=o=>Object.keys(o||{}).length;
+   return {ledgerDays:n(state.ledger),dismissed:n(state.dismissed)+Object.values(state.decisions?.rejected||{}).reduce((s,ids)=>s+n(ids),0),
+    answers:Object.values(state.arecs||{}).filter(a=>a&&!a.withdrawn).length,notes:Object.values(state.prefs||{}).filter(p=>p&&!p.forgotten&&p.text).length,
+    messages:(state.chat||[]).length,rules:Object.values(state.rules||{}).filter(r=>r&&!r.deleted).length,todos:Object.values(state.todos||{}).filter(t=>t&&t.status==='open').length};},
+  /* Forgets what Spirit learned, on every device. The owner's rules, to-dos and settings are the owner's own and stay (the to-dos' bookkeeping with them, so existing [] lines are not read again as new). */
+  forget(){let settings=null;try{settings=JSON.parse(localStorage.getItem(this.key())||'{}').settings||null;}catch{}
+   if(settings)localStorage.setItem(this.key(),JSON.stringify({settings}));else localStorage.removeItem(this.key());
+   const all=this.synced(),keep=Object.fromEntries(Object.entries(all).filter(([k])=>this.kept(k)));if(canon(keep)!==canon(all)){this.lastSynced=canon(keep);repo().commit({[SYNC_KEY]:keep});}}
  };
  let mem=null;const settings=()=>mem.settings;
  /* The day pill and calendar marks redraw when Spirit's state changes or when Spirit has started. */
@@ -2238,8 +2247,14 @@ tailscale serve --bg 11434
      field('Suggest a rule when I do something at least this often',num('threshold',0.3,0.95,0.05),'0.6 means about 3 of every 5 matching days, recent weeks counting more.'),
      field('Needs at least this many occurrences',num('minOccurrences',2,10,1)),field('Look back (days)',num('lookbackDays',14,180,7)),field('Recent weeks count more: half-life (days)',num('halfLifeDays',7,90,7))),
     h('section',{class:'sp-card'},h('h4',{text:'Time with Spirit'}),h('p',{class:withSpiritId()?'sp-muted':'sp-warn',text:withSpiritId()?'Time you spend in this tab or in a day\'s Spirit strip is logged as "'+fullPath(taxonomy(),withSpiritId())+'" entries (2 minutes or more; pauses under 5 minutes count as one session). An entry it overlaps is split around it.':'To log your time with Spirit, add a category named "With Spirit" under Relationships in Taxonomy. Until then, nothing is logged.'})),
-    h('section',{class:'sp-card'},h('h4',{text:'Presence'}),h('p',{class:'sp-muted',text:'Drag a day\'s Spirit pill to put it anywhere on the screen. Each device remembers its own place.'}),h('div',{class:'sp-actions'},h('button',{type:'button',onclick:()=>{SpiritPlaces.set('pill',null);const pill=document.querySelector('section.sp-day');if(pill)SpiritPlaces.apply(pill,'pill');this.toast('The pill is back in its usual place.');}},'Put the pill back in its usual place')),
-     h('div',{class:'sp-actions'},h('button',{type:'button',onclick:()=>{if(confirm('Forget what Spirit has learned (its daily ledger, your answers to proposals and suggestions) on all your devices, and this device\'s conversation? Your rules and your OS data are kept.')){Memory.forget();mem=Memory.load();this.render();}}},'Forget what Spirit has learned'))));
+    h('section',{class:'sp-card'},h('h4',{text:'Presence'}),h('p',{class:'sp-muted',text:'Drag a day\'s Spirit pill to put it anywhere on the screen. Each device remembers its own place.'}),h('div',{class:'sp-actions'},h('button',{type:'button',onclick:()=>{SpiritPlaces.set('pill',null);const pill=document.querySelector('section.sp-day');if(pill)SpiritPlaces.apply(pill,'pill');this.toast('The pill is back in its usual place.');}},'Put the pill back in its usual place'))),
+    /* What Spirit has learned, counted, and what forgetting it keeps: the same words in the card and in the question, and the code holds to them (v0.9.145). */
+    (()=>{const L=Memory.learned(mem),c=(n,one,many)=>n+' '+(n===1?one:many||one+'s'),list=a=>a.length>1?a.slice(0,-1).join(', ')+' and '+a[a.length-1]:a[0]||'';
+     const learned=[L.ledgerDays&&c(L.ledgerDays,'day')+' of its ledger',L.dismissed&&c(L.dismissed,'dismissed suggestion'),L.answers&&c(L.answers,'answer')+' it learned from',L.notes&&c(L.notes,'note')+' about you',L.messages&&'this device\'s conversation ('+c(L.messages,'message')+')'].filter(Boolean);
+     const goes=learned.length?list(learned)+', on all your devices':'',stays=list([L.rules&&'your '+c(L.rules,'rule'),L.todos&&'your '+c(L.todos,'open to-do'),'your settings','everything in your OS'].filter(Boolean));
+     const text=(goes?`Forgetting removes ${goes}. It cannot be undone.`:'Spirit has learned nothing yet.')+` Forgetting keeps ${stays}.`;
+     return h('section',{class:'sp-card','data-spirit-learned':''},h('h4',{text:'What Spirit has learned'}),h('p',{class:'sp-muted',text}),
+      h('div',{class:'sp-actions'},h('button',{type:'button',onclick:()=>{if(confirm(`Forget what Spirit has learned? ${text}`)){Memory.forget();mem=Memory.load();this.render();}}},'Forget what Spirit has learned')));})());
    if(Runtime.serverInfo)setTimeout(()=>{modelSel.replaceChildren(h('option',{value:''},'Automatic'),...(Runtime.serverInfo.models||[]).map(m=>h('option',{value:m},m)));modelSel.value=st.serverModel;},0);
    /* Idle companions: after how many minutes without work a companion counts as idle. */
    {const m=h('input',{type:'number',min:'5',max:'720',step:'5','aria-label':'Minutes without work before a companion counts as idle',onchange:async e=>{const v=Math.round(+e.target.value);if(v>=5&&v<=720){save('companionIdleMinutes',v);await refreshQuestions({force:true}).catch(()=>{});}}});m.value=String(idleMinutes());
