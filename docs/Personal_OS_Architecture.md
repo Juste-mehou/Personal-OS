@@ -1165,6 +1165,17 @@ A half's spend and budget are the budget's own (v0.9.83; the row's price, §11.2
 
 `src/kernel/budget.js` (`budgetPeriod`, `budgetPeriodNext`, `budgetPeriodPrev`, `budgetPeriodDays`, `budgetPeriodLabel`, `budgetCarry`, `BUDGET_CARRY_START`), `src/budget-carry.js` (`Stage2BudgetCarry`: the spend per half once per version of the day map, the budget per half, `into`; `Stage2BudgetCarryLine`), four small patches in the bundle's budget (`lr`: the card's spend, its line, 💰 Expenses' total and first row; `ue` signs a negative), `src/stage2-base.css`. Spirit's description of the budget says so. Tests: `tests/kernel-budget.mjs`, `tests/budget-carry-browser.cjs` (laptop and phone).
 
+### 11.48 The row's buttons take a finger (v0.9.148)
+
+Seen on the daily Muse walk (2026-12-10 to 12-13), category 2 (ease): on a 390 px phone the seven buttons under an entry's text (⏳ ⧉ ✂ 📅 $ 🔓 🗑, §11.29) were 16–23 px wide and 17–19 px tall in a 184 px band, with 8 px between them, and the ⤢ 20 by 18; a thumb landing on one as often opened its neighbour or started the row's note. Reviews of Muse on a phone (angle 4, criticism) describe the cost of a mistaken action as the thing to design against; here the cheapest fix is a press that lands where it was meant.
+
+Premises:
+1. **A press area is not the glyph.** The glyphs keep their size and the row its height (§11.37, §11.43: nothing moves); only what answers to a finger grows.
+2. **Neighbours touch, never overlap**, so no point on the row has two meanings.
+3. **A finger only**: `@media(pointer:coarse)`; a mouse on a laptop sees no change.
+
+`src/row.css`: by touch, each of the seven buttons takes 8 px of side padding and is at least 26 px wide and 19 tall, and a transparent `::after` over it extends its press 4 px into the gap on either side, 4 px up to the note line and 13 px down into the row's own bottom padding (the next entry's seam, 18 px tall by touch, §11.35, covers the last 6 of those). Measured: every button answers to at least 32 by 30 px (was 16–23 by 17–19), the ⤢ to 26 by 26 (8 px up into its line's gap, 4 to each side), the band ends at 361 px of 370 on a 390 px phone, the row is as tall as before. The reorder handle is a drag and keeps its own size. Not done: the time stub's own buttons (start, pin, duration, end: 15–17 px tall by touch, `src/time-stub.css`), a later day. Test: `tests/row-finger-browser.cjs` (phone and laptop).
+
 ## 12. Interface
 
 ### 12.1 Design system
