@@ -2,7 +2,7 @@
 // schedule while it is open shows the day before and the day after beside the day (look-only, one line per
 // entry, greyed or paled), the middle raised above them; a click on a side or one of its entries brings
 // that day to the middle (and lands on the entry); the arrows move all three; another click hides them.
-// A narrow window and a phone keep one day.
+// A narrow window and a phone keep one day. The page runs on New York time, so 9:00 is 9:00 on any runner (CI is on UTC).
 const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');
 const node=(id,label,bucket,color,...children)=>({id,label,bucket,color,archived:false,children});
 const tax=[node('work','Work','work','#3a7d44',node('deep','Deep work','work','#2f6db5')),node('self','Self','self','#7a4fb5',node('walk','Walk','self','#b5652f'),node('read','Reading','self','#7a4fb5'))];
@@ -11,7 +11,7 @@ const logs={'2026-12-13':day('sun',[['read',60,'07:00'],['walk',45],['deep',120,
  '2026-12-14':day('mon',[['read',30,'07:00'],['walk',60],['deep',150,undefined,'Three-day view']]),
  '2026-12-15':day('tue',[['deep',180,'08:00','Cover letter'],['walk',45]]),
  '2026-12-16':day('wed',[['read',30,'07:30']])};
-async function open(b,viewport,mobile){const p=await b.newPage({viewport,isMobile:mobile,hasTouch:mobile});const errors=[];p.on('pageerror',e=>errors.push(e.message));
+async function open(b,viewport,mobile){const p=await b.newPage({viewport,isMobile:mobile,hasTouch:mobile,timezoneId:'America/New_York'});const errors=[];p.on('pageerror',e=>errors.push(e.message));
  await p.clock.install({time:new Date('2026-12-14T09:00:00-05:00')});
  await p.goto('file://'+path.resolve(__dirname,'../dist/test.html'));await p.waitForFunction(()=>window.PersonalOSSpirit?.memory&&window.stage2Test);
  await p.evaluate(async({tax,logs})=>{const app=stage2Test.app(),repo=stage2Test.repository;app.set('taxonomy',tax);app.set('settings',{...repo.read('settings'),dayStart:'06:30'});
