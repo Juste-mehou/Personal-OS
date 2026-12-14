@@ -66,3 +66,16 @@
 .pos-act-together .pos-price-add:disabled{opacity:.4;cursor:not-allowed}
 /* A phone: seven buttons and a 🔗 share one line under the text (v0.9.129), so each takes a little less room. */
 @media(max-width:600px){[id^=entryrow-]>.pos-entry-row>button,[id^=entryrow-] .pos-row-price,[id^=entryrow-] .pos-row-lock{padding-left:4px!important;padding-right:4px!important}}
+/* A finger (v0.9.148): on a touch screen each of the row's seven buttons answers to a press at least 32 px wide and
+   30 px tall, and the ⤢ to 26 by 26, while the glyphs and the row's height stay as they are. The buttons take 6 px of
+   side padding and are at least 25 px wide and 19 tall (they were 16–23 by 17–19), and a transparent area over each extends its press 4 px into the gap on either
+   side (so neighbours touch, never overlap), 4 px up to the note line and 13 px down into the row's own bottom padding
+   (the seam of the next entry, 18 px tall by touch, covers the last 6 of those); the ⤢ grows 8 px up into its line's
+   gap and 4 px to each side. The reorder handle is a drag, not a press, and keeps its own size. */
+@media(pointer:coarse){
+[id^=entryrow-]>.pos-entry-row>button:not(.pos-reorder-handle),[id^=entryrow-] .pos-row-price,[id^=entryrow-] .pos-row-lock{position:relative;min-width:25px;min-height:19px;box-sizing:border-box;padding-left:6px!important;padding-right:6px!important}
+[id^=entryrow-]>.pos-entry-row>span:not(.pos-screen-reader){margin-left:0!important}
+[id^=entryrow-]>.pos-entry-row>button:not(.pos-reorder-handle)::after,[id^=entryrow-] .pos-row-price::after,[id^=entryrow-] .pos-row-lock::after{content:"";position:absolute;inset:-4px -4px -13px}
+[id^=entryrow-] .pos-row-note .pos-activity-notes{position:relative}
+[id^=entryrow-] .pos-row-note .pos-activity-notes::after{content:"";position:absolute;inset:-8px -4px 0}
+}

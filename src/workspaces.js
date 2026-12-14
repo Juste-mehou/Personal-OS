@@ -59,9 +59,11 @@ class PersonalOSWorkspaces {
   const e={id,label:id,...entry};this.entries.set(id,e);e.panel.id='pos-panel-'+id;e.panel.setAttribute('role','tabpanel');e.panel.setAttribute('aria-labelledby','pos-tab-'+id);e.panel.tabIndex=0;
   if(!e.panel.parentNode)this.host.append(e.panel);e.panel.classList.add('pos-workspace-panel');
   e.wrapper=this.node('div','pos-workspace-tab');e.tab=this.node('button','pos-tab');e.tab.type='button';e.tab.id='pos-tab-'+id;e.tab.dataset.workspace=id;e.tab.setAttribute('role','tab');e.tab.setAttribute('aria-label',e.label);e.tab.setAttribute('aria-controls',e.panel.id);e.tab.append(this.node('span','pos-tab-label',e.label));
-  e.badge=this.node('small','pos-tab-state');e.badge.id='pos-tab-state-'+id;e.tab.setAttribute('aria-describedby',e.badge.id);e.tab.append(e.badge);e.tab.onclick=()=>this.select(id,{focus:false});e.wrapper.append(e.tab);
+  e.badge=this.node('small','pos-tab-state');e.badge.id='pos-tab-state-'+id;e.tab.setAttribute('aria-describedby',e.badge.id);e.tab.append(e.badge);e.tab.onclick=()=>{
+   /* Daily schedule, clicked while it is open, shows or hides the days on either side (v0.9.149, src/three-days.js). */
+   if(id==='daily'&&this.active==='daily'&&Stage2Three.toggle())return;this.select(id,{focus:false});};e.wrapper.append(e.tab);
   if(id!=='daily'){e.closeButton=this.node('button','pos-tab-close','×');e.closeButton.type='button';e.closeButton.setAttribute('aria-label','Close workspace '+e.label);e.closeButton.onclick=()=>this.close(id);e.wrapper.append(e.closeButton);}
-  this.tabs.append(e.wrapper);if(id!=='daily')this.select(id);else this.update();return e;
+  this.tabs.append(e.wrapper);if(id!=='daily')this.select(id);else{this.update();Stage2Three.mark();}return e;
  }
  mount(id,element,options){const panel=this.node('section');panel.append(element);return this.register(id,{panel,...options});}
  select(id,{focus=true}={}){

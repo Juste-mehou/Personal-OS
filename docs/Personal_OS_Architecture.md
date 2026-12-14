@@ -1165,6 +1165,33 @@ A half's spend and budget are the budget's own (v0.9.83; the row's price, §11.2
 
 `src/kernel/budget.js` (`budgetPeriod`, `budgetPeriodNext`, `budgetPeriodPrev`, `budgetPeriodDays`, `budgetPeriodLabel`, `budgetCarry`, `BUDGET_CARRY_START`), `src/budget-carry.js` (`Stage2BudgetCarry`: the spend per half once per version of the day map, the budget per half, `into`; `Stage2BudgetCarryLine`), four small patches in the bundle's budget (`lr`: the card's spend, its line, 💰 Expenses' total and first row; `ue` signs a negative), `src/stage2-base.css`. Spirit's description of the budget says so. Tests: `tests/kernel-budget.mjs`, `tests/budget-carry-browser.cjs` (laptop and phone).
 
+### 11.48 The row's buttons take a finger (v0.9.148)
+
+Seen on the daily Muse walk (2026-12-10 to 12-13), category 2 (ease): on a 390 px phone the seven buttons under an entry's text (⏳ ⧉ ✂ 📅 $ 🔓 🗑, §11.29) were 16–23 px wide and 17–19 px tall in a 184 px band, with 8 px between them, and the ⤢ 20 by 18; a thumb landing on one as often opened its neighbour or started the row's note. Reviews of Muse on a phone (angle 4, criticism) describe the cost of a mistaken action as the thing to design against; here the cheapest fix is a press that lands where it was meant.
+
+Premises:
+1. **A press area is not the glyph.** The glyphs keep their size and the row its height (§11.37, §11.43: nothing moves); only what answers to a finger grows.
+2. **Neighbours touch, never overlap**, so no point on the row has two meanings.
+3. **A finger only**: `@media(pointer:coarse)`; a mouse on a laptop sees no change.
+
+`src/row.css`: by touch, each of the seven buttons takes 6 px of side padding and is at least 25 px wide and 19 tall, and a transparent `::after` over it extends its press 4 px into the gap on either side, 4 px up to the note line and 13 px down into the row's own bottom padding (the next entry's seam, 18 px tall by touch, §11.35, covers the last 6 of those). Measured: every button answers to at least 32 by 30 px (was 16–23 by 17–19), the ⤢ to 26 by 26 (8 px up into its line's gap, 4 to each side), the band ends at 343 px of 377 on a 390 px phone. A row logged together puts its 🔗 on the same line (v0.9.129); by touch the 🔗 loses its 36 px indent, so the eight still fit one line (CI's `row-editor-retired` test caught the wrap at 8 px of padding), the row is as tall as before. The reorder handle is a drag and keeps its own size. Not done: the time stub's own buttons (start, pin, duration, end: 15–17 px tall by touch, `src/time-stub.css`), a later day. Test: `tests/row-finger-browser.cjs` (phone and laptop).
+
+### 11.49 Three days side by side (v0.9.149)
+
+Asked for by the owner (2026-12-14): see three days on the daily schedule, the one in the middle standing out a little, as if nearer.
+
+Premises:
+1. **Room exists only on a laptop.** At 1440 px the day was an 850 px column with about 295 px of empty page on each side; a 390 px phone has none (a row needs about 340 px).
+2. **Moving a day already costs one key or a swipe** (← and → or a swipe, v0.9.94), so what the sides add is seeing, not editing: editing happens in the middle, with everything that goes with it.
+3. **The day component edits one date.** Its handlers (edit, delete, move, reorder, duplicate, the seam) are bound to the selected day and it listens for the arrows on the whole page, so three working copies would mean rewiring the bundle; one working day and two read views need none of that.
+4. **§11.20 already ranks the days:** the day before is grey, the day after pale, today in full colour.
+
+The owner's choices (2026-12-14): the day before, the day you are on, the day after; the arrows move all three, so the day you are on is always in the middle, however far from today. A click on **Daily schedule** while it is open shows or hides the two sides. A click on a side brings that day to the middle, where it is edited with Spirit, the budget and everything. The middle is raised, nearer than the others. The phone is unchanged.
+
+Decided here (easy to change): from a window of 1200 px; the three span the header's width (1400 px at most), the middle `clamp(640px, 48vw, 720px)` (the row's seven buttons stay beside the name), the sides share the rest. The middle starts 18 px higher than the sides, has rounded corners and a layered shadow, and nothing is scaled (text stays sharp and at least 12 px); in the dark, where the page is lighter than the day, the sides sit darker than the middle, which keeps a faint light rim. A side lists each entry on one line (colour, start, title as in the Calendar, length), with the day's total and end in its head, "Today", "Yesterday", "Tomorrow" or the weekday, today's ended entries grey and NOW on the current one; a click on an entry also lands on it (§11.13). The sides stay in view while the middle scrolls (sticky, bounded by the panel's height). A day that comes to the middle fades in (0.18 s, no movement, so a moving day does not carry its floating parts; none with reduced motion). The choice is kept per device (`localStorage` `pos:three-days`); turning it on from another tab of the schedule opens Today on the same day (`pos:open-day`); from another workspace the click only comes back to the schedule. While on, the Daily schedule tab shows three bars, the middle one taller, and its tooltip says what the next click does. The first frame is the frame that stays (§11.15): while the app opens, the day's column is already the middle one, and goes back to the single column if what opens is not Today. Not done: dragging an entry onto a side (it could later replace 📅 move), Spirit's proposals on the sides, the phone.
+
+`src/three-days.js` (`Stage2Three`: the choice, the tab's mark, the two places beside `#root`; `Stage2ThreeDays`: the sides, rendered by the bundle beside the day with the selected date, the day map, the taxonomy and the date setter, through portals), `src/three-days.css`, the dimming rule extended in `src/day-dim.css`, the tab's click in `src/workspaces.js`, one element added in the bundle where Today renders the day. Test: `tests/three-days-browser.cjs` (laptop, a narrow window and a phone).
+
 ## 12. Interface
 
 ### 12.1 Design system
@@ -1186,6 +1213,7 @@ Components, used everywhere (personal, companion, Spirit, review): **Button** (p
 
 - **One top bar**: current workspace (personal or a companion), a Needs you count, the command bar, and one menu holding sync, backup, sound and settings.
 - **Workspaces** keep their state when switched (exists).
+- **Three days** (v0.9.149, §11.49): on a window of 1200 px or more, a click on Daily schedule while it is open shows the day before and the day after beside the day, the middle raised; another click hides them.
 - **A folded header peeks on hover** (v0.9.118): with a mouse, resting on the ⌄ tab for 150 ms slides the folded header over the schedule, under the tab, so nothing below it moves; it stays while the pointer is on the tab, the header or a menu the header opened, and folds back 400 ms after the pointer leaves, with a short fade. Crossing the tab on the way to the browser's tabs does nothing. Peeking is not saved: a click on the tab still keeps the header open or folded. Touch keeps the tap only (no hover on a phone). Choices (the owner's, 2026-12-03): over the schedule, not pushing it down; the phone unchanged. `src/workspaces.js` (`data-peek`), `src/workspaces.css`. Test: `tests/header-peek-browser.cjs`.
 - **Phone**: the bar collapses to icons; content starts within the first fifth of the screen.
 - **Recovery** (drafts, version history, conflicts, backups) lives in one Recovery screen, reachable from the menu and from any error, not scattered through daily screens.

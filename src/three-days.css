@@ -1,0 +1,41 @@
+/* Three days side by side (v0.9.149, src/three-days.js). The day in the middle is raised: it starts higher,
+   sits on the white with a shadow, and is wider; the three span the header's width (1400 px at most); the days on either side sit lower and flatter, on the
+   page's quieter surface. Nothing is scaled, so the text stays sharp and at its size. Only on a window of
+   1200 px or more; a narrower window and a phone keep the one day. */
+.pos-three-side{display:none}
+@media (min-width:1200px){
+#pos-panel-daily[data-pos-three]{--pos-three-mid:clamp(640px,48vw,720px);display:grid;grid-template-columns:minmax(0,1fr) var(--pos-three-mid) minmax(0,1fr);align-items:start;column-gap:24px;padding:0 max(20px,calc((100% - 1400px)/2))}
+#pos-panel-daily[data-pos-three]>#root{grid-column:2;grid-row:1;width:100%;max-width:none;min-height:0;margin:12px 0 32px;border-radius:16px;
+ box-shadow:0 0 0 1px var(--border),0 2px 4px rgba(0,0,0,.05),0 10px 22px -6px rgba(0,0,0,.12),0 28px 56px -18px rgba(0,0,0,.26)}
+#pos-panel-daily[data-pos-three]>.pos-three-side{display:block;grid-row:1;position:sticky;top:28px;margin-top:30px;max-height:calc(var(--pos-three-h,100vh) - 56px);overflow:auto;scrollbar-width:thin;border-radius:12px}
+#pos-panel-daily[data-pos-three]>.pos-three-left{grid-column:1}
+#pos-panel-daily[data-pos-three]>.pos-three-right{grid-column:3}
+}
+/* In the dark the page is lighter than the day, so lighter reads as nearer: the sides sit darker than the middle, which keeps a faint light rim. */
+@media (min-width:1200px) and (prefers-color-scheme:dark){#pos-panel-daily[data-pos-three]>#root{box-shadow:0 0 0 1px var(--border2),inset 0 1px 0 rgba(255,255,255,.07),0 2px 4px rgba(0,0,0,.3),0 10px 22px -6px rgba(0,0,0,.45),0 28px 56px -18px rgba(0,0,0,.7)}
+.pos-three-card{background:color-mix(in srgb,var(--bg) 72%,#000)}.pos-three-row:hover{background:var(--bg2)}}
+.pos-three-card{display:block;padding:12px 10px 10px;border:1px solid var(--border);border-radius:12px;background:var(--bg2);color:var(--text);font:13px/1.4 var(--font);cursor:pointer;transition:border-color .15s}
+.pos-three-card:hover{border-color:var(--border2)}
+.pos-three-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 8px;width:100%;margin:0 0 8px;padding:0 4px 10px;border:0;border-bottom:1px solid var(--border);background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.pos-three-head>span{display:flex;align-items:baseline;gap:8px;min-width:0}
+.pos-three-head b{font-size:15px;font-weight:600;white-space:nowrap}
+.pos-three-head small,.pos-three-sum{font-size:12px;color:var(--text2);white-space:nowrap}
+.pos-three-sum{margin-left:auto}
+.pos-three-rows{display:flex;flex-direction:column;gap:2px}
+.pos-three-row{display:flex;align-items:center;gap:8px;width:100%;min-height:30px;padding:3px 6px 3px 2px;border:0;border-radius:6px;background:none;color:var(--text);font:inherit;text-align:left;cursor:pointer}
+.pos-three-row:hover{background:var(--bg)}
+.pos-three-bar{width:3px;align-self:stretch;min-height:18px;border-radius:2px;background:var(--c);flex:none}
+.pos-three-time{width:64px;flex:none;color:var(--text2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.pos-three-time small{font-size:12px;color:var(--text3)}
+.pos-three-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pos-three-now{margin-right:6px;padding:0 6px;border-radius:99px;background:var(--blue-bg);color:var(--blue-tc);font-size:12px;font-weight:600}
+.pos-three-len{flex:none;color:var(--text2);font-variant-numeric:tabular-nums}
+.pos-three-empty{padding:6px 4px;color:var(--text3);font-size:13px}
+.pos-three-head:focus-visible,.pos-three-row:focus-visible{outline:2px solid #328568;outline-offset:1px}
+/* A day that comes to the middle fades in (no movement: a moving day would carry its floating parts with it). */
+@keyframes pos-three-in{from{opacity:.35}to{opacity:1}}
+#pos-panel-daily[data-pos-three][data-pos-slide] [data-pos-day]{animation:pos-three-in .18s ease-out}
+@media (prefers-reduced-motion:reduce){#pos-panel-daily[data-pos-three][data-pos-slide] [data-pos-day]{animation:none}.pos-three-card{transition:none}}
+/* The Daily schedule tab, while the three days show: three bars, the middle one taller. */
+.pos-tab[data-three=on] .pos-tab-label::after{content:'';display:inline-block;width:13px;height:11px;margin-left:8px;vertical-align:-1px;opacity:.6;
+ background:linear-gradient(currentColor,currentColor) 0 3px/3px 7px no-repeat,linear-gradient(currentColor,currentColor) 5px 0/3px 11px no-repeat,linear-gradient(currentColor,currentColor) 10px 3px/3px 7px no-repeat}

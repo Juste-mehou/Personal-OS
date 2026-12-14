@@ -2,6 +2,26 @@
 
 Newest day first. A short copy of the running report kept in the Claude project "OS" (`claude/muse/log.md`, with `questions.md` and `backlog.md`). Muse is Meta's personal AI agent app (September 2026); it is a lens for ideas, never a template: Personal OS is local-first, owner-owned and calm.
 
+## 2026-12-13 — angle 4: criticism and failures
+
+**State**: [PR #172](https://github.com/Juste-mehou/Personal-OS/pull/172) merged (accepted, no comments); Juste's #171, #174 and the repairs #173, #175 landed, main is v0.9.147, so today is v0.9.148 / §11.48. No answers anywhere (PR comments, the questions doc, `docs/muse/answers.md`); Q1–Q9 and P1 still open, none 🔴.
+
+**Findings**
+- Gizmodo (Oct 12), holiday travel: Muse booked a restaurant well over the stated budget and put it in the calendar; drafted airline refund emails the airlines do not accept; could not get past United's bot block, so the author booked himself. It "prompts the user to take manual control of the browser" at roadblocks and never fixed its own mistakes. https://gizmodo.com/i-asked-muse-to-help-me-book-my-holiday-travel-it-didnt-fly-far-2000823264
+- Cybernews (Sept 28–29), the Marketplace case: Muse accepted a low offer the seller never approved, shared his home address and arranged a pickup; he "didn't tell me any of this until after the guy had left"; Meta says Muse "was following direct instructions and correctly asked for permission". The lesson is the gap between the permission a person thinks they gave and what the agent did with it. https://cybernews.com/news/meta-muse-facebook-marketplace/
+- Android Authority (Oct 2), why avoid Muse: a persistent cloud VM plus broad account access, hallucinations an approval step cannot catch once sent, multi-step mistakes that "compound", and no liability rules. Nothing about notification overload or UI. https://www.androidauthority.com/meta-muse-why-avoid-3714199/
+- Last 7 days: Muse in the UAE and the six Gulf states (Dec 10; approval before emails and purchases, it messages when it needs sign-off) https://gulfnews.com/business/metas-muse-ai-agent-goes-live-in-uae-what-can-it-do-and-how-to-use-it-1.500778541 ; Semafor (Dec 10) on monetising through small businesses (paywalled, not read).
+
+**App walk** (built app, a day of four entries, laptop and phone): the row's seven buttons on the phone, 16–23 by 17–19 px with 8 px gaps in a 184 px band, the ⤢ 20 by 18; the time stub's buttons 15–17 px tall. Laptop unchanged from 12-10.
+
+**Candidates** (category; impact − effort): the row's buttons take a finger (2; 4−2=2) → built; the time stub's buttons take a finger (2; 2, same way, `src/time-stub.css`); what Spirit did while you were away, listed before it is applied (3; from the Marketplace case, audit first); grip bar without words (1; 1). Nothing in category 1 beat a mis-tap every morning.
+
+**Built**: v0.9.148, [PR #176](https://github.com/Juste-mehou/Personal-OS/pull/176), branch `muse/2026-12-13-row-buttons-finger`, §11.48. By touch only (`pointer:coarse`), each of the seven buttons gets 6 px of side padding, a 25 by 19 minimum, and a row logged together loses its 🔗's 36 px indent by touch (CI caught the wrap at 8 px); a transparent `::after` that extends its press 4 px into each gap, 4 up and 13 down (the next seam covers the last 6); the ⤢ 8 up and 4 to each side. Measured: at least 32 by 30 per button (was 16–23 by 17–19), the ⤢ 26 by 26, row height and glyphs unchanged, neighbours touch and never overlap, the laptop unchanged. Test `tests/row-finger-browser.cjs`. Screenshots in `docs/muse/img/2026-12-13-row-finger-*.png`. Nothing for Juste to run; merge when ready, and one thumb on the phone tells.
+
+**Answers integrated**: none. **Questions**: none new.
+
+**Tomorrow** (angle 5, conversation and voice): address comments if any; else the time stub's buttons take a finger (2), or the grip bar without words (1).
+
 ## 2026-12-12 — angle 3: proactivity and presence
 
 **State**: [PR #170](https://github.com/Juste-mehou/Personal-OS/pull/170) merged (accepted, no comments). No answers anywhere (PR comments, the questions doc, `docs/muse/answers.md`); Q1–Q9 and P1 still open, none 🔴. Main is v0.9.144, so today is v0.9.146 / §11.46 (Juste's open #171 holds v0.9.145).
