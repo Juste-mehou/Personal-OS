@@ -26,7 +26,8 @@ export function voicePlain(html) {
 // What is said for cloze card n of a note: the front with the deletion as "blank" (its hint after it); a
 // deletion alone on its line (a Basic note made a cloze: "question<br>{{c1::answer}}") is not said at all,
 // so only the question is. The answers (every place deletion n appears), the sentence with everything
-// filled in, and the extra.
+// filled in, and the extra. look (v0.9.150): the question is only a picture ("{{c1::donkey}}" and its photo), so
+// there are no words to say: the owner is told to look.
 export function voiceCard(text, n, extra = '') {
   const parts = ankiParseCloze(text), answers = [], hints = [];
   const back = ps => ps.map(p => typeof p === 'string' ? p : back(p.parts)).join('');
@@ -35,11 +36,12 @@ export function voiceCard(text, n, extra = '') {
     if (p.n === n) { answers.push(voicePlain(back(p.parts))); hints.push(voicePlain(p.hint || '')); return '\u0001' + (hints.length - 1) + '\u0002'; }
     return front(p.parts);
   }).join('');
-  const lines = voicePlain(front(parts)).split('\n').map(line => {
+  const shown = front(parts), plain = voicePlain(shown), lines = plain.split('\n').map(line => {
     if (/^\u0001\d+\u0002[.?!:]?$/.test(line.trim())) return '';
     return line.replace(/\u0001(\d+)\u0002/g, (m, i) => hints[+i] ? `blank (hint: ${hints[+i]})` : 'blank');
   }).filter(Boolean);
-  return { front: lines.join('\n') || 'blank', answers: answers.filter(Boolean), sentence: voicePlain(back(parts)), extra: voicePlain(extra) };
+  const look = /<img\b/i.test(shown) && !/[\p{L}\p{N}]/u.test(plain.replace(/\u0001\d+\u0002/g, '')) && !hints.some(Boolean);
+  return { look, front: lines.join('\n') || 'blank', answers: answers.filter(Boolean), sentence: voicePlain(back(parts)), extra: voicePlain(extra) };
 }
 
 // What is read after the answer, as the owner set it: the sentence filled in, the answer alone, or the
@@ -53,7 +55,7 @@ export function voiceBack(c, mode = 'sentence') {
 // The instructions of the very first session name the code word.
 export const VOICE_VERDICTS = { right: 'Right.', close: 'Close.', wrong: 'Not quite.', unclear: 'I did not catch an answer.', pass: '' };
 export function voicePhrases(code = 'final answer') {
-  return { start: 'Review by voice.', intro: `Review by voice. After each question, say “${code}”, or tap the screen, and I will read the answer. Then rate it: again, hard, good, or easy.`,
+  return { intro: `Review by voice. After each question, say “${code}”, or tap the screen, and I will read the answer. Then rate it: again, hard, good, or easy. Say “read again” to hear it once more.`,
     image: 'Image card. Look at the screen.', done: 'Done for now.', rateAgain: 'Again, hard, good, or easy?', noExtra: 'This card has no extra.' };
 }
 
@@ -76,7 +78,7 @@ export function voicePlan({ cards, decks, presets, notes, meta = {}, nowMs, read
         const note = notes.get(card.noteId);
         if (!note || note.kind === 'occlusion' || note.masks?.length) { out.push({ id: card.id, day, texts: [] }); continue; }
         const c = voiceCard(note.text || '', card.ord, note.extra || '');
-        out.push({ id: card.id, day, texts: [c.front, voiceBack(c, readBack)].filter(t => t && t.trim()) });
+        out.push({ id: card.id, day, texts: [c.look ? '' : c.front, voiceBack(c, readBack)].filter(t => t && t.trim()) });
       }
     }
   }
@@ -143,7 +145,7 @@ export function voiceMatch(heard, answers) {
 }
 
 // Short phrases and what they mean. Ratings 1-4 (Anki's Again, Hard, Good, Easy), then commands. "Again"
-// alone is a rating; to hear something again, "repeat".
+// alone is a rating; to hear something again, "read again" (voiceReadAgain, looked for first) or "repeat".
 const VOICE_PHRASES = [
   ['rate', 1, ['again', 'one', '1', 'a gain', 'again please', 'fail', 'forgot', 'i forgot']],
   ['rate', 2, ['hard', 'two', '2', 'heart', 'hart', 'harder', 'difficult']],
@@ -159,6 +161,7 @@ const VOICE_LEAD = new Set(['um', 'uh', 'er', 'erm', 'hmm', 'so', 'okay', 'ok', 
 // Which rating or command a piece of speech is, among those `allowed` (kinds: 'rate', 'repeat', 'more',
 // 'previous', 'stop', 'pass'), or null. Only short pieces count: a sentence is an answer, not a command.
 export function voiceCommand(heard, allowed = ['rate', 'repeat', 'more', 'previous', 'stop']) {
+  if (allowed.includes('repeat') && voiceWords(heard).length <= 8 && voiceReadAgain(heard)) return { kind: 'repeat', value: 0 };
   const whole = voiceWords(heard).join(' ');
   for (const [kind, value, phrases] of VOICE_PHRASES) if (allowed.includes(kind) && phrases.some(p => voiceWords(p).join(' ') === whole)) return { kind, value };
   let w = voiceWords(heard);
@@ -176,6 +179,22 @@ export function voiceCommand(heard, allowed = ['rate', 'repeat', 'more', 'previo
     if (best) return { kind: best.kind, value: best.value };
   }
   return null;
+}
+
+// Was the OS asked to read it again (v0.9.150)? "Read again", "read it again", "read the question again",
+// "say that again", "repeat that", as the last words said (Whisper may add "Thank you." after a short phrase), so
+// thinking aloud before it does not hide it. "Read" is also heard "red" or "reed". "Again" alone never counts:
+// it is a rating.
+const VOICE_READ = new Set(['read', 'red', 'reed', 'reads', 'reading', 'reread', 'repeat', 'say', 'said', 'play', 'hear']);
+const VOICE_AFTER = new Set(['please', 'thanks', 'thank', 'you', 'bye']);
+export function voiceReadAgain(said) {
+  const w = voiceWords(String(said || '').replace(/\bre-read\b/gi, 'reread').replace(/\ba gain\b/gi, 'again'));
+  while (w.length && VOICE_AFTER.has(w[w.length - 1])) w.pop();
+  if (!w.length) return false;
+  const last = w[w.length - 1], before = w.slice(-4, -1);
+  if (last === 'repeat' || last === 'reread') return w.length === 1 || before.at(-1) === 'please';
+  if (/^(that|it|this|question|answer)$/.test(last) && ['repeat', 'reread'].some(x => before.includes(x))) return true;
+  return last === 'again' && before.some(x => VOICE_READ.has(x));
 }
 
 // Does what has been said end with the code word? Then the answer is what came before it. The code word
@@ -239,6 +258,28 @@ export function voiceClipUnpack(bytes) {
   const pcm = new Int16Array(n), st = { pred: 0, index: 0 };
   for (let i = 0; i < n; i++) { const byte = b[12 + (i >> 1)]; pcm[i] = imaStep(st, i & 1 ? byte >> 4 : byte & 15); }
   return { rate, pcm };
+}
+
+// What a clip says of itself, without unpacking it: {rate, samples}, or null when it is not a whole clip.
+export function voiceClipInfo(bytes) {
+  const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  if (b.length < 12 || b[0] !== 80 || b[1] !== 83 || b[2] !== 86 || b[3] !== 49) return null;
+  const view = new DataView(b.buffer, b.byteOffset, b.byteLength), rate = view.getUint32(4, true), samples = view.getUint32(8, true);
+  return !rate || b.length < 12 + Math.ceil(samples / 2) ? null : { rate, samples };
+}
+
+// Where the voice is in a piece of speech (v0.9.150): Kokoro leaves about 0.65 s of silence around every piece, so
+// pieces played end to end paused that long between sentences. {start, end} in samples: from a moment before the
+// first 10 ms louder than the silence to a moment after the last (a final "s" or "f" is faint: 1.5% of the loudest
+// is enough). A piece with no sound is kept whole.
+export function voiceBounds(samples, rate, { leadMs = 20, tailMs = 70 } = {}) {
+  const n = samples.length, win = Math.max(1, Math.round(rate / 100)), loud = [];
+  let peak = 0;
+  for (let at = 0; at < n; at += win) { let sum = 0; const end = Math.min(n, at + win); for (let i = at; i < end; i++) sum += samples[i] * samples[i]; const r = Math.sqrt(sum / (end - at)); loud.push(r); if (r > peak) peak = r; }
+  const least = Math.max(0.0025, peak * 0.015), first = loud.findIndex(r => r > least);
+  if (first < 0) return { start: 0, end: n };
+  let last = loud.length - 1; while (loud[last] <= least) last--;
+  return { start: Math.max(0, first * win - Math.round(rate * leadMs / 1000)), end: Math.min(n, (last + 1) * win + Math.round(rate * tailMs / 1000)) };
 }
 
 // Where speech starts and stops in the microphone's sound. push(samples, rate) returns the pieces that

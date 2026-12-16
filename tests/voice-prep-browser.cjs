@@ -50,7 +50,7 @@ const DECK=['#separator:tab','#notetype:Cloze','#deck:Bio','The {{c1::mitochondr
   let t=await open();const {page}=t;await t.anki();
   await t.until(/^Voice ready: today 3 of 3 cards, tomorrow 0 of 0\.$/);
   const first=await made(page);
-  for(const p of ['Review by voice.','Image card.','Look at the screen.','Done for now.','Again, hard, good, or easy?','This card has no extra.'])assert.ok(first.includes(p),'the fixed phrase "'+p+'" is made: '+JSON.stringify(first));
+  for(const p of ['Review by voice.','Say “read again” to hear it once more.','Image card.','Look at the screen.','Done for now.','Again, hard, good, or easy?','This card has no extra.'])assert.ok(first.includes(p),'the fixed phrase "'+p+'" is made: '+JSON.stringify(first));
   const fixedAt=first.indexOf('This card has no extra.'),cardsAt=first.indexOf('The blank makes ATP.');
   assert.ok(fixedAt>=0&&cardsAt>fixedAt,'the fixed phrases first, then the cards');
   for(const p of ['The blank makes ATP.','The mitochondria makes ATP.','Blood is pumped by the blank.','Blood is pumped by the heart.'])assert.ok(first.includes(p),'"'+p+'" is made');

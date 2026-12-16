@@ -32,11 +32,12 @@ const PersonalOSAnki=(()=>{
  const strip=o=>{const {id,...rest}=o;return rest;};
  /* Writes are gathered for a moment and committed together: a commit re-encodes the whole workspace
     (about 150 ms with a real collection), so an answer updates the screen at once and the record a
-    beat later; closing or hiding the tab flushes first. The cached model is patched in place so
+    beat later (later still during a review by voice, v0.9.150: the next question starts first); closing or hiding
+    the tab flushes first. The cached model is patched in place so
     every screen sees the change before the commit lands. */
  let writing=0,ownRevision=-1;const pending=new Map();let flushTimer=null;
  function write(patch,deletes=[],{now:immediate=false}={}){for(const [k,v] of Object.entries(patch))pending.set(k,v);for(const k of deletes)pending.set(k,undefined);patchCache(patch,deletes);
-  if(immediate){flush();return;}clearTimeout(flushTimer);flushTimer=setTimeout(flush,120);}
+  if(immediate){flush();return;}clearTimeout(flushTimer);flushTimer=setTimeout(flush,window.PersonalOSVoiceReview?.active?900:120);}
  function flush(){clearTimeout(flushTimer);flushTimer=null;if(!pending.size)return;const d=raw();for(const [k,v] of pending)if(v===undefined)delete d[k];else d[k]=v;pending.clear();writing++;try{repo().commit({[KEY]:d});ownRevision=repo().info().revision;}finally{writing--;}}
  function patchCache(patch,deletes){const m=cache.m;if(!m)return;const forget=(k)=>{if(k.startsWith('card:')){const id=k.slice(5),c=m.cardsById.get(id);if(!c)return;m.cardsById.delete(id);m.cards=m.cards.filter(x=>x.id!==id);const list=m.cardsByNote.get(c.noteId);if(list)m.cardsByNote.set(c.noteId,list.filter(x=>x.id!==id));}else if(k.startsWith('note:'))m.notes.delete(k.slice(5));else if(k.startsWith('deck:')){m.decks=m.decks.filter(d=>d.id!==k.slice(5));m.deckById.delete(k.slice(5));}else if(k.startsWith('preset:'))m.presets.delete(k.slice(7));};
   for(const k of deletes)forget(k);
@@ -286,13 +287,15 @@ const PersonalOSAnki=(()=>{
   open(view){if(view)this.view=view;if(!this.host){this.host=h('div',{class:'ak-shell'});this.host.addEventListener('keydown',e=>this.keys(e));}
    if(!stage2Workspaces.has('anki'))stage2Workspaces.mount('anki',this.host,{label:'Anki',close:()=>{flush();Session.end();stage2Workspaces.remove('anki');}});else stage2Workspaces.select('anki');
    this.render();},
-  render(){if(!this.host)return;this.closeMenu();const m=model();const hadFocus=this.host.contains(document.activeElement)&&!this.editor;this.host.replaceChildren();
+  render(){if(!this.host)return;this.host.dataset.view=this.view;this.closeMenu();const m=model();const hadFocus=this.host.contains(document.activeElement)&&!this.editor;this.host.replaceChildren();
    const head=h('div',{class:'ak-head'},h('div',{class:'ak-title'},this.icon(),h('strong',{text:'Anki'}),m.meta?.importedAt?h('span',{class:'ak-muted',text:m.cards.length+' cards · '+m.notes.size+' notes'}):null));
    const tabs=h('div',{class:'ak-tabs',role:'tablist'});for(const [id,label] of [['decks','Decks'],['browse','Browse'],['add','Add']]){tabs.append(h('button',{type:'button',role:'tab','aria-current':String(this.view===id||(this.view==='review'&&id==='decks')),onclick:()=>{if(id==='add'){this.openEditor(null);return;}if(this.view==='review'&&id==='decks')Session.end();this.view=id;this.render();},text:label}));}
    head.append(tabs);this.host.append(head);
    const body=h('div',{class:'ak-body'});this.host.append(body);
    if(this.view==='review')this.renderReview(body);else if(this.view==='browse')this.renderBrowse(body);else this.renderDecks(body);
-   if(hadFocus)(this.host.querySelector('.ak-review')||this.host.querySelector('.ak-search input')||this.host.querySelector('.ak-tabs [aria-current=true]'))?.focus({preventScroll:true});},
+   if(hadFocus)(this.host.querySelector('.ak-review')||this.host.querySelector('.ak-search input')||this.host.querySelector('.ak-tabs [aria-current=true]'))?.focus({preventScroll:true});
+   /* The voice hears at once that the card changed (v0.9.150). */
+   window.PersonalOSVoiceReview?.changed?.();},
   /* Decks: the tree with today's counts; tap a deck to study it. */
   renderDecks(body){const m=model();if(this.lastText)body.append(this.textResultCard(this.lastText));if(!m.meta||!m.cards.length){body.append(h('div',{class:'ak-card'},h('h4',{text:'Bring your Anki collection here'}),h('p',{class:'ak-muted',text:'In Anki: sync, then File › Export › Anki Collection Package (.colpkg), with "Include media" ticked if your cards have images or sounds. Every card keeps its due date, interval and review history. Importing the same collection again merges; nothing is counted twice.'}),this.importButton(),h('p',{class:'ak-muted',text:'Or add notes written as text, one per line, from a file or pasted.'}),h('button',{type:'button',onclick:()=>this.textImport(),text:'Import text'})));}
    if(!m.cards.length)return;
@@ -377,13 +380,15 @@ const PersonalOSAnki=(()=>{
     h('span',{class:'ak-review-tools'},h('button',{type:'button',disabled:!s.undo.length,onclick:()=>{if(Session.undo())this.render();},title:'Back to the previous card (Ctrl+Z)',text:'↶ Previous'}),s.current?h('button',{type:'button',onclick:()=>this.openEditor(s.current.noteId),title:'Edit this card (E)',text:'Edit'}):null,s.current?h('button',{type:'button',onclick:e=>this.moveMenu(e.currentTarget,s.current),title:'Move this card to another deck (D)','aria-haspopup':'dialog',text:'Move'}):null,
      window.PersonalOSVoiceReview?h('button',{type:'button',class:PersonalOSVoiceReview.active?'ak-voice-on':'','aria-pressed':String(PersonalOSVoiceReview.active),onclick:()=>PersonalOSVoiceReview.toggle(),title:'Review by voice: the question is read, you answer aloud (V)',text:PersonalOSVoiceReview.active?'■ Voice':'🎧 Voice'}):null,
      h('button',{type:'button',onclick:()=>{window.PersonalOSVoiceReview?.stop();Session.end();this.view='decks';this.render();},text:'Decks'})));
-   body.append(bar);const voice=window.PersonalOSVoiceReview?.strip?.();if(voice)body.append(voice);
+   body.append(bar);const voice=window.PersonalOSVoiceReview?.strip?.();
    const area=h('div',{class:'ak-review',tabIndex:0,'aria-label':'Review'});body.append(area);
-   if(!s.current){const learnLater=s.queue.learning.length?s.queue.learning[0]:null;area.append(h('div',{class:'ak-done'},h('h3',{text:s.done?'Done for now':'Nothing due'}),h('p',{class:'ak-muted',text:s.done?`You answered ${s.done} card${s.done===1?'':'s'} in ${deck?.name||'this deck'}.`:`No cards are due in ${deck?.name||'this deck'} right now.`}),learnLater?h('p',{class:'ak-muted',text:'A learning card comes back at '+new Date(learnLater.due*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+'.'}):null,h('button',{type:'button',onclick:()=>{Session.end();this.view='decks';this.render();},text:'Back to decks'})));return;}
-   const card=s.current;area.append(cardFace(m,card,s.side==='front'?'front':'back'));
-   if(s.side==='front'){area.append(h('div',{class:'ak-answers'},h('button',{type:'button',class:'ak-primary ak-show',onclick:()=>this.reveal(),text:'Show answer'})));}
+   /* What the voice is doing and the answers stay together at the bottom, under the thumb (v0.9.150). */
+   const dock=h('div',{class:'ak-dock'},voice);
+   if(!s.current){if(voice)body.insertBefore(voice,area);const learnLater=s.queue.learning.length?s.queue.learning[0]:null;area.append(h('div',{class:'ak-done'},h('h3',{text:s.done?'Done for now':'Nothing due'}),h('p',{class:'ak-muted',text:s.done?`You answered ${s.done} card${s.done===1?'':'s'} in ${deck?.name||'this deck'}.`:`No cards are due in ${deck?.name||'this deck'} right now.`}),learnLater?h('p',{class:'ak-muted',text:'A learning card comes back at '+new Date(learnLater.due*1000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+'.'}):null,h('button',{type:'button',onclick:()=>{Session.end();this.view='decks';this.render();},text:'Back to decks'})));return;}
+   const card=s.current;area.append(...[window.PersonalOSVoiceReview?.mark?.(card),cardFace(m,card,s.side==='front'?'front':'back'),dock].filter(Boolean));
+   if(s.side==='front'){dock.append(h('div',{class:'ak-answers'},h('button',{type:'button',class:'ak-primary ak-show',onclick:()=>this.reveal(),text:'Show answer'})));}
    else{const labels=Session.labels();const names=['Again','Hard','Good','Easy'],cls=['again','hard','good','easy'];
-    area.append(h('div',{class:'ak-answers ak-four'},...names.map((n,i)=>h('button',{type:'button',class:'ak-ans ak-'+cls[i],onclick:()=>this.answer(i+1),'aria-label':n+', '+labels[i]},h('small',{text:labels[i]}),h('span',{text:n})))));}
+    dock.append(h('div',{class:'ak-answers ak-four'},...names.map((n,i)=>h('button',{type:'button',class:'ak-ans ak-'+cls[i],onclick:()=>this.answer(i+1),'aria-label':n+', '+labels[i]},h('small',{text:labels[i]}),h('span',{text:n})))));}
    const info=h('p',{class:'ak-cardinfo ak-muted',text:(card.queue===0?'New card':card.queue===2?`Review · interval ${K.ankiDaysLabel(card.ivl)} · ease ${(card.factor/10).toFixed(0)}% · ${card.reps} reviews`:card.queue===3?'Learning (later today or tomorrow)':'Learning')+(m.deckById.get(card.deckId)&&card.deckId!==s.rootId?' · '+m.deckById.get(card.deckId).name:'')});area.append(info);},
   reveal(){const s=Session.active;if(!s||!s.current||s.side!=='front')return;s.side='back';this.render();this.host.querySelector('.ak-review')?.focus({preventScroll:true});},
   answer(button){const s=Session.active;if(!s||!s.current||s.side!=='back')return;Session.answer(button);this.render();this.host.querySelector('.ak-review')?.focus({preventScroll:true});},
@@ -394,6 +399,7 @@ const PersonalOSAnki=(()=>{
    if(/^[1-4]$/.test(e.key)&&s.side==='back'){e.preventDefault();this.answer(+e.key);return;}
    if(e.key.toLowerCase()==='e'&&s.current){e.preventDefault();this.openEditor(s.current.noteId);return;}
    if(e.key.toLowerCase()==='v'&&window.PersonalOSVoiceReview){e.preventDefault();PersonalOSVoiceReview.toggle();return;}
+   if(e.key.toLowerCase()==='r'&&window.PersonalOSVoiceReview?.active){e.preventDefault();PersonalOSVoiceReview.again();return;}
    if(e.key.toLowerCase()==='d'&&s.current){e.preventDefault();const b=this.host.querySelector('.ak-review-tools button[title^="Move"]');if(b)this.moveMenu(b,s.current);}},
   /* Browse: search over notes, with each card's state; tap to edit. */
   renderBrowse(body){const m=model(),t=timing(m);

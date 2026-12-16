@@ -108,16 +108,20 @@ file or pasted, in Anki's own text format, so the same file also imports in Anki
 
 ## Review by voice (v0.9.125)
 
-In a deck's review, **🎧 Voice** in the review bar (or **V**) turns the review into a conversation; **■ Voice**, **Stop** in the strip, **Decks**, or saying "stop" ends it. Code: `src/voice-review.js` (the loop and the strip), `src/kernel/voice.js` (the pure parts); the architecture is §11.25.
+In a deck's review, **🎧 Voice** in the review bar (or **V**) turns the review into a conversation; **■ Voice**, **Stop** in the strip, **Decks**, or saying "stop" (while rating) ends it. Code: `src/voice-review.js` (the loop and the strip), `src/kernel/voice.js` (the pure parts); the architecture is §11.25.
 
 - **The question** is read with the deletion said as "blank" (its hint after it). A deletion alone on its line (a Basic note made a cloze: question, line break, answer) is not said at all, so only the question is read.
-- **The answer** (simpler since v0.9.140): the owner thinks, for as long as they like, silently or aloud; pauses never end it. It ends with the **code word** ("final answer", Spirit › Settings › Review by voice), a **tap anywhere in the review** (Show answer included; not on the other buttons or a dialog; a finger that scrolls is no tap), or **Space**. Nothing checks the answer: the owner knows whether they knew it. While thinking, nothing said but the code word does anything. A tap is the fastest: the code word waits for Whisper to write the last few seconds heard.
-- **The answer read back** (a setting): the answer only, the sentence with the answer (the default), or the sentence and the extra; "more" reads the extra, "repeat" the answer again.
+- **The answer** (simpler since v0.9.140): the owner thinks, for as long as they like, silently or aloud; pauses never end it. It ends with the **code word** ("final answer", Spirit › Settings › Review by voice), a **tap anywhere in the review** (Show answer included; not on the other buttons or a dialog; a finger that scrolls is no tap), or **Space**. Nothing checks the answer: the owner knows whether they knew it. While thinking, nothing said but the code word and "read again" does anything. A tap is the fastest: the code word waits for Whisper to write the last few seconds heard.
+- **The answer read back** (a setting): the answer only, the sentence with the answer (the default), or the sentence and the extra; "more" reads the extra.
+- **Read again** (v0.9.150): the **↻ Read again** button in the strip, **R**, or saying "read again" (or "repeat") reads the question once more while you think, and the answer once more while you rate. "Again" alone is the rating.
 - **The rating** by voice: again, hard, good, easy (also one to four, and the ways Whisper hears them: "heart", "could", "for"), or the buttons and keys as always. "Previous" (or "undo") goes back a card. A phrase that is no rating is asked about once ("Again, hard, good, or easy?"), then the strip waits for a voice or a tap. The tap that ended the answer never presses the rating button that appears under the finger.
 - **Image occlusion cards** are said to be image cards; the owner looks, taps Show answer and the rating; the voice carries on with the next card.
-- **Taps and keys keep working** throughout, and the voice follows them: a rating tapped while it reads goes to the next card.
+- **Taps and keys keep working** throughout, and the voice follows at once (v0.9.150): a rating tapped while it reads stops it and the next question starts; Show answer, or a tap on the card, during the question goes to the answer; a tap on the card during the answer makes it quiet, so you can say the rating.
+- **The dot at the card's corner** (v0.9.150): filled, this card's voice is on this device and plays at once; hollow, it is not (a phone then reads it with its own voice; a computer makes it); pulsing, it is coming from the server. An image card has no dot.
+- **If you leave the app** during a review, the card is read again when you come back. If the phone keeps the sound shut, the strip says so: tap anywhere.
+- **The pause between sentences** is short (0.15 s, 0.25 s between lines); Spirit › Settings › Review by voice changes it.
 
-What is said aloud is made ahead while the owner thinks (this card's answer, the likely next question), so the replies come without the wait of making speech. The architecture is §11.25 and §11.40.
+What is said aloud is made ahead while the owner thinks (this card's answer, the likely next question), so the replies come without the wait of making speech. The architecture is §11.25, §11.40 and §11.50.
 
 **Ready before you start (v0.9.133).** What the voice says is made once and kept on the device, so a card heard before plays at once, with no model loaded. Under the decks, a line counts the cards due today and tomorrow (every deck) whose question and answer are ready: "🎧 Voice ready: today 84 of 120 cards, tomorrow 30 of 95." They are prepared on their own: on a computer whenever the OS is open and nobody is typing (leave it open overnight), on a phone while the Anki tab shows; never during a session. **Prepare now** does it at once (and downloads the voice the first time); **Stop** stops it. An edited card is simply made again. Spirit › Settings › Review by voice can make it "Only when I press Prepare now"; Spirit › Settings › Read aloud says how much is kept and can clear it. The architecture is §11.33.
 
@@ -135,7 +139,7 @@ import and sends it. `tests/anki-sync-browser.cjs` runs this against the real mi
 ## Writes and speed
 
 A commit re-encodes the whole workspace (about 150 ms with a real collection), so an answer
-updates the screen at once and the record is committed about 120 ms later; successive answers
+updates the screen at once and the record is committed about 120 ms later (900 ms during a review by voice, so the next question starts first); successive answers
 coalesce; hiding or closing the tab flushes. The cached model is patched in place, so every
 screen sees the change before the commit lands. Measured: 14 ms per answer on the owner's
 "Must deck every morning".

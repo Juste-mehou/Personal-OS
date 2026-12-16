@@ -8,7 +8,7 @@
 // answer and rates nothing; "again" rates Again; back from learning, a tap on Show answer reads the answer too.
 // Space on the mitochondria card reads its answer. An image card is said to be one and waits for taps. (3) Thinking
 // aloud through five pauses while Whisper is slow: Whisper looks twice, the second time at the last 3.5 s only;
-// another code word. (4) Only the code word counts while answering ("repeat" does nothing); a word that is no
+// another code word. (4) Only the code word and "read again" count while answering; a word that is no
 // rating is asked about; Stop: microphone closed, iPhone audio session given back. (5) With Whisper not on the
 // device and no computer, it asks before the download, and a tap still ends the answer. (6) On a phone the strip
 // fits, its buttons take a finger, a finger's scroll is no tap, and a tap on Show answer does not press the
@@ -36,7 +36,7 @@ const BASIC=['#separator:tab','#notetype:Basic','#deck:Bio','Capital of France\t
    /* Whisper stood in: the next scripted words for each piece heard. */
    window.__script=[];PersonalOSVoiceReview._test.hooks.transcribe=async()=>({text:__script.shift()??''});
    /* What is said aloud (Kokoro also makes pieces ahead, kept in __said). */
-   window.__spoken=[];PersonalOSVoiceReview._test.hooks.speak=async text=>{__spoken.push(text);await PersonalOSSpeech.speak(text);};
+   window.__spoken=[];PersonalOSVoiceReview._test.hooks.speak=(text,opts)=>{__spoken.push(text);return PersonalOSSpeech.speak(text,opts);};
    /* Nothing prepared ahead here (tests/voice-prep-browser.cjs is about that). */
    localStorage.setItem('pos:voice-review:lab',JSON.stringify(mic?{noPrep:true}:{noMic:true,noPrep:true}));
    /* Speech fed to the microphone: room noise, a word, then a pause (48 kHz, in the microphone's chunks). */
@@ -59,8 +59,8 @@ const BASIC=['#separator:tab','#notetype:Basic','#deck:Bio','Capital of France\t
   await t.stage('answer');
   const intro=(await t.said()).join(' ');assert.match(intro,/Review by voice\. After each question, say “final answer”, or tap the screen, and I will read the answer\./,'how it works, said the first time');
   assert.equal((await t.said()).at(-1),'The blank makes ATP.','the question, the deletion said as blank');
-  assert.ok(await tab.locator('.vr-strip').isVisible());assert.match(await tab.locator('.vr-status').textContent(),/Say “final answer” or tap the screen when you are ready\./);
-  assert.equal(await tab.locator('.vr-actions button').count(),1,'only Stop: no Done, no Pass');
+  assert.ok(await tab.locator('.vr-strip').isVisible());assert.match(await tab.locator('.vr-status').textContent(),/^Say “final answer” or tap$/);
+  assert.deepEqual(await tab.locator('.vr-actions button').allTextContents(),['↻ Read again','Stop'],'Read again and Stop: no Done, no Pass');
   assert.ok(await page.evaluate(()=>PersonalOSWriting.active()),'Spirit waits during review by voice');
   await t.speak('Mitochondria, I think');await page.waitForFunction(()=>PersonalOSVoiceReview.state.said==='Mitochondria, I think');
   await page.waitForTimeout(300);assert.equal((await t.st()).stage,'answer','without the code word the owner goes on thinking');
@@ -81,7 +81,7 @@ const BASIC=['#separator:tab','#notetype:Basic','#deck:Bio','Capital of France\t
    if(!(await page.evaluate(()=>PersonalOSVoiceReview.active)))break;
    lastStep=(await t.st()).step;const done=await before(),front=(await t.said()).at(-1),next=()=>page.waitForFunction(d=>PersonalOSAnki.Session.active?.done===d+1||!PersonalOSVoiceReview.active,done);
    if((await t.st()).stage==='image'){
-    assert.equal(front,'Image card. Look at the screen.');assert.equal(await tab.locator('.vr-heard').count(),0,'nothing heard yet on this card');
+    assert.equal(front,'Image card. Look at the screen.');assert.equal(await tab.locator('.vr-heard').textContent(),'','nothing heard yet on this card');
     await t.speak('good');await page.waitForTimeout(600);assert.equal(await before(),done,'nothing said answers an image card');
     await tab.getByRole('button',{name:'Show answer'}).click();await tab.locator('.ak-four button').nth(3).click();await next();seen.image=true;continue;}
    if(front==='Capital of France'&&!seen.card){
@@ -129,9 +129,9 @@ const BASIC=['#separator:tab','#notetype:Basic','#deck:Bio','Capital of France\t
    const real=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);navigator.mediaDevices.getUserMedia=c=>{__asked.push(navigator.audioSession.type);return navigator.audioSession.type==='playback'?Promise.reject(new DOMException('AudioSession category is not compatible with audio capture.','InvalidStateError')):real(c);};});
   await t.tab.getByRole('button',{name:'🎧 Voice'}).click();await t.stage('answer');
   assert.deepEqual(await t.page.evaluate(()=>[__asked,navigator.audioSession.type]),[['play-and-record'],'play-and-record'],'the microphone is asked for in play-and-record, which holds');
-  for(const w of ['repeat','pass',"I don't know",'stop']){await t.page.evaluate(w=>PersonalOSVoiceReview._test.piece(w),w);await t.page.waitForFunction(w=>PersonalOSVoiceReview.state.said===w,w);}
+  for(const w of ['again','pass',"I don't know",'stop']){await t.page.evaluate(w=>PersonalOSVoiceReview._test.piece(w),w);await t.page.waitForFunction(w=>PersonalOSVoiceReview.state.said===w,w);}
   await t.page.waitForTimeout(300);
-  assert.equal((await t.st()).stage,'answer','nothing but the code word ends the answer');assert.equal(await t.page.evaluate(()=>__spoken.filter(x=>x==='The blank makes ATP.').length),1,'"repeat" does nothing while answering');
+  assert.equal((await t.st()).stage,'answer','nothing but the code word ends the answer');assert.equal(await t.page.evaluate(()=>__spoken.filter(x=>x==='The blank makes ATP.').length),1,'"again" does nothing while answering');
   await t.page.evaluate(()=>PersonalOSVoiceReview._test.piece('Final answer.'));await t.stage('rate');
   await t.page.evaluate(()=>PersonalOSVoiceReview._test.piece('banana'));await t.page.waitForFunction(()=>__spoken.at(-1)==='Again, hard, good, or easy?');
   assert.equal(await t.page.evaluate(()=>PersonalOSAnki.Session.active.done),0,'a word that is no rating rates nothing');
@@ -149,7 +149,7 @@ const BASIC=['#separator:tab','#notetype:Basic','#deck:Bio','Capital of France\t
   await t.tab.getByText(/Whisper \(about 120 MB\) downloads once/).waitFor();
   const card5=await t.tab.locator('.ak-review').boundingBox();await t.page.mouse.click(card5.x+12,card5.y+12);await t.stage('rate');
   assert.equal((await t.card()).side,'back','a tap ends the answer while Whisper is not there');
-  await t.tab.locator('.vr-actions').getByRole('button',{name:'Stop',exact:true}).first().click();await t.page.waitForFunction(()=>!PersonalOSVoiceReview.active);
+  await t.tab.locator('.vr-more').getByRole('button',{name:'Stop',exact:true}).click();await t.page.waitForFunction(()=>!PersonalOSVoiceReview.active);
   assert.equal(await t.page.evaluate(()=>PersonalOSDictation.settings().modelReady),false,'nothing downloaded');
   assert.deepEqual(t.errors,[]);await t.ctx.close();
   console.log('PASS laptop: with Whisper not on the device and no computer, it asks before downloading, and a tap still ends the answer');
@@ -159,7 +159,7 @@ const BASIC=['#separator:tab','#notetype:Basic','#deck:Bio','Capital of France\t
   await t.page.evaluate(()=>PersonalOSVoiceReview.save({introduced:true}));
   await t.tab.getByRole('button',{name:'🎧 Voice'}).tap();await t.stage('answer');
   const box=await t.tab.locator('.vr-strip').boundingBox();assert.ok(box.x>=0&&box.x+box.width<=391,'the strip fits the phone');
-  for(const b of await t.tab.locator('.vr-actions button').all())assert.ok((await b.boundingBox()).height>=36,'buttons take a finger');
+  for(const b of await t.tab.locator('.vr-actions button').all())assert.ok((await b.boundingBox()).height>=40,'buttons take a finger');
   /* A finger that moves is a scroll, not a tap. */
   const area=await t.tab.locator('.ak-review').boundingBox(),cdp=await t.ctx.newCDPSession(t.page),x=area.x+area.width/2,y=area.y+40;
   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});

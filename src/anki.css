@@ -26,14 +26,16 @@
 /* Review */
 .ak-review-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}.ak-deckname{font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ak-review-tools{display:flex;gap:6px}
-.ak-review{outline:none;display:flex;flex-direction:column;min-height:60vh}
+.ak-review{position:relative;outline:none;display:flex;flex-direction:column;min-height:60vh}
 .ak-review:focus-visible{box-shadow:0 0 0 2px var(--border2);border-radius:var(--rad-lg)}
 .ak-face{flex:1;padding:26px 8px;font-size:20px;line-height:1.5;text-align:center;overflow-wrap:anywhere}
 .ak-face img{max-width:100%;height:auto;border-radius:6px}
 .ak-face hr{border:0;border-top:1px solid var(--border);margin:18px auto;max-width:300px}
 .ak-extra{font-size:17px;color:var(--text)}
 .cloze{color:#2d7ff9;font-weight:600}.ak-face-back .cloze{color:#1d9e75}.cloze-inactive{color:inherit}
-.ak-answers{position:sticky;bottom:0;padding:10px 0 12px;background:var(--bg);display:flex;gap:8px;justify-content:center}
+/* The voice's strip and the answers, together at the bottom (v0.9.150). */
+.ak-dock{position:sticky;bottom:0;z-index:1;padding-top:8px;background:var(--bg)}
+.ak-answers{padding:4px 0 12px;display:flex;gap:8px;justify-content:center}
 .ak-answers .ak-show{min-width:220px;min-height:48px;font-size:15px}
 .ak-four{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .ak-ans{min-height:56px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:6px 4px!important;font-size:14px!important}
@@ -67,7 +69,13 @@
 .ak-editor-actions{display:flex;gap:8px;align-items:center}
 .ak-editor button{font:13px var(--font);padding:7px 12px;border-radius:var(--rad);border:1px solid var(--border2);background:var(--bg);color:var(--text);cursor:pointer}
 .ak-editor .ak-primary{background:#2d7ff9;border-color:#2d7ff9;color:#fff}.ak-editor .ak-danger{color:var(--red-tc);border-color:var(--red-tc)}
-@media(max-width:600px){.ak-shell{padding:0 12px 32px}.ak-face{font-size:19px;padding:18px 2px}.ak-four{gap:6px}.ak-ans{min-height:60px}.ak-review-bar .ak-review-tools button{padding:7px 9px}.ak-editor{padding:0}.ak-editor-panel{min-height:100%;border-radius:0}.ak-editor textarea,.ak-editor input{font-size:16px}}
+/* On a phone a review has the screen to itself (v0.9.150): Decks, in its bar, goes back to the tabs. */
+@media(max-width:600px){.ak-shell[data-view=review] .ak-head{display:none}.ak-shell{padding:0 12px 32px}
+ /* The answers at the bottom of the screen, the same height before and after the card is turned, so the thumb and the
+    voice's strip stay where they are. */
+ .ak-shell[data-view=review]{display:flex;flex-direction:column;padding-bottom:10px}.ak-shell[data-view=review] .ak-body{flex:1;display:flex;flex-direction:column}.ak-shell[data-view=review] .ak-review{flex:1;min-height:0}
+ .ak-answers .ak-show{flex:1;min-height:60px}
+.ak-face{font-size:19px;padding:18px 2px}.ak-four{gap:6px}.ak-ans{min-height:60px}.ak-review-bar .ak-review-tools button{padding:7px 9px}.ak-editor{padding:0}.ak-editor-panel{min-height:100%;border-radius:0}.ak-editor textarea,.ak-editor input{font-size:16px}}
 .ak-gear{min-width:32px;width:32px;height:32px;padding:0!important;border-color:transparent!important;background:transparent!important;color:var(--text3);font-size:15px;flex-shrink:0}.ak-deck:hover .ak-gear,.ak-gear:focus-visible{color:var(--text)}
 .ak-menu{position:absolute;z-index:12600;min-width:160px;background:var(--bg);border:1px solid var(--border2);border-radius:var(--rad);box-shadow:0 6px 24px rgba(0,0,0,.14);padding:4px;display:flex;flex-direction:column}
 .ak-menu button{font:13px var(--font);text-align:left;padding:8px 12px;border:0;border-radius:4px;background:transparent;color:var(--text);cursor:pointer}.ak-menu button:hover,.ak-menu button:focus-visible{background:var(--bg2);outline:none}.ak-menu .ak-danger{color:var(--red-tc)}
