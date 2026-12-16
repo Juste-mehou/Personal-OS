@@ -74,7 +74,7 @@ async function storage(route){
   await p.page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
   await p.page.waitForFunction(()=>PersonalOSVoiceReview.prep.share?.got>0&&!PersonalOSVoiceReview.prep.job,null,{timeout:15000});
   await p.page.getByRole('button',{name:'Anki',exact:true}).click();
-  await p.until(/^🎧Voice ready: today 2 of 2 cards, tomorrow 0 of 0\./);
+  await p.until(/^🎧Voice ready: today 2 of 2 cards, tomorrow 0 of 0, the day after 0 of 0\./);
   assert.match(await p.line.textContent(),new RegExp(made.length+' pieces of speech came from your computer\\.'));
   assert.deepEqual(await p.page.evaluate(()=>[__made.length,__loads,PersonalOSSpeech.settings().modelReady]),[0,0,false],'the phone made nothing and has no Kokoro');
   console.log('PASS phone: takes what the computer prepared soon after it opens, with no Kokoro; the line says so');

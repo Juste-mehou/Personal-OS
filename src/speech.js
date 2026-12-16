@@ -205,6 +205,9 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
  const record=(key,piece,s,bytes,rate,samples,more)=>({key,text:piece.slice(0,120),voice:s.voice,speed:s.speed,rate,format:'ima4',data:bytes.byteLength===bytes.buffer.byteLength?bytes.buffer:bytes.slice().buffer,bytes:bytes.byteLength,seconds:Math.round(samples/rate*100)/100,madeAt:Date.now(),usedAt:Date.now(),fixed:false,...more});
  /* A kept clip as sound; null when its bytes are not a whole clip. */
  function soundOf(c){if(c.format!=='ima4')return c.pcm?{audio:toFloat(c.pcm),rate:c.rate}:null;const u=PersonalOSKernel.voiceClipUnpack(new Uint8Array(c.data));return u&&{audio:toFloat(u.pcm),rate:u.rate};}
+ /* Let the page do something else, then go on at once. Not a timer: a hidden tab's timers run once a second, then
+    once a minute, so packing 2,773 clips would have taken two days in the tab the owner leaves open (v0.9.151). */
+ const breathe=()=>new Promise(ok=>{const c=new MessageChannel();c.port1.onmessage=()=>{c.port1.close();ok();};c.port2.postMessage(0);});
  const RECENT_BYTES=16e6;
  const Clips={db:null,recent:new Map(),recentBytes:0,total:null,rank:new Map(),
   open(){return this.db??=new Promise((ok,no)=>{if(typeof indexedDB==='undefined')return no(new Error('no IndexedDB'));const r=indexedDB.open('personal-os-speech',1);
@@ -232,16 +235,25 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
   remember(c){this.forget(c.key);this.recent.set(c.key,c);this.recentBytes+=c.bytes||0;while(this.recentBytes>RECENT_BYTES&&this.recent.size>48)this.forget(this.recent.keys().next().value);},
   forget(key){const c=this.recent.get(key);if(!c)return;this.recent.delete(key);this.recentBytes-=c.bytes||0;},
   async put(c){this.remember(c);await this.tx('readwrite',st=>{st.put(c);}).catch(()=>{});if(this.total!=null)this.total+=c.bytes;this.added=(this.added||0)+c.bytes;if(this.added>20e6){this.added=0;this.sweep().catch(()=>{});}},
-  async keys(){return new Set(await this.tx('readonly',(st,set)=>{const r=st.getAllKeys();r.onsuccess=()=>set(r.result);}).catch(()=>[]));},
-  async stats(){let count=0,bytes=0,fixed=0;await this.tx('readonly',st=>{count=bytes=fixed=0;const r=st.openCursor();r.onsuccess=()=>{const c=r.result;if(!c)return;count++;bytes+=c.value.bytes||0;if(c.value.fixed)fixed++;c.continue();};}).catch(()=>{});return {count,bytes,fixed};},
+  /* Every clip's size and age, read once over the whole store. A clip the browser can no longer read comes back
+     empty (16 of 2,773 on the owner's laptop, 2026-12-16): the first one used to end the pass, so nothing was ever
+     swept there (1.3 GB) and its card counted as ready with nothing to play. It is deleted, and made or taken again. */
+  async scan(){let list=[],broken=[];
+   await this.tx('readonly',st=>{list=[];broken=[];const r=st.openCursor();r.onsuccess=()=>{const c=r.result;if(!c)return;const v=c.value;
+    if(v&&(v.data||v.pcm))list.push({key:v.key,usedAt:v.usedAt||0,bytes:v.bytes||0,fixed:!!v.fixed});else broken.push(c.primaryKey);c.continue();};});
+   if(broken.length){await this.tx('readwrite',st=>{for(const k of broken)st.delete(k);});for(const k of broken)this.forget(k);console.info('Read aloud: '+broken.length+' kept clips could not be read and were removed.');}
+   this.total=list.reduce((n,c)=>n+c.bytes,0);return list;},
+  /* Once per page, before the store is trusted to say what it has. */
+  mend(){return this.mended??=this.scan().catch(()=>null);},
+  async keys(){await this.mend();return new Set(await this.tx('readonly',(st,set)=>{const r=st.getAllKeys();r.onsuccess=()=>set(r.result);}).catch(()=>[]));},
+  async stats(){const list=await this.scan().catch(()=>[]);return {count:list.length,bytes:list.reduce((n,c)=>n+c.bytes,0),fixed:list.filter(c=>c.fixed).length};},
   /* What is planned, in order (the keys of every piece the cards due will say): the sweep leaves it. */
   plan(keys){this.rank=new Map([...keys].map((k,i)=>[k,i]));},
   /* Is there room for more of the plan? Sweeps first when there is not. */
-  async room(){const cap=ROOM();if(this.total==null)this.total=await(this.counting??=this.stats().then(x=>x.bytes).finally(()=>{this.counting=null;}));if(this.total<cap*0.95)return true;await this.sweep();return this.total<cap*0.95;},
+  async room(){const cap=ROOM();await this.mend();if(this.total<cap*0.95)return true;await this.sweep();return this.total<cap*0.95;},
   /* What was not heard for 45 days; then, when over the cap, the least recently heard that is not planned, down to
      80% of it; then, only while still over the cap, the end of the plan. */
-  async sweep(cap=ROOM()){let list=[],total=0;
-   await this.tx('readonly',st=>{list=[];total=0;const r=st.index('usedAt').openCursor();r.onsuccess=()=>{const c=r.result;if(!c)return;list.push({key:c.value.key,usedAt:c.value.usedAt,bytes:c.value.bytes||0,fixed:!!c.value.fixed});total+=c.value.bytes||0;c.continue();};});
+  async sweep(cap=ROOM()){const list=(await this.scan()).sort((a,b)=>a.usedAt-b.usedAt);let total=this.total;
    const drop=[],stale=Date.now()-STALE_DAYS*864e5,go=c=>{drop.push(c.key);total-=c.bytes;},over=total>cap;
    for(const c of list)if(!c.fixed&&!this.rank.has(c.key)&&(c.usedAt<stale||over&&total>cap*0.8))go(c);
    if(total>cap)for(const c of list.filter(c=>!c.fixed&&this.rank.has(c.key)).sort((a,b)=>this.rank.get(b.key)-this.rank.get(a.key))){if(total<=cap)break;go(c);}
@@ -251,7 +263,7 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
    for(const key of await this.keys()){while(!cancel?.()&&pause?.())await sleep(500);if(cancel?.())return {packed:n,done:false};
     const c=await this.tx('readonly',(st,set)=>{const r=st.get(key);r.onsuccess=()=>set(r.result||null);}).catch(()=>null);if(!c?.pcm||c.format==='ima4')continue;
     const {pcm,...rest}=c,data=pack(new Int16Array(pcm),c.rate),next={...rest,format:'ima4',data:data.buffer,bytes:data.byteLength};
-    await this.tx('readwrite',st=>{st.put(next);});if(this.total!=null)this.total+=next.bytes-(c.bytes||0);if(this.recent.has(key))this.remember(next);n++;await sleep(0);}
+    await this.tx('readwrite',st=>{st.put(next);});if(this.total!=null)this.total+=next.bytes-(c.bytes||0);if(this.recent.has(key))this.remember(next);n++;await breathe();}
    return {packed:n,done:true};},
   /* Changed in place: kept for good from now on (a phrase every session says), or sent to the other devices. */
   async mark(keys,patch){await this.tx('readwrite',st=>{for(const k of keys){const r=st.get(k);r.onsuccess=()=>{if(r.result&&Object.entries(patch).some(([f,v])=>r.result[f]!==v))st.put({...r.result,...patch});};}}).catch(()=>{});for(const k of keys){const c=this.recent.get(k);if(c)Object.assign(c,patch);}},

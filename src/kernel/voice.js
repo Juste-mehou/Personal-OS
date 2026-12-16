@@ -59,19 +59,22 @@ export function voicePhrases(code = 'final answer') {
     image: 'Image card. Look at the screen.', done: 'Done for now.', rateAgain: 'Again, hard, good, or easy?', noExtra: 'This card has no extra.' };
 }
 
-// What review by voice will say, to make ahead (v0.9.133): for each card due today and tomorrow, its question
-// and what is read after its answer. Every top-level deck is planned with its own limits, as its review
-// would be: today's cards in the order they will come, then tomorrow's as they stand now (cards answered
-// today move; plan again later for those). A card due on both days is planned once, on the first. Image
-// cards have nothing of their own to say. Tomorrow is planned for six hours after the day rolls over.
-// notes: Map of note id to {text, extra, kind, masks}. Returns {today, tomorrow, cards: [{id, day, texts}]}.
+// What review by voice will say, to make ahead (v0.9.133): for each card due today, tomorrow and the day after
+// (v0.9.151), its question and what is read after its answer. Every top-level deck is planned with its own
+// limits, as its review would be: today's cards in the order they will come, then each next day's as if the
+// days before it had been done, so that the next day's new cards are planned too (before v0.9.151 tomorrow
+// counted today's new cards again and planned none of its own). A card is planned once, on its first day;
+// cards answered meanwhile move, and the plan is made again. Image cards have nothing of their own to say.
+// The next days are planned for six hours after they begin.
+// notes: Map of note id to {text, extra, kind, masks}. Returns {today, tomorrow, after, cards: [{id, day, texts}]}.
 export function voicePlan({ cards, decks, presets, notes, meta = {}, nowMs, readBack = 'sentence', learnAhead = 1200, random = Math.random }) {
   const at = ms => ankiTiming(meta.crt || 0, meta.creationOffset || 0, ms, meta.rollover ?? 4);
-  const today = at(nowMs), tomorrow = at((today.nextDayAt + 6 * 3600) * 1000);
-  const tops = decks.filter(d => !ankiDeckParents(d.name).length), seen = new Set(), out = [], count = { today: 0, tomorrow: 0 };
-  for (const [day, timing] of [['today', today], ['tomorrow', tomorrow]]) {
+  const today = at(nowMs), next = t => at((t.nextDayAt + 6 * 3600) * 1000), tomorrow = next(today);
+  const tops = decks.filter(d => !ankiDeckParents(d.name).length), seen = new Set(), out = [], count = { today: 0, tomorrow: 0, after: 0 };
+  for (const [day, timing] of [['today', today], ['tomorrow', tomorrow], ['after', next(tomorrow)]]) {
+    const left = day === 'today' ? cards : cards.filter(c => !seen.has(c.id));
     for (const deck of tops) {
-      const q = ankiBuildQueue({ cards, decks, presets, rootId: deck.id, timing, learnAhead, random });
+      const q = ankiBuildQueue({ cards: left, decks, presets, rootId: deck.id, timing, learnAhead, random });
       const due = q.learning.filter(c => c.due <= timing.nowSecs + (day === 'today' ? learnAhead : 86400));
       for (const card of [...q.main, ...due]) {
         if (seen.has(card.id)) continue; seen.add(card.id); count[day]++;
@@ -82,7 +85,7 @@ export function voicePlan({ cards, decks, presets, notes, meta = {}, nowMs, read
       }
     }
   }
-  return { today: count.today, tomorrow: count.tomorrow, cards: out };
+  return { ...count, cards: out };
 }
 
 // Words as compared: lower case, no accents or punctuation, "&" and "%" as words, number words as digits

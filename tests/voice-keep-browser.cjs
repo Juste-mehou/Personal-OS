@@ -8,7 +8,9 @@
 // dot pulses, then fills. One nobody has: a hollow dot, and the phone reads it with its own voice, without Kokoro.
 // (5) The line says when the computer has sent nothing for days. (6) A review started at once, before the phone
 // looked: what is missing comes during the review. (7) On a computer, a piece that never gets an answer (a graphics
-// chip lost in sleep) does not hold the others, and is made the next time.
+// chip lost in sleep) does not hold the others, and is made the next time. (8) A kept clip the browser can no longer
+// read (it comes back empty, as 16 did on the owner's laptop, v0.9.151) does not end the count or the sweep: it is
+// removed, and its card made again.
 const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');
 const app='file://'+path.resolve(__dirname,'../dist/test.html');
 const URL_='https://fixture.supabase.co',OWNER='11111111-1111-4111-8111-111111111111',DAY=864e5;
@@ -94,7 +96,7 @@ async function storage(route){
   await t.tab.getByRole('button',{name:'Stop review by voice'}).tap();await t.page.evaluate(()=>{PersonalOSSpeech._test.Engine.__ready=false;PersonalOSSpeech.save({modelReady:false});});
   await t.tab.getByRole('button',{name:'Decks',exact:true}).last().click();await t.look();
   const line=await t.page.locator('[data-pos-voice-ready]').textContent();
-  assert.match(line,/1 of today’s cards has no voice yet, and your computer last sent some on [A-Z][a-z]{2}, [A-Z][a-z]{2} \d+\./,line);
+  assert.match(line,/1 of today’s cards has no voice yet, and your computer last sent some on [A-Z][a-z]{2}, [A-Z][a-z]{2} \d+\. Leave the OS open there/,line);
   assert.deepEqual(t.errors,[]);await t.ctx.close();
   console.log('PASS the card on the screen: its dot pulses while its voice comes, then fills; hollow when nobody has it, and the phone then reads it with its own voice; the line says since when the computer has been quiet');
 
@@ -112,5 +114,16 @@ async function storage(route){
   await t.page.evaluate(()=>{window.__well=true;});await t.look();assert.equal(await t.kept('00 - Morning'),'3/3','and that one the next time');
   assert.deepEqual(t.errors,[]);await t.ctx.close();
   console.log('PASS computer: a piece that never gets an answer holds nothing else and is made the next time');
+
+  /* (8) A clip that cannot be read. */
+  t=await open({viewport:{width:1280,height:900}},{signedIn:false,modelReady:true,decks:[['00 - Morning',MORNING]]});await t.anki();await t.look();assert.equal(await t.kept('00 - Morning'),'3/3');
+  const bad=await t.page.evaluate(async()=>{const C=PersonalOSSpeech._test.Clips,key=PersonalOSSpeech._test.clipKey('Water is H2O.','af_heart',1),V=Object.getOwnPropertyDescriptor(IDBCursorWithValue.prototype,'value'),R=Object.getOwnPropertyDescriptor(IDBRequest.prototype,'result');
+   let gone=false;const del=IDBObjectStore.prototype.delete;IDBObjectStore.prototype.delete=function(k){if(k===key)gone=true;return del.call(this,k);};
+   Object.defineProperty(IDBCursorWithValue.prototype,'value',{configurable:true,get(){const v=V.get.call(this);return !gone&&v?.key===key?null:v;}});
+   C.recent.clear();C.mended=null;__made.length=0;const first=await C.stats(),keys=await C.keys();return {count:first.count,keys:keys.size,has:keys.has(key),gone};});
+  assert.deepEqual([bad.gone,bad.has,bad.count===bad.keys&&bad.count>5],[true,false,true],'the others are counted, the broken one removed: '+JSON.stringify(bad));
+  await t.page.evaluate(()=>PersonalOSVoiceReview.prep.tick());await t.page.waitForFunction(()=>!PersonalOSVoiceReview.prep.job&&__made.length,null,{timeout:8000});assert.deepEqual([await t.kept('00 - Morning'),await t.page.evaluate(()=>__made)],['3/3',['Water is H2O.']],'and made again');
+  assert.deepEqual(t.errors,[]);await t.ctx.close();
+  console.log('PASS a kept clip that can no longer be read is removed and made again, and the rest of the store is counted');
  }finally{await browser.close();}
 })().catch(e=>{console.error('FAIL voice-keep:',e.message);process.exit(1);});
