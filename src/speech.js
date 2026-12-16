@@ -13,7 +13,11 @@
    does (everything when the cursor is at the very start or end). Where Kokoro makes speech slower than it is
    spoken (a phone's processor), a reading waits before each sentence it has to make; so while the owner pauses
    in an editor, the rest of the text from the cursor is made ahead too (prepare, `limit`), and a reading never
-   waits for the store between sentences. */
+   waits for the store between sentences.
+   Review by voice on a phone (v0.9.150, docs/Personal_OS_Architecture.md §11.50): kept speech takes a quarter of the
+   room (4-bit, as it travels) and what is planned is never swept, so a phone keeps every due card; `live` readings
+   ask the server for a piece that is not here, and then use the device's own voice rather than wait; `pause` sets
+   the break between sentences; a reading whose sound the phone cut (a call, another app) ends and says so. */
 const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
  const KEY='pos:speech:v1',LAB='pos:speech:lab',IDLE_MS=5*60000,AHEAD_S=12,MAX_CHARS=260;
  const LIB='https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist/transformers.min.js';
@@ -56,10 +60,16 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
   while(rest.length>MAX_CHARS){const head=rest.slice(0,MAX_CHARS);let at=Math.max(head.lastIndexOf(', '),head.lastIndexOf('; '),head.lastIndexOf(': '),head.lastIndexOf(' — '));
    if(at<MAX_CHARS/3)at=head.lastIndexOf(' ');if(at<1)at=MAX_CHARS-1;out.push(rest.slice(0,at+1).trim());rest=rest.slice(at+1).trim();}
   if(rest)out.push(rest);return out;}
- /* The first piece is kept short (a clause), so the first sound comes sooner; the rest are made while it plays. */
- function pieces(text){const out=speakable(text).split(/\n+/).flatMap(sentences).flatMap(cut).filter(p=>/[\p{L}\p{N}]/u.test(p));
-  if(out[0]?.length>90){const head=out[0].slice(0,90),at=Math.max(head.lastIndexOf(', '),head.lastIndexOf('; '),head.lastIndexOf(': '));if(at>=30)out.splice(0,1,out[0].slice(0,at+1),out[0].slice(at+2));}
+ /* The first piece is kept short (a clause), so the first sound comes sooner; the rest are made while it plays.
+    Each with what ends it (v0.9.150): a 'line', a 'sentence', or a 'clause' (a long sentence cut). */
+ function segments(text){const out=[];
+  for(const line of speakable(text).split(/\n+/)){const n=out.length;
+   for(const sentence of sentences(line)){const cuts=cut(sentence).filter(p=>/[\p{L}\p{N}]/u.test(p));cuts.forEach((p,i)=>out.push({text:p,end:i<cuts.length-1?'clause':'sentence'}));}
+   if(out.length>n)out.at(-1).end='line';}
+  const first=out[0];
+  if(first?.text.length>90){const head=first.text.slice(0,90),at=Math.max(head.lastIndexOf(', '),head.lastIndexOf('; '),head.lastIndexOf(': '));if(at>=30)out.splice(0,1,{text:first.text.slice(0,at+1),end:'clause'},{text:first.text.slice(at+2),end:first.end});}
   return out;}
+ const pieces=text=>segments(text).map(x=>x.text);
 
  /* Kokoro. This function runs inside a worker (its text is the worker's code), or on the page if a worker cannot.
     Text to phonemes (eSpeak NG through phonemizer.js) to Kokoro's tokens, then the model with the voice's style.
@@ -142,12 +152,15 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
    if(this.page)return this.page[op](...args,progress);
    return new Promise((ok,no)=>{const id=++this.seq;this.calls.set(id,{ok,no,progress});this.worker.postMessage({id,op,args});});},
   ready(){return !!(this.worker||this.page)&&!this.loading;},
+  /* How long one piece may take before the voice is taken for stuck (v0.9.150): a graphics chip lost when the computer
+     slept never answers, and everything after it, the cards prepared ahead included, waited for good. */
+  get limitMs(){return lab()?.limitMs??(this.device==='webgpu'?60e3:240e3);},
   load(progress){if(this.ready())return Promise.resolve(this.device);
    this.loading??=(async()=>{const {gpu}=await plan();this.start();const L=lab()||{},plain=webkit()||!!L.plain,args=[{libUrl:L.libUrl||LIB,phonemizerUrl:L.phonemizerUrl||PHONEMIZER,model:L.model||MODEL,lab:L,gpu:gpu&&!plain,plain}],inWorker=!!this.worker;
     try{localStorage.setItem(MARK,JSON.stringify({at:Date.now(),plain}));}catch{}
     try{
      try{this.device=await this.call('load',args,progress);}
-     catch(e){if(!inWorker)throw e;console.info('Reading voice: not in a worker on this device ('+e.message+'); running on the page.');this.stop();this.page=core();this.device=await this.call('load',args,progress);}}
+     catch(e){if(!inWorker||e.message==='stopped')throw e;console.info('Reading voice: not in a worker on this device ('+e.message+'); running on the page.');this.stop();this.page=core();this.device=await this.call('load',args,progress);}}
     finally{try{localStorage.removeItem(MARK);}catch{}}
     save({modelReady:true,lastStop:null});this.touch();return this.device;})().finally(()=>{this.loading=null;});
    return this.loading;},
@@ -161,8 +174,11 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
  /* One model run at a time: a reading and a piece made ahead never overlap in the worker. A piece made ahead
     that was dropped before its turn is skipped. */
  let chain=Promise.resolve();
+ function timely(p,ms){let t=0;return Promise.race([p,new Promise((_,no)=>{t=setTimeout(()=>{no(new Error('the reading voice did not answer'));Engine.stop();},ms);})]).finally(()=>clearTimeout(t));}
  function synth(text,voice,speed,wanted){
-  const p=chain.then(()=>wanted&&!wanted()?Promise.reject(new Error('no longer wanted')):Engine.run(text,voice,speed));chain=p.catch(()=>{});return p;}
+  const p=chain.then(()=>wanted&&!wanted()?Promise.reject(new Error('no longer wanted')):timely(Engine.run(text,voice,speed),Engine.limitMs));chain=p.catch(()=>{});return p;}
+ /* Kokoro loaded, or two minutes without progress: then it is stopped and the next time starts afresh. */
+ function loadModel(onProgress){let t=0;return new Promise((ok,no)=>{const arm=()=>{clearTimeout(t);t=setTimeout(()=>{no(new Error('the reading voice did not load'));Engine.stop();},120e3);};arm();Engine.load(v=>{arm();onProgress?.(v);}).then(ok,no);}).finally(()=>clearTimeout(t));}
  /* Is Kokoro's model in this browser's storage? Safari can clear a site's storage; then the next 🔊 asks again
     before downloading. Only looks: never downloads. */
  const Store={async has(){try{const {gpu}=await plan(),L=lab()||{},id=L.model||MODEL,file='onnx/model'+((L.dtype||(gpu?'fp32':'q8'))==='fp32'?'':'_quantized')+'.onnx';
@@ -171,49 +187,85 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
 
  /* The store of finished speech (v0.9.133). What Kokoro says depends only on the words, the voice and the speed,
     so each piece is made once and kept: its key is a hash of the three (and Kokoro's version), so a card whose
-    text changes gets a new key, and the old clip, no longer asked for, is swept away. 16-bit sound at 24 kHz in
-    IndexedDB ("personal-os-speech"), about 48 kB a second. Clips not heard for 45 days, or the least recently
-    heard beyond 300 MB, are swept; the fixed phrases (verdicts, prompts) never are. */
- const STORE_MB=300,STALE_DAYS=45;
+    text changes gets a new key, and the old clip, no longer asked for, is swept away. IndexedDB
+    ("personal-os-speech"), 24 kHz, 4 bits a sample since v0.9.150 (PersonalOSKernel.voiceClipPack, about 12 kB a
+    second; 16-bit before, four times that). Clips not heard for 45 days go; beyond 300 MB the least recently heard
+    go; the fixed phrases never do, and what is planned (the cards due, in the order they come) only when the plan
+    alone is larger than the room, its end first. Before v0.9.150 the sweep knew no plan: on 2026-12-16 the owner's
+    phone took the morning deck first, then 1,600 pieces for the other decks, and to make room deleted the oldest,
+    the whole morning deck, minutes before its review. */
+ const STORE_MB=300,STALE_DAYS=45,ROOM=()=>(lab()?.storeMb??STORE_MB)*1e6;
  const cyrb=(str,seed)=>{let h1=0xdeadbeef^seed,h2=0x41c6ce57^seed;for(let i=0;i<str.length;i++){const c=str.charCodeAt(i);h1=Math.imul(h1^c,2654435761);h2=Math.imul(h2^c,1597334677);}
   h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);
   return (4294967296*(2097151&h2)+(h1>>>0)).toString(16).padStart(14,'0');};
  const clipKey=(piece,voice,speed)=>{const k='kokoro-82m-v1.0|'+voice+'|'+speed+'|'+piece;return cyrb(k,1)+cyrb(k,2);};
  const toPcm=a=>{const p=new Int16Array(a.length);for(let i=0;i<a.length;i++){const v=a[i];p[i]=v>=1?32767:v<=-1?-32768:Math.round(v*32767);}return p;};
- const toFloat=buf=>{const p=new Int16Array(buf),a=new Float32Array(p.length);for(let i=0;i<p.length;i++)a[i]=p[i]/32768;return a;};
- const Clips={db:null,recent:new Map(),
+ const toFloat=buf=>{const p=buf instanceof Int16Array?buf:new Int16Array(buf),a=new Float32Array(p.length);for(let i=0;i<p.length;i++)a[i]=p[i]/32768;return a;};
+ const pack=(pcm,rate)=>PersonalOSKernel.voiceClipPack(pcm,rate);
+ const record=(key,piece,s,bytes,rate,samples,more)=>({key,text:piece.slice(0,120),voice:s.voice,speed:s.speed,rate,format:'ima4',data:bytes.byteLength===bytes.buffer.byteLength?bytes.buffer:bytes.slice().buffer,bytes:bytes.byteLength,seconds:Math.round(samples/rate*100)/100,madeAt:Date.now(),usedAt:Date.now(),fixed:false,...more});
+ /* A kept clip as sound; null when its bytes are not a whole clip. */
+ function soundOf(c){if(c.format!=='ima4')return c.pcm?{audio:toFloat(c.pcm),rate:c.rate}:null;const u=PersonalOSKernel.voiceClipUnpack(new Uint8Array(c.data));return u&&{audio:toFloat(u.pcm),rate:u.rate};}
+ const RECENT_BYTES=16e6;
+ const Clips={db:null,recent:new Map(),recentBytes:0,total:null,rank:new Map(),
   open(){return this.db??=new Promise((ok,no)=>{if(typeof indexedDB==='undefined')return no(new Error('no IndexedDB'));const r=indexedDB.open('personal-os-speech',1);
-   r.onupgradeneeded=()=>{const st=r.result.createObjectStore('clips',{keyPath:'key'});st.createIndex('usedAt','usedAt');};r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error);}).catch(e=>{this.db=null;throw e;});},
-  async tx(mode,fn){const db=await this.open();return new Promise((ok,no)=>{const t=db.transaction('clips',mode);let out;fn(t.objectStore('clips'),v=>{out=v;});t.oncomplete=()=>ok(out);t.onerror=()=>no(t.error);t.onabort=()=>no(t.error);});},
-  async get(key){if(this.recent.has(key))return this.recent.get(key);
-   const c=await this.tx('readonly',(st,set)=>{const r=st.get(key);r.onsuccess=()=>set(r.result||null);}).catch(()=>null);
-   if(c){this.remember(c);if(Date.now()-c.usedAt>3600e3)this.tx('readwrite',st=>{st.put({...c,usedAt:Date.now()});}).catch(()=>{});}return c;},
+   r.onupgradeneeded=()=>{const st=r.result.createObjectStore('clips',{keyPath:'key'});st.createIndex('usedAt','usedAt');};
+   r.onsuccess=()=>{const db=r.result,lost=()=>{this.db=null;};db.onclose=lost;db.onversionchange=()=>{db.close();lost();};ok(db);};r.onerror=()=>no(r.error);}).catch(e=>{this.db=null;throw e;});},
+  /* An iPhone can lose the page's connection to its storage while the app is in the background ("Connection to
+     Indexed Database server lost"), or never answer: every clip then looked missing (v0.9.150). So a transaction
+     that fails for that, or takes longer than ms, is tried once more on a new connection. */
+  async tx(mode,fn,{ms=0,again=true}={}){let t=0;
+   try{const db=await this.open(),done=new Promise((ok,no)=>{const t=db.transaction('clips',mode);let out;fn(t.objectStore('clips'),v=>{out=v;});t.oncomplete=()=>ok(out);t.onerror=()=>no(t.error);t.onabort=()=>no(t.error);});
+    return await(ms?Promise.race([done,new Promise((_,no)=>{t=setTimeout(()=>no(new DOMException('the storage did not answer','TimeoutError')),ms);})]):done);}
+   catch(e){if(!again||!/InvalidState|Unknown|Timeout|connection/i.test((e?.name||'')+' '+(e?.message||'')))throw e;
+    const old=this.db;this.db=null;Promise.resolve(old).then(db=>db?.close()).catch(()=>{});return this.tx(mode,fn,{ms,again:false});}
+   finally{clearTimeout(t);}},
+  async get(key){if(this.recent.has(key))return this.recent.get(key);await this.load([key]);return this.recent.get(key)||null;},
+  /* Several at once, in one transaction, into memory; returns those found (v0.9.150: a card of seventeen sentences
+     took two transactions a sentence before its first sound). */
+  async load(keys){const want=keys.filter(k=>!this.recent.has(k)),old=[];
+   if(want.length){const got=[];await this.tx('readonly',st=>{got.length=0;for(const k of want){const r=st.get(k);r.onsuccess=()=>{if(r.result)got.push(r.result);};}},{ms:3000}).catch(()=>{});
+    for(const c of got){this.remember(c);if(Date.now()-c.usedAt>20*3600e3)old.push(c.key);}}
+   if(old.length)setTimeout(()=>this.mark(old,{usedAt:Date.now()}),3000);
+   return keys.filter(k=>this.recent.has(k));},
   /* Read without counting as heard (sending a piece is not hearing it). */
   async peek(key){return this.recent.get(key)||await this.tx('readonly',(st,set)=>{const r=st.get(key);r.onsuccess=()=>set(r.result||null);}).catch(()=>null);},
-  remember(c){this.recent.delete(c.key);this.recent.set(c.key,c);while(this.recent.size>24)this.recent.delete(this.recent.keys().next().value);},
-  async put(c){this.remember(c);await this.tx('readwrite',st=>{st.put(c);}).catch(()=>{});this.added=(this.added||0)+c.bytes;if(this.added>20e6){this.added=0;this.sweep().catch(()=>{});}},
-  async has(key){if(this.recent.has(key))return true;return !!(await this.tx('readonly',(st,set)=>{const r=st.count(key);r.onsuccess=()=>set(r.result);}).catch(()=>0));},
+  remember(c){this.forget(c.key);this.recent.set(c.key,c);this.recentBytes+=c.bytes||0;while(this.recentBytes>RECENT_BYTES&&this.recent.size>48)this.forget(this.recent.keys().next().value);},
+  forget(key){const c=this.recent.get(key);if(!c)return;this.recent.delete(key);this.recentBytes-=c.bytes||0;},
+  async put(c){this.remember(c);await this.tx('readwrite',st=>{st.put(c);}).catch(()=>{});if(this.total!=null)this.total+=c.bytes;this.added=(this.added||0)+c.bytes;if(this.added>20e6){this.added=0;this.sweep().catch(()=>{});}},
   async keys(){return new Set(await this.tx('readonly',(st,set)=>{const r=st.getAllKeys();r.onsuccess=()=>set(r.result);}).catch(()=>[]));},
-  async stats(){let count=0,bytes=0,fixed=0;await this.tx('readonly',st=>{const r=st.openCursor();r.onsuccess=()=>{const c=r.result;if(!c)return;count++;bytes+=c.value.bytes||0;if(c.value.fixed)fixed++;c.continue();};}).catch(()=>{});return {count,bytes,fixed};},
-  /* Oldest first: what has not been heard for 45 days, then the least recently heard until under 80% of 300 MB. */
-  async sweep(cap=STORE_MB*1e6){const list=[];let total=0;
-   await this.tx('readonly',st=>{const r=st.index('usedAt').openCursor();r.onsuccess=()=>{const c=r.result;if(!c)return;list.push({key:c.value.key,usedAt:c.value.usedAt,bytes:c.value.bytes||0,fixed:!!c.value.fixed});total+=c.value.bytes||0;c.continue();};});
-   const drop=[],stale=Date.now()-STALE_DAYS*864e5;
-   for(const c of list){if(c.fixed)continue;if(c.usedAt<stale||total>cap*0.8){drop.push(c.key);total-=c.bytes;}}
-   if(drop.length)await this.tx('readwrite',st=>{for(const k of drop)st.delete(k);});for(const k of drop)this.recent.delete(k);return drop.length;},
+  async stats(){let count=0,bytes=0,fixed=0;await this.tx('readonly',st=>{count=bytes=fixed=0;const r=st.openCursor();r.onsuccess=()=>{const c=r.result;if(!c)return;count++;bytes+=c.value.bytes||0;if(c.value.fixed)fixed++;c.continue();};}).catch(()=>{});return {count,bytes,fixed};},
+  /* What is planned, in order (the keys of every piece the cards due will say): the sweep leaves it. */
+  plan(keys){this.rank=new Map([...keys].map((k,i)=>[k,i]));},
+  /* Is there room for more of the plan? Sweeps first when there is not. */
+  async room(){const cap=ROOM();if(this.total==null)this.total=await(this.counting??=this.stats().then(x=>x.bytes).finally(()=>{this.counting=null;}));if(this.total<cap*0.95)return true;await this.sweep();return this.total<cap*0.95;},
+  /* What was not heard for 45 days; then, when over the cap, the least recently heard that is not planned, down to
+     80% of it; then, only while still over the cap, the end of the plan. */
+  async sweep(cap=ROOM()){let list=[],total=0;
+   await this.tx('readonly',st=>{list=[];total=0;const r=st.index('usedAt').openCursor();r.onsuccess=()=>{const c=r.result;if(!c)return;list.push({key:c.value.key,usedAt:c.value.usedAt,bytes:c.value.bytes||0,fixed:!!c.value.fixed});total+=c.value.bytes||0;c.continue();};});
+   const drop=[],stale=Date.now()-STALE_DAYS*864e5,go=c=>{drop.push(c.key);total-=c.bytes;},over=total>cap;
+   for(const c of list)if(!c.fixed&&!this.rank.has(c.key)&&(c.usedAt<stale||over&&total>cap*0.8))go(c);
+   if(total>cap)for(const c of list.filter(c=>!c.fixed&&this.rank.has(c.key)).sort((a,b)=>this.rank.get(b.key)-this.rank.get(a.key))){if(total<=cap)break;go(c);}
+   if(drop.length)await this.tx('readwrite',st=>{for(const k of drop)st.delete(k);});for(const k of drop)this.forget(k);this.total=total;return drop.length;},
+  /* Clips kept as 16-bit sound (before v0.9.150) packed in place, one at a time; once per device. */
+  async compact({cancel,pause}={}){let n=0;
+   for(const key of await this.keys()){while(!cancel?.()&&pause?.())await sleep(500);if(cancel?.())return {packed:n,done:false};
+    const c=await this.tx('readonly',(st,set)=>{const r=st.get(key);r.onsuccess=()=>set(r.result||null);}).catch(()=>null);if(!c?.pcm||c.format==='ima4')continue;
+    const {pcm,...rest}=c,data=pack(new Int16Array(pcm),c.rate),next={...rest,format:'ima4',data:data.buffer,bytes:data.byteLength};
+    await this.tx('readwrite',st=>{st.put(next);});if(this.total!=null)this.total+=next.bytes-(c.bytes||0);if(this.recent.has(key))this.remember(next);n++;await sleep(0);}
+   return {packed:n,done:true};},
   /* Changed in place: kept for good from now on (a phrase every session says), or sent to the other devices. */
   async mark(keys,patch){await this.tx('readwrite',st=>{for(const k of keys){const r=st.get(k);r.onsuccess=()=>{if(r.result&&Object.entries(patch).some(([f,v])=>r.result[f]!==v))st.put({...r.result,...patch});};}}).catch(()=>{});for(const k of keys){const c=this.recent.get(k);if(c)Object.assign(c,patch);}},
   async fix(keys){return this.mark(keys,{fixed:true});},
-  async clear(){this.recent.clear();await this.tx('readwrite',st=>{st.clear();}).catch(()=>{});}};
+  async clear(){this.recent.clear();this.recentBytes=0;this.total=0;await this.tx('readwrite',st=>{st.clear();}).catch(()=>{});}};
  /* A piece as sound, from wherever it is ready: being made ahead, the store, or (make) made now and kept. */
  const prepared=new Map(),KEEP=8;
  async function find(piece,s){const key=clipKey(piece,s.voice,s.speed),p=prepared.get(key);
   if(p)try{const r=await p.audio;if(r)return {...r,from:'ahead'};}catch{}
-  const c=await Clips.get(key);return c?{audio:toFloat(c.pcm),rate:c.rate,from:'store'}:null;}
+  const c=await Clips.get(key),r=c&&soundOf(c);return r?{...r,from:'store'}:null;}
  /* A reading does not wait for the store (wait:false): the next sentence starts being made at once (v0.9.141). */
  async function make(piece,s,{fixed=false,wanted,wait=true}={}){
-  const r=await synth(piece,s.voice,s.speed,wanted),pcm=toPcm(r.audio);
-  const stored=Clips.put({key:clipKey(piece,s.voice,s.speed),text:piece.slice(0,120),voice:s.voice,speed:s.speed,rate:r.rate,format:'pcm16',pcm:pcm.buffer,bytes:pcm.byteLength,seconds:Math.round(pcm.length/r.rate*100)/100,madeAt:Date.now(),usedAt:Date.now(),fixed,from:'device'});
+  const r=await synth(piece,s.voice,s.speed,wanted);
+  const stored=Clips.put(record(clipKey(piece,s.voice,s.speed),piece,s,pack(toPcm(r.audio),r.rate),r.rate,r.audio.length,{fixed,from:'device'}));
   if(wait)await stored;return r;}
  /* ---- Kept speech shared between the owner's devices (v0.9.134) ----
     A computer prepares overnight; the phone takes what it lacks, so it starts the morning with everything
@@ -233,6 +285,15 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
    return r;},
   async fail(r){const b=await r.json().catch(()=>({})),m=String(b.message||b.error||'');
    return Object.assign(new Error(m||'the server said '+r.status),{why:/bucket not found/i.test(m)||r.status===404&&/bucket/i.test(m)?'needs-setup':'refused',status:r.status});},
+  /* One piece taken from the server and kept (v0.9.150: also while a reading waits for it); true when it came. Asked
+     once at a time; one the server does not have is not asked for again for two minutes. */
+  asking:new Map(),absent:new Map(),
+  take(key,piece,s){const no=this.absent.get(key);if(no&&Date.now()-no<120e3)return Promise.resolve(false);
+   if(!this.asking.has(key))this.asking.set(key,(async()=>{try{const r=await this.call('object/authenticated/'+BUCKET+'/'+this.path(key));
+     if(!r.ok){if(r.status<500)this.absent.set(key,Date.now());return false;}
+     const bytes=new Uint8Array(await r.arrayBuffer()),info=PersonalOSKernel.voiceClipInfo(bytes);if(!info)return false;
+     await Clips.put(record(key,piece,s,bytes,info.rate,info.samples,{from:'shared',shared:true}));return true;}finally{this.asking.delete(key);}})());
+   return this.asking.get(key);},
   /* The keys in the owner's folder on the server, with when each was added. */
   async list(){const a=this.auth();if(!a)throw Object.assign(new Error('not signed in'),{why:'signed-out'});const out=new Map();
    for(let offset=0;;offset+=1000){const r=await this.call('object/list/'+BUCKET,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prefix:a.id+'/',limit:1000,offset,sortBy:{column:'name',order:'asc'}})});
@@ -247,13 +308,11 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
  async function shareDown(texts,{cancel,onProgress}={}){
   const want=keysOf(texts),out={got:0,planned:want.size,onServer:0,matched:0,stopped:null};
   try{const server=await Share.list();out.onServer=server.size;const have=await Clips.keys(),s=settings();
-   const todo=[...want.keys()].filter(k=>server.has(k)&&(out.matched++,!have.has(k)));
-   await pool(todo,6,async key=>{if(cancel?.())return;
-    const r=await Share.call('object/authenticated/'+BUCKET+'/'+Share.path(key));if(!r.ok)return;
-    const clip=PersonalOSKernel.voiceClipUnpack(new Uint8Array(await r.arrayBuffer()));if(!clip)return;
-    await Clips.put({key,text:want.get(key).slice(0,120),voice:s.voice,speed:s.speed,rate:clip.rate,format:'pcm16',pcm:clip.pcm.buffer,bytes:clip.pcm.byteLength,seconds:Math.round(clip.pcm.length/clip.rate*100)/100,madeAt:Date.now(),usedAt:Date.now(),fixed:false,from:'shared',shared:true});
-    out.got++;onProgress?.(out);});
-   if(cancel?.())out.stopped='cancelled';}
+   out.newest=Math.max(0,...server.values());Share.absent.clear();
+   const todo=[...want.keys()].filter(k=>server.has(k)&&(out.matched++,!have.has(k)));let full=false;
+   await pool(todo,10,async key=>{if(cancel?.()||full)return;if(!(await Clips.room())){full=true;return;}
+    if(await Share.take(key,want.get(key),s)){out.got++;onProgress?.(out);}});
+   if(cancel?.())out.stopped='cancelled';else if(full)out.stopped='full';}
   catch(e){out.stopped=e.why||String(e?.message||e);}
   return out;}
  /* What this device made for these texts and has not sent: sent ({sent, stopped}). A piece the server already has
@@ -262,11 +321,11 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
  async function shareUp(texts,{cancel,pause}={}){
   const want=keysOf(texts),out={sent:0,stopped:null},hold=async()=>{while(!cancel?.()&&pause?.())await sleep(500);};
   try{if(!Share.auth())throw Object.assign(new Error('not signed in'),{why:'signed-out'});
-   const local=[];for(const key of want.keys()){await hold();if(cancel?.())break;const c=await Clips.peek(key);if(c&&!c.shared&&c.pcm)local.push(key);}
+   const local=[];for(const key of want.keys()){await hold();if(cancel?.())break;const c=await Clips.peek(key);if(c&&!c.shared&&(c.data||c.pcm))local.push(key);}
    if(!local.length||cancel?.())return cancel?.()?{...out,stopped:'cancelled'}:out;
    const server=await Share.list(),done=[];
    await pool(local,3,async key=>{await hold();if(cancel?.())return;const c=await Clips.peek(key);if(!c)return;
-    if(!server.has(c.key)){const body=PersonalOSKernel.voiceClipPack(new Int16Array(c.pcm),c.rate);
+    if(!server.has(c.key)){const body=c.format==='ima4'?c.data:pack(new Int16Array(c.pcm),c.rate);
      const r=await Share.call('object/'+BUCKET+'/'+Share.path(c.key),{method:'POST',headers:{'Content-Type':'application/octet-stream','x-upsert':'false'},body:new Blob([body],{type:'application/octet-stream'})});
      if(!r.ok&&r.status!==409&&!(r.status===400&&/exist|duplicate/i.test(await r.clone().text().catch(()=>''))))throw await Share.fail(r);out.sent++;}
     done.push(c.key);});
@@ -285,7 +344,7 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
  async function engineReady(){if(Engine.ready())return true;if(Engine.loading){await Engine.loading.catch(()=>{});return Engine.ready();}
   const s=settings();if(s.engine!=='kokoro'||!s.modelReady)return false;
   if(!(await Store.has())){save({modelReady:false});return false;}
-  await Engine.load();return Engine.ready();}
+  await loadModel();return Engine.ready();}
  /* Ready ahead of a 🔊: the first piece of the text the 🔊 would read now, from the store or made and kept.
     Called by the editor's corner when it gets the cursor and when the owner pauses, and by review by voice. */
  let warming=null;
@@ -301,11 +360,27 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
   const p={key};p.audio=make(first,s,{fixed,wanted:()=>prepared.get(key)===p});prepared.set(key,p);
   while(prepared.size>KEEP)prepared.delete(prepared.keys().next().value);
   p.audio.then(()=>{if(prepared.get(key)===p)prepared.delete(key);},()=>{if(prepared.get(key)===p)prepared.delete(key);});return true;}
+ /* These texts in memory, ready to play at once (review by voice, v0.9.150: the card on the screen, its answer, the
+    next ones): from the store; what is not there, from the server; with make, and not on a phone, what neither
+    has is made. Returns whether every piece is here. */
+ async function preload(texts,{make:may=false,wait=8000}={}){
+  const s=settings();if(s.engine!=='kokoro'||!canPlay())return false;
+  const todo=keysOf(texts),lacks=()=>[...todo.keys()].filter(k=>!Clips.recent.has(k)&&!prepared.has(k));
+  if(!todo.size)return true;await Clips.load([...todo.keys()]);let miss=lacks();
+  if(miss.length&&wait)miss=await fetchNow(miss,todo,s,wait);
+  if(miss.length&&may&&!phone()&&!lab()?.noAhead&&await (warming??=engineReady().catch(()=>false).finally(()=>{warming=null;})))
+   for(const key of lacks()){const p={key};p.audio=make(todo.get(key),s,{wanted:()=>prepared.get(key)===p});prepared.set(key,p);const gone=()=>{if(prepared.get(key)===p)prepared.delete(key);};p.audio.then(gone,gone);}
+  while(prepared.size>KEEP*4)prepared.delete(prepared.keys().next().value);
+  return !miss.length;}
+ /* Pieces asked of the server now, for at most ms; returns the keys still missing. */
+ async function fetchNow(keys,texts,s,ms){if(!Share.auth()||navigator.onLine===false)return keys;
+  await Promise.race([pool(keys,8,k=>Share.take(k,texts.get(k),s).catch(()=>false)),sleep(ms)]);return keys.filter(k=>!Clips.recent.has(k));}
  /* Prepare ahead (review by voice, v0.9.133): every piece of these texts made and kept, one at a time, in order.
     It waits while the OS reads, and while pause() is true (asked before each piece: the owner using the OS, a
     review, a hidden page on a phone); a piece already being made is finished first. A piece being made is one
     a reading of the same words waits for, not makes again. Never downloads: without Kokoro on the device it
-    stops with why. Returns {made, had, pieces, stopped}. limit (characters): only the pieces up to it, in order
+    stops with why. A piece that fails is left for the next run and the others go on (v0.9.150: one bad piece used to
+    end every run at the same place); three in a row end it. Returns {made, had, pieces, stopped}. limit (characters): only the pieces up to it, in order
     (an editor's text from the cursor, v0.9.141). */
  async function prepare(texts,{pause,fixed=false,onProgress,cancel,limit=Infinity}={}){
   const s=settings(),todo=[],mark=[];let had=0,made=0,chars=0;
@@ -315,16 +390,18 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
   if(mark.length)await Clips.fix(mark);
   const out=stopped=>({made,had,pieces:seen.size,stopped});
   onProgress?.({made,had,left:todo.length});
+  let failed=0;
   for(let i=0;i<todo.length;i++){const piece=todo[i];
    while(!cancel?.()&&(current||pause?.()))await sleep(500);
    if(cancel?.())return out('cancelled');
    const now=settings();if(now.voice!==s.voice||now.speed!==s.speed||now.engine!=='kokoro')return out('the voice or speed changed');
-   if(!(await engineReady()))return out(settings().modelReady?'Kokoro could not load':'Kokoro is not on this device yet');
+   if(!(await engineReady().catch(()=>false)))return out(settings().modelReady?'Kokoro could not load':'Kokoro is not on this device yet');
+   if(!(await Clips.room()))return out('full');
    const key=clipKey(piece,s.voice,s.speed);
    if(Clips.recent.has(key))had++;
    else if(prepared.has(key)){try{await prepared.get(key).audio;}catch{}had++;}
    else{const p={key};p.audio=make(piece,s,{fixed});prepared.set(key,p);
-    try{await p.audio;made++;}catch(e){return out(cancel?.()?'cancelled':String(e?.message||e));}
+    try{await p.audio;made++;failed=0;}catch(e){if(cancel?.())return out('cancelled');if(++failed>=3)return out(String(e?.message||e));console.info('Read aloud: a piece was not made and is left for the next time.',e?.message||e);}
     finally{if(prepared.get(key)===p)prepared.delete(key);}}
    onProgress?.({made,had,left:todo.length-i-1});}
   try{navigator.storage?.persist?.();}catch{}
@@ -334,7 +411,7 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
   return texts.map(t=>{const ps=pieces(t);return ps.length>0&&ps.every(p=>have.has(clipKey(p,s.voice,s.speed)));});}
  const readyCount=async texts=>(await kept(texts)).filter(Boolean).length;
  /* Kokoro loaded, downloading it if it is not on the device (asked for by a tap: Prepare now). */
- async function load(onProgress){if(settings().engine!=='kokoro')return false;if(!Engine.ready())await Engine.load(onProgress);return Engine.ready();}
+ async function load(onProgress){if(settings().engine!=='kokoro')return false;if(!Engine.ready())await loadModel(onProgress);return Engine.ready();}
 
  /* The device's own voices, only those on the device (some browsers' voices are a cloud service). */
  function systemVoice(){
@@ -353,53 +430,87 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
 
  /* Read text aloud. Call it in the tap that asks for it (a phone plays sound only after a tap).
     onState(state, detail): 'ask' (detail: answer(true|false)), 'loading' (detail: 0..1), 'speaking', 'done', 'error' (detail: message).
-    Returns {stop(), done}: done settles when the reading ends, is stopped or fails. */
- function read(text,{onState}={}){
-  stop();const parts=pieces(text),job={stopped:false,sources:[],cancel:null};current=job;
+    pause: the break between sentences and lines, in seconds ({clause, sentence, line}), in place of the silence
+    Kokoro leaves around each piece; without it the pieces play as they were made.
+    live (review by voice): never wait long for a piece. One that is not kept is asked of the server (1.5 s at most);
+    then a phone reads the whole text with its own voice, and a computer makes it, or does the same when Kokoro
+    fails or takes over 12 s.
+    Returns {stop(), done}: done settles as soon as the reading ends, is stopped or fails, with {end: 'done',
+    'stopped' or 'error', why: 'cut' when the device cut the sound, message, voice}. */
+ function read(text,{onState,pause=null,live=false}={}){
+  stop();const parts=segments(text),job={stopped:false,sources:[],cancel:null,voice:'kokoro'};current=job;job.halted=new Promise(ok=>{job.wake=ok;});
   const tell=(state,detail)=>{if(!job.stopped||state==='done')try{onState?.(state,detail);}catch(e){console.warn('Read aloud',e);}};
+  const nap=ms=>Promise.race([sleep(ms),job.halted]);
   const ctx=canPlay()?context():null;
-  job.done=(async()=>{
+  /* Until the sound reaches a moment. Sound that stands still (an iPhone stops it for a call, or when the app was
+     left) is asked to go on; after about two seconds the reading ends instead of waiting for good (v0.9.150).
+     Counted by its own waits, not by the clock: a page that was frozen finds much time gone by. */
+  const until=async t=>{let at=ctx.currentTime,still=0,asked=0;
+   while(!job.stopped&&ctx.currentTime<t){const ms=Math.min(200,Math.max(8,(t-ctx.currentTime)*1000));await nap(ms);
+    if(ctx.currentTime>at){at=ctx.currentTime;still=0;asked=0;continue;}
+    still+=ms;if(still>=500*(asked+1)){asked++;try{ctx.resume?.()?.catch?.(()=>{});}catch{}}
+    if(still>=2500)throw Object.assign(new Error('the sound was cut off by this device'),{why:'cut'});}};
+  const work=(async()=>{
    if(!parts.length){tell('error','Nothing to read here.');return;}
    const s=settings();let use=s.engine==='system'||!ctx?'system':'kokoro';
    /* What is already kept plays at once, with no model at all; Kokoro is loaded (or asked for) only for a piece
       that is not. */
-   let missing=false;if(use==='kokoro')for(const p of parts){const k=clipKey(p,s.voice,s.speed);if(!prepared.has(k)&&!(await Clips.has(k))){missing=true;break;}}
+   const texts=new Map(parts.map(p=>[clipKey(p.text,s.voice,s.speed),p.text])),lacks=()=>[...texts.keys()].filter(k=>!prepared.has(k)&&!Clips.recent.has(k));
+   let missing=[];if(use==='kokoro'){await Clips.load([...texts.keys()]);missing=lacks();if(missing.length&&live&&!job.stopped)missing=await fetchNow(missing,texts,s,1500);}
    if(job.stopped)return;
-   if(use==='kokoro'&&missing&&!Engine.ready()&&!Engine.loading&&!s.modelReady){
+   if(missing.length&&live&&phone()&&await ownVoice())use='system';
+   if(job.stopped)return;
+   if(use==='kokoro'&&missing.length&&!Engine.ready()&&!Engine.loading&&!s.modelReady){
     const {mb}=await plan();if(job.stopped)return;
     const yes=await new Promise(answer=>{job.answer=answer;tell('ask',{answer,mb});});job.answer=null;if(job.stopped)return;if(!yes)use='system';}
    if(use==='system'){
     if(!hasSystem()||!systemVoice())throw new Error(hasSystem()?'This device has no English voice of its own installed.':'This browser cannot read aloud.');
-    return say(parts,job,tell);}
-   const t0=performance.now();let loadMs=0,end=0,first=0,made=0,work=0,fresh=0,kept=0,usedAhead=false,waits=0,waited=0;
-   const load=async()=>{if(Engine.ready())return;const t=performance.now();tell('loading',0);await Engine.load(v=>tell('loading',v));loadMs+=performance.now()-t;};
+    return say(parts.map(p=>p.text),job,tell);}
+   const t0=performance.now();let loadMs=0,end=0,first=0,made=0,spent=0,fresh=0,kept=0,usedAhead=false,waits=0,waited=0;
+   const load=async()=>{if(Engine.ready())return;const t=performance.now();tell('loading',0);await loadModel(v=>tell('loading',v));loadMs+=performance.now()-t;};
    for(let i=0;i<parts.length&&!job.stopped;i++){
-    while(!job.stopped&&end-ctx.currentTime>AHEAD_S)await sleep(200);
-    const t1=performance.now();let r=await find(parts[i],s);
+    if(end-ctx.currentTime>AHEAD_S)await until(end-AHEAD_S);if(job.stopped)break;
+    let r=await find(parts[i].text,s);
     if(r){kept++;if(i===0)usedAhead=true;}
-    else{await load();if(job.stopped)break;const t2=performance.now();r=await make(parts[i],s,{wait:false});work+=performance.now()-t2;fresh+=r.audio.length/r.rate;}
+    else{const t2=performance.now(),making=(async()=>{await load();return job.stopped?null:make(parts[i].text,s,{wait:false});})();
+     if(live){r=await Promise.race([making.catch(()=>null),nap(12000)]);
+      if(!r&&!job.stopped){if(!(await ownVoice()))throw new Error('the reading voice did not answer');if(end)await until(end);return say(parts.slice(i).map(p=>p.text),job,tell);}}
+     else r=await making;
+     if(job.stopped||!r)break;spent+=performance.now()-t2;fresh+=r.audio.length/r.rate;}
     if(job.stopped)break;
-    const buf=ctx.createBuffer(1,r.audio.length,r.rate);buf.copyToChannel(r.audio,0);made+=buf.duration;
+    const b=pause?PersonalOSKernel.voiceBounds(r.audio,r.rate):{start:0,end:r.audio.length},buf=ctx.createBuffer(1,Math.max(1,b.end-b.start),r.rate);buf.copyToChannel(r.audio.subarray(b.start,b.end),0);made+=buf.duration;
     const src=ctx.createBufferSource();src.buffer=buf;src.connect(ctx.destination);
     /* A wait: the sentence before had ended (by more than a breath) before this one was ready. */
-    const at=Math.max(end,ctx.currentTime+0.04);if(i>0&&at-end>0.12){waits++;waited+=at-end;}src.start(at);end=at+buf.duration;job.sources.push(src);
+    const due=i>0?end+(pause?.[parts[i-1].end]??0):0,at=Math.max(due,ctx.currentTime+0.03);if(i>0&&at-due>0.12){waits++;waited+=at-due;}src.start(at);end=at+buf.duration;job.sources.push(src);
     if(i===0){first=performance.now()-t0;tell('speaking');}}
    /* speed: seconds of speech made per second of work; below 1 the reading pauses between sentences. */
-   last={engine:'kokoro',device:Engine.device,pieces:parts.length,kept,firstMs:Math.round(first),loadMs:Math.round(loadMs),ahead:usedAhead,seconds:Math.round(made*10)/10,speed:work?Math.round(fresh*1000/work*100)/100:null,waits,waited:Math.round(waited*10)/10,at:Date.now()};
+   last={engine:'kokoro',device:Engine.device,pieces:parts.length,kept,firstMs:Math.round(first),loadMs:Math.round(loadMs),ahead:usedAhead,seconds:Math.round(made*10)/10,speed:spent?Math.round(fresh*1000/spent*100)/100:null,waits,waited:Math.round(waited*10)/10,at:Date.now()};
    save({lastReading:last});
-   while(!job.stopped&&ctx.currentTime<end-0.02)await sleep(Math.min(200,(end-ctx.currentTime)*1000));
-  })().then(()=>{if(current===job)current=null;if(!job.stopped)tell('done');},e=>{if(current===job)current=null;if(!job.stopped){job.stopped=true;tell('error',String(e?.message||e));}});
+   await until(end-0.02);
+  })();
+  /* A stop ends it at once, whatever it was waiting for (a tap in review by voice must not wait, v0.9.150). */
+  job.done=Promise.race([work.then(()=>job.stopped?'stopped':'done'),job.halted.then(()=>'stopped')]).then(how=>{if(current===job)current=null;if(how==='done')tell('done');return {end:how,voice:job.voice};},
+   e=>{if(current===job)current=null;const m=String(e?.message||e);if(!job.stopped){tell('error',m);halt(job);}return {end:'error',why:e?.why||'',message:m,voice:job.voice};});
+  work.catch(()=>{});
   return {stop:()=>halt(job),done:job.done};}
+ /* The device's own voices come a moment after they are first asked for (Safari): wait up to 400 ms. */
+ async function ownVoice(){if(!hasSystem())return null;for(let i=0;i<8&&!systemVoice();i++)await sleep(50);return systemVoice();}
+ /* An utterance whose end is never told (Safari after the app was left) does not hold the rest (v0.9.150). */
  function say(parts,job,tell){
-  const voice=systemVoice();return new Promise(done=>{let i=0;
-   job.cancel=()=>{try{speechSynthesis.cancel();}catch{}done();};
-   const next=()=>{if(job.stopped||i>=parts.length){last={engine:'system',voice:voice?.name,pieces:parts.length};return done();}
-    const u=new SpeechSynthesisUtterance(parts[i++]);u.voice=voice;u.lang=voice.lang;u.rate=settings().speed;u.onend=next;u.onerror=next;speechSynthesis.speak(u);if(i===1)tell('speaking');};
+  const voice=systemVoice();job.voice='system';return new Promise(done=>{let i=0,guard=0;
+   job.cancel=()=>{clearTimeout(guard);try{speechSynthesis.cancel();}catch{}done();};
+   const next=()=>{clearTimeout(guard);if(job.stopped||i>=parts.length){last={engine:'system',voice:voice?.name,pieces:parts.length};return done();}
+    const text=parts[i++],u=new SpeechSynthesisUtterance(text),rate=settings().speed||1;let over=false;const end=()=>{if(over)return;over=true;next();};
+    u.voice=voice;u.lang=voice.lang;u.rate=rate;u.onend=end;u.onerror=end;speechSynthesis.speak(u);guard=setTimeout(()=>{try{speechSynthesis.cancel();}catch{}end();},3000+text.length*130/rate);if(i===1)tell('speaking');};
    try{speechSynthesis.cancel();}catch{}next();});}
- function halt(job){if(!job||job.stopped)return;job.stopped=true;try{job.answer?.(false);}catch{}for(const s of job.sources){try{s.stop();}catch{}try{s.disconnect();}catch{}}job.cancel?.();if(current===job)current=null;}
+ function halt(job){if(!job||job.stopped)return;job.stopped=true;try{job.answer?.(false);}catch{}for(const s of job.sources){try{s.stop();}catch{}try{s.disconnect();}catch{}}job.cancel?.();if(current===job)current=null;job.wake();}
  function stop(){halt(current);}
  /* Speak and wait until it has been said (for features that talk and then listen). */
  const speak=(text,opts)=>read(text,opts).done;
+ /* Kokoro out of the memory until it is next needed (a phone starting a review by voice, which Whisper needs it for). */
+ function rest(){if(!current&&(Engine.worker||Engine.page))Engine.stop();}
+ /* Called in a tap: an iPhone lets the page use its own voice later only if it was used in one. */
+ function unlock(){try{if(hasSystem()){const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.getVoices();speechSynthesis.speak(u);}}catch{}}
 
  /* The text of a field: what is selected in it, else from the word at the cursor to the end (v0.9.141), else all of
     it (the cursor at the very start, or with nothing but spaces after it: just after typing). */
@@ -465,10 +576,12 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
   const pace=L.speed?`; speech is made at ${L.speed}× real time ${where}${L.waits?`, so it waited ${L.waits} time${L.waits===1?'':'s'} before a sentence (${L.waited} s in all)`:L.speed<1?', so it may wait before a sentence':''}`:'';
   return node('p',{class:'sp-muted','data-pos-speech-last':''},`Last reading: the first sound came after ${start}${pace}.`);}
 
- return Object.freeze({settings,save,settingsCard,read,speak,stop,textOf,selected,readsFrom,enabled,pieces,
+ return Object.freeze({settings,save,settingsCard,read,speak,stop,unlock,rest,preload,segments,
+  /* Is every piece of these texts in memory, ready to play at once? */
+  held:texts=>{const k=[...keysOf(texts).keys()];return k.every(x=>Clips.recent.has(x));},textOf,selected,readsFrom,enabled,pieces,
   get reading(){return !!current;},
   /* The last reading: which voice, how many pieces, and for Kokoro how long until the first sound. */
   get last(){return last;},
-  warm,webkit,stopNote,prepare,readyCount,kept,load,shareDown,shareUp,sharePrune,get signedIn(){return !!Share.auth();},get modelReady(){return Engine.ready()||!!settings().modelReady;},clipStats:()=>Clips.stats(),sweep:cap=>Clips.sweep(cap),
-  _test:{Clips,clipKey,Share,core,Engine,speakable,sentences,cut,systemVoice,plan,Store,fromCaret,get prepared(){return [...prepared.values()].pop()||null;}}});
+  warm,webkit,stopNote,prepare,readyCount,kept,load,planned:texts=>Clips.plan(keysOf(texts).keys()),compact:opts=>Clips.compact(opts),shareDown,shareUp,sharePrune,get signedIn(){return !!Share.auth();},get modelReady(){return Engine.ready()||!!settings().modelReady;},clipStats:()=>Clips.stats(),sweep:cap=>Clips.sweep(cap),
+  _test:{Clips,prepared_:prepared,soundOf,clipKey,Share,core,Engine,speakable,sentences,cut,systemVoice,plan,Store,fromCaret,get prepared(){return [...prepared.values()].pop()||null;}}});
 })();

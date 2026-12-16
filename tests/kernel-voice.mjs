@@ -1,6 +1,6 @@
 // Review by voice, the pure parts (src/kernel/voice.js): what is said for a card, the check, the ratings and
 // commands, the code word, and where speech starts and stops.
-import {voicePlain,voiceCard,voiceWords,voiceAlike,voiceMatch,voiceCommand,voiceEnd,voiceCodeHeard,voiceSegmenter,voiceResample,voiceBack,voicePhrases,voicePlan,VOICE_VERDICTS,voiceClipPack,voiceClipUnpack} from '../src/kernel/voice.js';
+import {voicePlain,voiceCard,voiceWords,voiceAlike,voiceMatch,voiceCommand,voiceEnd,voiceCodeHeard,voiceSegmenter,voiceResample,voiceBack,voicePhrases,voicePlan,VOICE_VERDICTS,voiceClipPack,voiceClipUnpack, voiceReadAgain, voiceBounds, voiceClipInfo } from '../src/kernel/voice.js';
 import {ankiTiming} from '../src/kernel/anki.js';
 const results=[];const check=(name,ok,detail='')=>{results.push(!!ok);if(!ok||process.env.VERBOSE)console.log((ok?'PASS ':'FAIL ')+name+(ok?'':'\n  '+detail));};
 const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b),show=x=>JSON.stringify(x);
@@ -93,7 +93,7 @@ check('a shorter pause (a rating) cuts at 450 ms',got.length===2&&seg.silenceMs=
 // 7. What is read after the answer, and the fixed phrases.
 c=voiceCard('The {{c1::mitochondria}} makes ATP.',1,'Inner membrane');
 check('read back: the sentence, the answer, or the sentence and the extra',eq([voiceBack(c),voiceBack(c,'answer'),voiceBack(c,'extra')],['The mitochondria makes ATP.','mitochondria.','The mitochondria makes ATP.\nInner membrane']));
-check('fixed phrases: the short cue, the first instructions with the code word and the tap',voicePhrases('over').start==='Review by voice.'&&voicePhrases('over').intro.includes('say “over”, or tap the screen')&&VOICE_VERDICTS.right==='Right.');
+check('fixed phrases: the first instructions, with the code word, the tap and read again',voicePhrases('over').intro.includes('say “over”, or tap the screen')&&/“read again”/.test(voicePhrases('over').intro)&&VOICE_VERDICTS.right==='Right.');
 
 // 8. What to make ahead: every top-level deck's due cards, today then tomorrow, each once.
 {const crt=Date.UTC(2026,0,1,9)/1000,meta={crt,creationOffset:new Date(crt*1000).getTimezoneOffset(),rollover:4},now=new Date(2026,11,6,8).getTime(),day=ankiTiming(meta.crt,meta.creationOffset,now,4).daysElapsed;
@@ -122,6 +122,22 @@ check('fixed phrases: the short cue, the first instructions with the code word a
  check('not a clip, or cut short: null',voiceClipUnpack(new Uint8Array([1,2,3]))===null&&voiceClipUnpack(packed.slice(0,100))===null);
  if(process.env.VERBOSE)console.log('  ADPCM SNR '+snr.toFixed(1)+' dB');}
 
+// 10. Read again (v0.9.150): asked for in the last words said; "again" alone stays a rating.
+check('"read again" and the ways it is said and heard',['Read again.','Red again','reed again','Read it again, please.','read the question again. Thank you.','hmm, mitochondria, no wait, read again','say that again','Repeat.','repeat that','Re-read.'].every(voiceReadAgain));
+check('not "read again": a rating, a thought, nothing',!['Again.','again please','a gain','Good.','Hard.','I read that book','read','try that again later','',null].some(voiceReadAgain));
+check('while rating: "read again" repeats, "again" rates',eq([voiceCommand('Read again.'),voiceCommand('Red again'),voiceCommand('Again.'),voiceCommand('again please')].map(x=>x&&x.kind+x.value),['repeat0','repeat0','rate1','rate1']));
+check('"read again" where repeating is not allowed is no rating either',voiceCommand('read again',['rate'])===null);
+
+// 11. A card whose question is only a picture has nothing to say: look.
+check('a picture alone asks to look; words, or a hint, are said',eq(['{{c1::donkey}}<br>{{c2::<img src="a.jpg">}}|1','{{c1::donkey}}<br>{{c2::<img src="a.jpg">}}|2','<img src="a.jpg"> This is a {{c1::donkey}}|1','{{c1::donkey::animal}} <img src="a.jpg">|1','{{c1::Kigali}}|1'].map(x=>{const [t,n]=x.split('|');return voiceCard(t,+n).look;}),[true,false,false,false,false]));
+
+// 12. The silence around a piece is found, a faint ending is kept, a silent piece is left whole (v0.9.150).
+{const R=24000,a=new Float32Array(R*2);for(let i=R*0.3;i<R*1.2;i++)a[i]=0.3*Math.sin(i/9);for(let i=R*1.2;i<R*1.35;i++)a[i]=0.012*Math.sin(i/2);for(let i=0;i<a.length;i++)a[i]+=0.0004*Math.sin(i*1.7);
+ const b=voiceBounds(a,R);
+ check('the voice found in its silence',b.start>=R*0.26&&b.start<=R*0.3,show(b));check('a faint last sound is kept, the silence after it is not',b.end>=R*1.35&&b.end<=R*1.46,show(b));
+ check('a piece with no sound is kept whole',eq(voiceBounds(new Float32Array(500),R),{start:0,end:500}));
+ const clip=voiceClipPack(Int16Array.from(a,x=>Math.round(x*32767)),R);check('a clip says its rate and length without being unpacked',eq(voiceClipInfo(clip),{rate:R,samples:a.length})&&voiceClipInfo(clip.slice(0,50))===null);}
+
 const failed=results.filter(x=>!x).length;
-console.log(failed?`FAIL kernel-voice: ${failed} of ${results.length}`:`PASS kernel-voice: ${results.length} checks (card text, the check, ratings and commands, the code word, pauses, what to make ahead, clips between devices)`);
+console.log(failed?`FAIL kernel-voice: ${failed} of ${results.length}`:`PASS kernel-voice: ${results.length} checks (card text, the check, ratings and commands, the code word, pauses, what to make ahead, clips between devices, read again, pictures, the silence around a piece)`);
 process.exit(failed?1:0);

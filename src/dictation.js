@@ -114,9 +114,9 @@ const PersonalOSDictation=window.PersonalOSDictation=(()=>{
  /* Whisper large on the owner's computer: whisper.cpp's server (or any server with the same API). */
  async function reachable(base,ms=2500){const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);
   try{await fetch(base+'/',{mode:'no-cors',cache:'no-store',signal:c.signal});return true;}catch{return false;}finally{clearTimeout(t);}}
- async function onLaptop(base,audio,language){
+ async function onLaptop(base,audio,language,ms){
   const form=new FormData();form.append('file',wav(audio),'speech.wav');form.append('model','whisper-1');form.append('response_format','json');form.append('temperature','0');if(language)form.append('language',language);
-  const r=await fetch(base+'/v1/audio/transcriptions',{method:'POST',body:form});
+  const r=await fetch(base+'/v1/audio/transcriptions',{method:'POST',body:form,signal:ms?AbortSignal.timeout(ms):undefined});
   if(!r.ok)throw new Error(`your computer answered ${r.status}`);
   const j=await r.json().catch(()=>null);if(!j||typeof j.text!=='string')throw new Error('your computer sent no words back');
   return clean(j.text);}
@@ -299,21 +299,29 @@ const PersonalOSDictation=window.PersonalOSDictation=(()=>{
   if(job&&['reading','voice-ask','said','error'].includes(job.state))job.reader=mine;}
 
  /* Words from sound (16 kHz, one channel) for other features: review by voice (src/voice-review.js).
-    The same order as the microphone: the computer when it answers (checked once a minute, not for every
-    piece), else this page's model. ask(mb) is called before that model's first download; without a yes,
+    The same order as the microphone: the computer when it answers (looked for once a minute, while the last
+    answer is used, so a word never waits for the look; v0.9.150), else this page's model. ask(mb) is called before that model's first download; without a yes,
     no download. language: 'en' and so on, or nothing to detect it. Returns {text, where}. */
  let reach={base:'',ok:false,at:0};
+ const look=base=>reachable(base,1500).then(ok=>{reach={base,ok,at:Date.now()};return ok;});
+ /* Before the first word (review by voice starts): the computer looked for, or this device's model loaded if it was
+    downloaded before, so the first "final answer" does not wait for it (v0.9.150). Never a download. */
+ async function prewarm(){const s=settings(),base=laptop();if(s.engine==='off')return;
+  if(s.engine!=='device'&&base&&await look(base))return;
+  if(s.engine!=='laptop'&&s.modelReady&&!Engine.worker&&!Engine.page)await(loadingNow??=Engine.load().finally(()=>{loadingNow=null;}));}
+ let loadingNow=null;
  async function transcribe(audio,{ask,language}={}){
   const s=settings(),base=laptop();
   if(s.engine==='off')throw new Error('Voice to text is off (Spirit › Settings › Voice to text)');
   if(!heard(audio))return {text:'',where:'none'};
   let why='';
   if(s.engine!=='device'&&base){
-   if(reach.base!==base||Date.now()-reach.at>60000)reach={base,ok:await reachable(base,1500),at:Date.now()};
-   if(reach.ok){try{return {text:await onLaptop(base,audio,language),where:'laptop'};}catch(e){why=e.message;reach.ok=false;}}else why='your computer cannot be reached';
+   if(reach.base!==base||!reach.at)await look(base);else if(Date.now()-reach.at>60000){reach.at=Date.now();look(base);}
+   if(reach.ok){try{return {text:await onLaptop(base,audio,language,8000),where:'laptop'};}catch(e){why=e?.name==='TimeoutError'?'your computer did not answer':e.message;reach.ok=false;}}else why='your computer cannot be reached';
    if(s.engine==='laptop')throw new Error(why);}
   else if(s.engine==='laptop')throw new Error('No computer is set up for voice to text (Spirit › Settings › Voice to text)');
   if(!Engine.worker&&!Engine.page&&!settings().modelReady){if(!ask||!(await ask(MODEL_MB)))throw new Error('Whisper is not on this device yet');}
+  if(loadingNow)await loadingNow.catch(()=>{});
   if(!Engine.worker&&!Engine.page)await Engine.load();
   const r=await Engine.run(audio,language?{language}:null);return {text:clean(r.text),where:'device',language:r.language};}
 
@@ -405,7 +413,7 @@ tailscale serve --bg --https=8443 8178
 # For the full large-v3, download ggml-large-v3.bin instead (slower).
 # This page's origin, if your server asks: ${origin}`)));}
 
- return Object.freeze({settings,save,settingsCard,writable,transcribe,stopNote,refresh:()=>{if(!job)show();},
+ return Object.freeze({settings,save,settingsCard,writable,transcribe,prewarm,stopNote,refresh:()=>{if(!job)show();},
   get state(){return job?.state||(root&&!root.hidden?'idle':'hidden');},
   /* The last words written: where, and for this device's model the language it heard and how long it took. */
   get last(){return last;},
