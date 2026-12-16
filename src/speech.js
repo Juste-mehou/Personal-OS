@@ -153,8 +153,9 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
    return new Promise((ok,no)=>{const id=++this.seq;this.calls.set(id,{ok,no,progress});this.worker.postMessage({id,op,args});});},
   ready(){return !!(this.worker||this.page)&&!this.loading;},
   /* How long one piece may take before the voice is taken for stuck (v0.9.150): a graphics chip lost when the computer
-     slept never answers, and everything after it, the cards prepared ahead included, waited for good. */
-  get limitMs(){return lab()?.limitMs??(this.device==='webgpu'?60e3:240e3);},
+     slept never answers, and everything after it, the cards prepared ahead included, waited for good. Four minutes
+     everywhere (v0.9.151): the owner's laptop took up to 42 s for one sentence on its graphics chip. */
+  get limitMs(){return lab()?.limitMs??240e3;},
   load(progress){if(this.ready())return Promise.resolve(this.device);
    this.loading??=(async()=>{const {gpu}=await plan();this.start();const L=lab()||{},plain=webkit()||!!L.plain,args=[{libUrl:L.libUrl||LIB,phonemizerUrl:L.phonemizerUrl||PHONEMIZER,model:L.model||MODEL,lab:L,gpu:gpu&&!plain,plain}],inWorker=!!this.worker;
     try{localStorage.setItem(MARK,JSON.stringify({at:Date.now(),plain}));}catch{}
@@ -209,7 +210,7 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
     once a minute, so packing 2,773 clips would have taken two days in the tab the owner leaves open (v0.9.151). */
  const breathe=()=>new Promise(ok=>{const c=new MessageChannel();c.port1.onmessage=()=>{c.port1.close();ok();};c.port2.postMessage(0);});
  const RECENT_BYTES=16e6;
- const Clips={db:null,recent:new Map(),recentBytes:0,total:null,rank:new Map(),
+ const Clips={db:null,recent:new Map(),recentBytes:0,total:null,rank:new Map(),unsent:new Set(),
   open(){return this.db??=new Promise((ok,no)=>{if(typeof indexedDB==='undefined')return no(new Error('no IndexedDB'));const r=indexedDB.open('personal-os-speech',1);
    r.onupgradeneeded=()=>{const st=r.result.createObjectStore('clips',{keyPath:'key'});st.createIndex('usedAt','usedAt');};
    r.onsuccess=()=>{const db=r.result,lost=()=>{this.db=null;};db.onclose=lost;db.onversionchange=()=>{db.close();lost();};ok(db);};r.onerror=()=>no(r.error);}).catch(e=>{this.db=null;throw e;});},
@@ -234,15 +235,15 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
   async peek(key){return this.recent.get(key)||await this.tx('readonly',(st,set)=>{const r=st.get(key);r.onsuccess=()=>set(r.result||null);}).catch(()=>null);},
   remember(c){this.forget(c.key);this.recent.set(c.key,c);this.recentBytes+=c.bytes||0;while(this.recentBytes>RECENT_BYTES&&this.recent.size>48)this.forget(this.recent.keys().next().value);},
   forget(key){const c=this.recent.get(key);if(!c)return;this.recent.delete(key);this.recentBytes-=c.bytes||0;},
-  async put(c){this.remember(c);await this.tx('readwrite',st=>{st.put(c);}).catch(()=>{});if(this.total!=null)this.total+=c.bytes;this.added=(this.added||0)+c.bytes;if(this.added>20e6){this.added=0;this.sweep().catch(()=>{});}},
+  async put(c){this.remember(c);c.shared?this.unsent.delete(c.key):this.unsent.add(c.key);await this.tx('readwrite',st=>{st.put(c);}).catch(()=>{});if(this.total!=null)this.total+=c.bytes;this.added=(this.added||0)+c.bytes;if(this.added>20e6){this.added=0;this.sweep().catch(()=>{});}},
   /* Every clip's size and age, read once over the whole store. A clip the browser can no longer read comes back
      empty (16 of 2,773 on the owner's laptop, 2026-12-16): the first one used to end the pass, so nothing was ever
      swept there (1.3 GB) and its card counted as ready with nothing to play. It is deleted, and made or taken again. */
   async scan(){let list=[],broken=[];
    await this.tx('readonly',st=>{list=[];broken=[];const r=st.openCursor();r.onsuccess=()=>{const c=r.result;if(!c)return;const v=c.value;
-    if(v&&(v.data||v.pcm))list.push({key:v.key,usedAt:v.usedAt||0,bytes:v.bytes||0,fixed:!!v.fixed});else broken.push(c.primaryKey);c.continue();};});
+    if(v&&(v.data||v.pcm))list.push({key:v.key,usedAt:v.usedAt||0,bytes:v.bytes||0,fixed:!!v.fixed,shared:!!v.shared});else broken.push(c.primaryKey);c.continue();};});
    if(broken.length){await this.tx('readwrite',st=>{for(const k of broken)st.delete(k);});for(const k of broken)this.forget(k);console.info('Read aloud: '+broken.length+' kept clips could not be read and were removed.');}
-   this.total=list.reduce((n,c)=>n+c.bytes,0);return list;},
+   this.total=list.reduce((n,c)=>n+c.bytes,0);this.unsent=new Set(list.filter(c=>!c.shared).map(c=>c.key));return list;},
   /* Once per page, before the store is trusted to say what it has. */
   mend(){return this.mended??=this.scan().catch(()=>null);},
   async keys(){await this.mend();return new Set(await this.tx('readonly',(st,set)=>{const r=st.getAllKeys();r.onsuccess=()=>set(r.result);}).catch(()=>[]));},
@@ -266,7 +267,7 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
     await this.tx('readwrite',st=>{st.put(next);});if(this.total!=null)this.total+=next.bytes-(c.bytes||0);if(this.recent.has(key))this.remember(next);n++;await breathe();}
    return {packed:n,done:true};},
   /* Changed in place: kept for good from now on (a phrase every session says), or sent to the other devices. */
-  async mark(keys,patch){await this.tx('readwrite',st=>{for(const k of keys){const r=st.get(k);r.onsuccess=()=>{if(r.result&&Object.entries(patch).some(([f,v])=>r.result[f]!==v))st.put({...r.result,...patch});};}}).catch(()=>{});for(const k of keys){const c=this.recent.get(k);if(c)Object.assign(c,patch);}},
+  async mark(keys,patch){await this.tx('readwrite',st=>{for(const k of keys){const r=st.get(k);r.onsuccess=()=>{if(r.result&&Object.entries(patch).some(([f,v])=>r.result[f]!==v))st.put({...r.result,...patch});};}}).catch(()=>{});for(const k of keys){const c=this.recent.get(k);if(c)Object.assign(c,patch);if('shared' in patch)this.unsent[patch.shared?'delete':'add'](k);}},
   async fix(keys){return this.mark(keys,{fixed:true});},
   async clear(){this.recent.clear();this.recentBytes=0;this.total=0;await this.tx('readwrite',st=>{st.clear();}).catch(()=>{});}};
  /* A piece as sound, from wherever it is ready: being made ahead, the store, or (make) made now and kept. */
@@ -328,20 +329,19 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
   catch(e){out.stopped=e.why||String(e?.message||e);}
   return out;}
  /* What this device made for these texts and has not sent: sent ({sent, stopped}). A piece the server already has
-    counts as sent. It waits while pause() is true (v0.9.138: reading every kept piece is work the owner
-    would feel while using the OS). */
+    counts as sent. It waits while pause() is true (v0.9.138). Which pieces are not sent is known without reading
+    them all (v0.9.151), and those sent are noted even when a later one fails. */
  async function shareUp(texts,{cancel,pause}={}){
   const want=keysOf(texts),out={sent:0,stopped:null},hold=async()=>{while(!cancel?.()&&pause?.())await sleep(500);};
   try{if(!Share.auth())throw Object.assign(new Error('not signed in'),{why:'signed-out'});
-   const local=[];for(const key of want.keys()){await hold();if(cancel?.())break;const c=await Clips.peek(key);if(c&&!c.shared&&(c.data||c.pcm))local.push(key);}
+   await Clips.mend();await hold();const local=[...want.keys()].filter(k=>Clips.unsent.has(k));
    if(!local.length||cancel?.())return cancel?.()?{...out,stopped:'cancelled'}:out;
    const server=await Share.list(),done=[];
-   await pool(local,3,async key=>{await hold();if(cancel?.())return;const c=await Clips.peek(key);if(!c)return;
+   try{await pool(local,3,async key=>{await hold();if(cancel?.())return;const c=await Clips.peek(key);if(!c)return;
     if(!server.has(c.key)){const body=c.format==='ima4'?c.data:pack(new Int16Array(c.pcm),c.rate);
      const r=await Share.call('object/'+BUCKET+'/'+Share.path(c.key),{method:'POST',headers:{'Content-Type':'application/octet-stream','x-upsert':'false'},body:new Blob([body],{type:'application/octet-stream'})});
      if(!r.ok&&r.status!==409&&!(r.status===400&&/exist|duplicate/i.test(await r.clone().text().catch(()=>''))))throw await Share.fail(r);out.sent++;}
-    done.push(c.key);});
-   await Clips.mark(done,{shared:true});if(cancel?.())out.stopped='cancelled';}
+    done.push(c.key);});}finally{if(done.length)await Clips.mark(done,{shared:true});}if(cancel?.())out.stopped='cancelled';}
   catch(e){out.stopped=e.why||String(e?.message||e);}
   return out;}
  /* Pieces on the server no longer planned, and older than two days: deleted ({deleted, stopped}). */
@@ -392,9 +392,10 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
     review, a hidden page on a phone); a piece already being made is finished first. A piece being made is one
     a reading of the same words waits for, not makes again. Never downloads: without Kokoro on the device it
     stops with why. A piece that fails is left for the next run and the others go on (v0.9.150: one bad piece used to
-    end every run at the same place); three in a row end it. Returns {made, had, pieces, stopped}. limit (characters): only the pieces up to it, in order
+    end every run at the same place); three in a row end it. With batch, it
+    returns after that many are made (stopped 'batch'), to be called again. Returns {made, had, pieces, stopped}. limit (characters): only the pieces up to it, in order
     (an editor's text from the cursor, v0.9.141). */
- async function prepare(texts,{pause,fixed=false,onProgress,cancel,limit=Infinity}={}){
+ async function prepare(texts,{pause,fixed=false,onProgress,cancel,limit=Infinity,batch=Infinity}={}){
   const s=settings(),todo=[],mark=[];let had=0,made=0,chars=0;
   if(s.engine!=='kokoro')return {made,had,pieces:0,stopped:'reading is set to another voice'};
   const have=await Clips.keys(),seen=new Set();
@@ -415,7 +416,7 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
    else{const p={key};p.audio=make(piece,s,{fixed});prepared.set(key,p);
     try{await p.audio;made++;failed=0;}catch(e){if(cancel?.())return out('cancelled');if(++failed>=3)return out(String(e?.message||e));console.info('Read aloud: a piece was not made and is left for the next time.',e?.message||e);}
     finally{if(prepared.get(key)===p)prepared.delete(key);}}
-   onProgress?.({made,had,left:todo.length-i-1});}
+   onProgress?.({made,had,left:todo.length-i-1});if(made>=batch&&i<todo.length-1)return out('batch');}
   try{navigator.storage?.persist?.();}catch{}
   return out(null);}
  /* Which of these texts are wholly kept (every piece, in the current voice and speed), and how many. */

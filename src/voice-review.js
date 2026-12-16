@@ -369,7 +369,9 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
      minute after they stop; taking does not wait (a phone needs it before a session, and it is light).
      Start during a run that waits makes that run go on while the owner works.
      During a session (v0.9.150) it only takes, this session's cards first: a review started right after the app
-     opened used to keep everything from coming until it ended. */
+     opened used to keep everything from coming until it ended.
+     What is made is sent as it goes, twenty pieces at a time (v0.9.151): sent only at the end, a tab that Chrome put to
+     sleep, or a computer closed, half-way had given the phone nothing. */
   async start({tap=false}={}){
    if(!this.takes()||run&&tap)return false;
    if(this.job){if(!tap||this.job.tap&&!this.job.cancelled)return false;
@@ -390,20 +392,25 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
      const d=await S().shareDown(texts,{cancel:opts.cancel,onProgress:p=>{this.state={taking:p.got};this.paint();}});
      this.share={...this.share,got:(full?this.share?.got||0:0)+d.got,matched:d.matched,at:Date.now(),setup:d.stopped==='needs-setup',other:d.onServer>=20&&d.matched===0,newest:d.newest||this.share?.newest||0};full=d.stopped==='full';
      if(d.got)this.counts=await this.count().catch(()=>this.counts);};
+   let sent=0;const send=async()=>{if(run||phone()||!S().signedIn||job.cancelled)return null;this.state={...this.state,sending:true};this.paint();
+     const u=await S().shareUp(texts,{cancel:opts.cancel,pause:opts.pause});sent+=u.sent||0;this.share={...this.share,sent,upAt:Date.now(),setup:u.sent||u.stopped?u.stopped==='needs-setup':!!this.share?.setup};
+     this.state={...this.state,sending:false};return u;};
    try{
     if(S().signedIn&&!document.hidden)await take();
     /* Once: what was kept as 16-bit sound takes a quarter of the room (v0.9.150); then what did not fit is taken. */
     if(!run&&!job.cancelled&&!packed()){this.state={packing:true};this.paint();
      const p=await S().compact({cancel:()=>job.cancelled||!!run,pause:phone()?null:opts.pause}).catch(()=>({done:false}));if(p.done)try{localStorage.setItem(PACKED,'1');}catch{}
      if(full&&p.packed&&!job.cancelled)await take();}
+    /* What an earlier run made and could not send. */
+    await send();
     const mayMake=!run&&(job.tap||this.usable()&&!this.blocked()&&(!phone()||S().modelReady));
     if(mayMake&&!job.cancelled&&(job.tap||this.missing())){job.making=true;
      if(job.tap&&!S().modelReady){this.state={loading:0};this.paint();await S().load(v=>{this.state={loading:v||0};this.paint();});}
      this.state={left:null,made:0};this.paint();
      let r=await S().prepare(this.fixed(),{...opts,fixed:true});made=r.made;
-     if(!r.stopped){r=await S().prepare(texts,opts);made+=r.made;}stopped=r.stopped==='cancelled'?null:r.stopped;}
-    if(!run&&!phone()&&S().signedIn&&!job.cancelled){this.state={sending:true};this.paint();
-     const u=await S().shareUp(texts,{cancel:opts.cancel,pause:opts.pause});this.share={...this.share,sent:(u.sent||0),setup:u.stopped==='needs-setup',upAt:Date.now()};
+     if(!r.stopped)for(;;){const before=made;r=await S().prepare(texts,{...opts,batch:lab()?.prepBatch??20,onProgress:p=>opts.onProgress({...p,made:before+p.made})});made+=r.made;if(r.stopped!=='batch')break;await send();}
+     stopped=r.stopped==='cancelled'?null:r.stopped;}
+    const u=await send();if(u){
      /* Once a day: pieces no longer planned, older than two days, deleted from the server. */
      const day=new Date().toDateString();if(!u.stopped&&localStorage.getItem('pos:voice-share:pruned')!==day){await S().sharePrune(texts);try{localStorage.setItem('pos:voice-share:pruned',day);}catch{}}}
     this.last={at:Date.now(),made,stopped};}
@@ -442,6 +449,9 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
    else if(this.paused){
     kids.push(el('span',{class:'vr-ready-doing',text:`Paused until ${new Date(this.pausedUntil).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})}, then it goes on by itself.`}));acts.append(go());}
    else{const sh=this.share;
+    /* Chrome put this tab to sleep while it was behind others (Memory Saver): nothing ran meanwhile, and only the owner
+       can tell Chrome not to (v0.9.151). */
+    if(!phone()&&document.wasDiscarded)kids.push(el('span',{class:'vr-ready-doing vr-ready-warn',text:'Chrome had put this tab to sleep, so no voice was prepared meanwhile. To keep it awake, pin the tab: right-click it, then Pin.'}));
     if(sh?.setup)kids.push(el('span',{class:'vr-ready-doing',text:'To share with your phone, the server needs migration 049 (supabase/migrations/049_voice_clips.sql).'}));
     else if(sh?.other)kids.push(el('span',{class:'vr-ready-doing',text:'Your other device prepared with another voice, speed or read-back: make them the same (Spirit › Settings › Read aloud and Review by voice) to use its work.'}));
     else if(sh?.got&&Date.now()-sh.at<36e5)kids.push(el('span',{class:'vr-ready-doing',text:`${sh.got} ${sh.got===1?'piece':'pieces'} of speech came from your ${phone()?'computer':'other device'}.`}));
@@ -474,7 +484,7 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
    el('p',{class:'sp-muted',text:'In the Anki tab, study a deck and press 🎧 Voice (or V). The question is read; think for as long as you like, then say the code word or tap the screen; the answer is read; then say again, hard, good, or easy, or press it: the voice stops and goes on to the next card at once. Say “read again”, or press ↻ Read again (or R), to hear it once more. Nothing checks your answer: you know whether you knew it. The small dot at the card’s corner is filled when the card’s voice is ready on this device. Whisper listens for the code word and the rating (your computer first), Kokoro reads; nothing leaves your devices.'}),
    label('Code word that ends your answer',code,'Something you would never say while thinking. Pauses never end it; a tap on the screen does.'),
    label('After your answer, read',readBack),label('Pause between sentences and lines',breaks),label('You speak in',lang,'English is surer for the code word and the ratings; detection can mistake a short phrase for another language.'),
-   label('Prepare the cards due today and in the next two days',prep,'Each card is said once and kept on the device, so it plays at once. A computer prepares by itself while the OS is open, in front or behind other windows, and you are not using it: it waits at your first key, click or tap, and goes on a minute after your last. A phone takes what the computer made. Start (now, even while you work) and Pause (for an hour) are under the decks.'));}
+   label('Prepare the cards due today and in the next two days',prep,'Each card is said once and kept on the device, so it plays at once. A computer prepares by itself while the OS is open, in front or behind other windows, and you are not using it: it waits at your first key, click or tap, and goes on a minute after your last. Chrome can put a tab behind others to sleep: pin the OS’s tab (right-click, Pin) to keep it going. A phone takes what the computer made. Start (now, even while you work) and Pause (for an hour) are under the decks.'));}
 
  return Object.freeze({settings,save,settingsCard,start,stop:()=>end(),toggle:()=>run?end():start(),strip:stripNode,again,changed:watch,mark:card=>Mark.make(card),
   get active(){return !!run;},readyLine:()=>Prep.node(),prep:Prep,get state(){return run?{stage:run.stage,step:run.step,said:run.said,speaking:run.speaking,asleep:run.asleep,question:run.question?.message||null}:null;},

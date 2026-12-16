@@ -1210,7 +1210,7 @@ Premises:
 4. **The thumb and the voice are one control.** The Anki screen tells the voice each time it draws (`changed`); what is being said stops there and the next thing is said (a stop settles a reading at once). A tap on the card means "go on": during or after the question, the answer; during the answer, quiet, so the rating can be said. Show answer during the question reads the answer. The commit of an answer waits 0.9 s during a review, so the next question starts before it.
 5. **Read again**: ↻ in the strip, R, or the words ("read again", "read it again", "repeat", also "red again"; `voiceReadAgain`), the question while answering and the answer while rating. "Again" alone stays the rating.
 6. **A card is always read, or the strip says why.** In a review (`live`), a piece that is not here is asked of the server (1.5 s at most); then a phone uses its own built-in voice rather than run Kokoro beside Whisper, and a computer makes it (its own voice after 12 s). Sound that stands still is asked to go on, and after 2.5 s the review opens the sound and the microphone again; if the phone keeps the sound shut, the strip says "Sound paused. Tap anywhere to go on.", and any tap opens it and reads the card again. Coming back to the app does the same by itself. A lost connection to the storage (WebKit does this to pages left in the background) is opened again. Without the microphone the cards are still read.
-7. **Nothing waits for good on a computer either**: a piece that gets no answer (60 s on a graphics chip, 4 minutes on a processor), or a model that stops loading, ends that piece only; it is made the next time.
+7. **Nothing waits for good on a computer either**: a piece that gets no answer (4 minutes; on a graphics chip 60 s until v0.9.151), or a model that stops loading, ends that piece only; it is made the next time.
 
 The screen. A small dot at the card's corner (`.vr-mark`): filled, this card's question and answer are on this device; hollow, not; pulsing, being fetched. It shows in any review, voice on or off; an image card has none. The strip sits above the answer buttons, near the thumb, keeps its height and its buttons whatever it says, so the ratings do not move under the finger. On a phone a review has the screen to itself (the Anki title and tabs are hidden; Decks goes back), and Show answer and the ratings share one place at the bottom. The line under the decks says when the computer has been quiet for more than 20 hours while cards due today have no speech, and since when a device is paused.
 
@@ -1234,9 +1234,15 @@ Premises:
 3. **The plan is what will be asked**: today, tomorrow and the day after, each next day as if the days before it had been done, so each brings its own new cards within the deck's limits. With the real collection: 708, 122 and 71 cards, about 25 MB more than before.
 4. **The store answers for what it has**: once per page every clip is looked at (`scan`), and one that cannot be read is removed, then made or taken again.
 
+5. **What is made is the phone's at once.** What an earlier run could not send goes first, then every twenty pieces as they are made (`batch`), not only at the end. Seen the same morning: the laptop, un-paused, packed its store and made 14 pieces, then its tab stopped before sending any.
+
+Chrome's Memory Saver puts tabs behind others to sleep, and a page cannot refuse it (that morning a second tab of the OS was asleep within minutes). Chrome leaves alone a pinned tab, usually, and always a site on its list "Always keep these sites active" (chrome://settings/performance). A tab that had been put to sleep (`document.wasDiscarded`) says so on the line under the decks, with how to pin it.
+
+A piece took 2 to 42 s on the laptop's graphics chip, so the time after which the voice is taken for stuck is now four minutes there too (it was one, v0.9.150).
+
 The line under the decks counts the three days and says until when it is paused; a phone whose computer has been quiet says to leave the OS open there. Unchanged: it waits while the owner uses the OS and goes on a minute after (§11.38), and it needs the OS open and the computer awake.
 
-Not covered: Chrome's own Memory Saver can put a tab to sleep, and Energy Saver can freeze a busy hidden one on battery; nothing runs in it then. Tests: `tests/voice-prep-browser.cjs` (a Pause that ends by itself; an old Pause, Anki never opened, the tab hidden and its timers slowed), `tests/voice-keep-browser.cjs` (a clip that cannot be read), `tests/kernel-voice.mjs` (77 checks).
+Not covered: on battery, Chrome's Energy Saver can freeze a busy hidden tab. Tests: `tests/voice-share-browser.cjs` (sent as it goes, the tab put to sleep), `tests/voice-prep-browser.cjs` (a Pause that ends by itself; an old Pause, Anki never opened, the tab hidden and its timers slowed), `tests/voice-keep-browser.cjs` (a clip that cannot be read), `tests/kernel-voice.mjs` (77 checks).
 
 ## 12. Interface
 

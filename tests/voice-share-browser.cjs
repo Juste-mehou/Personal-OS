@@ -6,7 +6,8 @@
 // plays everything at once: no download question, Kokoro neither loaded nor run. (4) The phone set to another
 // speed takes nothing, and says why. (5) Pieces no longer planned and older than two days are deleted from the
 // server, once a day. (6) Without the bucket (migration 049 not applied) the computer says so. (7) Signed out:
-// nothing is sent.
+// nothing is sent. (8) Sent as it is made (v0.9.151): a computer stopped half-way has already given the phone what it
+// made, and the next run first sends what is left. A tab that Chrome had put to sleep says so.
 const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');
 const app='file://'+path.resolve(__dirname,'../dist/test.html');
 const URL_='https://fixture.supabase.co',OWNER='11111111-1111-4111-8111-111111111111';
@@ -128,5 +129,20 @@ async function storage(route){
   await c.page.getByRole('button',{name:'Anki',exact:true}).click();await c.until(/today 2 of 2 cards/);await c.page.waitForFunction(()=>!PersonalOSVoiceReview.prep.job);
   assert.equal(server.requests.length,n,'no request to the server');assert.deepEqual(c.errors,[]);await c.ctx.close();
   console.log('PASS signed out: prepared here, nothing sent');
+
+  /* (8) Stopped half-way. */
+  server.objects.clear();c=await open(laptop,{kokoro:true,lab:{prepBatch:2}});
+  await c.page.evaluate(()=>{const E=PersonalOSSpeech._test.Engine,run=E.run;let n=0;E.run=async text=>{if(/ATP|heart|blank/.test(text)&&++n>3)await new Promise(r=>{window.__go=r;});return run(text);};
+   PersonalOSVoiceReview.prep.tick();});
+  await c.page.waitForFunction(()=>window.__go,null,{timeout:15000});const half=server.objects.size,have=await c.page.evaluate(()=>__made.length);
+  assert.ok(half>=have-1&&half>=2,'sent while the rest is still to be made: '+half+' of '+have);
+  /* What fails to go is kept for the next run, which sends it before making anything. */
+  await c.page.evaluate(()=>{Object.defineProperty(document,'wasDiscarded',{value:true,configurable:true});__go();});await c.page.waitForFunction(()=>!PersonalOSVoiceReview.prep.job,null,{timeout:15000});
+  assert.ok(server.objects.size>half,'and the rest at the end');const whole=server.objects.size,lost=[...server.objects.keys()].slice(0,2);
+  lost.forEach(n=>server.objects.delete(n));await c.page.evaluate(async names=>{await PersonalOSSpeech._test.Clips.mark(names.map(n=>n.split('/')[1].replace('.clip','')),{shared:false});PersonalOSVoiceReview.prep.share.upAt=0;__made.length=0;},lost);
+  await c.tick();await c.page.waitForFunction(()=>!PersonalOSVoiceReview.prep.job);assert.deepEqual([server.objects.size,await c.page.evaluate(()=>__made.length)],[whole,0],'only what is not there is sent, nothing made again');
+  await c.page.getByRole('button',{name:'Anki',exact:true}).click();await c.until(/Chrome had put this tab to sleep.*pin the tab: right-click it, then Pin\./);
+  assert.deepEqual(c.errors,[]);await c.ctx.close();
+  console.log(`PASS computer: what is made is sent as it goes (${half} pieces there while the rest was still to be made); a tab Chrome had put to sleep says how to keep it awake`);
  }finally{await browser.close();}
 })().catch(e=>{console.error('FAIL voice-share:',e.message);process.exit(1);});
