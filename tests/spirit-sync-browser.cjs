@@ -63,13 +63,16 @@ const seed=today=>{const repo=stage2Test.repository,pad=n=>String(n).padStart(2,
   // page is still running: its own timers (the to-do scan, the agenda) save Spirit's memory to the same
   // key within seconds and would overwrite what was planted, which made this step racy on slow machines.
   const upgraded=await c.evaluate(()=>'pos:spirit:v1:'+stage2Test.repository.info().id);
+  // The planted day is ten days ago, not a fixed date: Spirit prunes dismissals and ledger days older than 45 days
+  // on every save, so a fixed date made this step fail by the calendar (2026-11-01 fell out on 2026-12-17).
+  const old=await c.evaluate(()=>{const K=stage2Test.Kernel;return K.addDays(K.deviceLogicalToday(stage2Test.repository.read('settings')?.dayStart),-10);});
   await c.addInitScript(({key,value})=>{if(!localStorage.getItem('pos:spirit:planted')){localStorage.setItem(key,value);localStorage.setItem('pos:spirit:planted','1');}},
-   {key:upgraded,value:JSON.stringify({settings:{threshold:0.7},ledger:{'2026-11-01':{at:'2026-11-01T11:00:00Z',planned:[{id:'old-1',key:'gym|dow0|07',activityId:'gym',start:420,outcome:'dismissed'}]}},dismissed:{'gym|dow0|07':['2026-11-01']},unmuted:{'run|dow6|10':true},chat:[{role:'user',text:'private question',at:Date.now()}],briefs:{},sent:[]})});
+   {key:upgraded,value:JSON.stringify({settings:{threshold:0.7},ledger:{[old]:{at:old+'T11:00:00Z',planned:[{id:'old-1',key:'gym|dow0|07',activityId:'gym',start:420,outcome:'dismissed'}]}},dismissed:{'gym|dow0|07':[old]},unmuted:{'run|dow6|10':true},chat:[{role:'user',text:'private question',at:Date.now()}],briefs:{},sent:[]})});
   await c.reload();await ready(c);
   // The move into synced records happens just after start; wait for it rather than racing it.
   await c.waitForFunction(()=>{const r=stage2Test.repository.read('spirit-v1');return !!r?.['dismissed:'+stage2Test.repository.deviceId];},null,{timeout:20000});
   const moved=await c.evaluate(()=>({synced:stage2Test.repository.read('spirit-v1'),device:stage2Test.repository.deviceId,chat:PersonalOSSpirit.memory.chat.length}));
-  assert.deepEqual(moved.synced['dismissed:'+moved.device],{'gym|dow0|07':['2026-11-01']});
+  assert.deepEqual(moved.synced['dismissed:'+moved.device],{'gym|dow0|07':[old]});
   assert.deepEqual(moved.synced['unmuted:'+moved.device],{'run|dow6|10':true});
   assert.equal(moved.synced.settings.threshold,0.7);
   assert(!JSON.stringify(moved.synced).includes('private question'),'conversations stay on the device');
