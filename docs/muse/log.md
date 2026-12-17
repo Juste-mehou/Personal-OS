@@ -2,6 +2,26 @@
 
 Newest day first. A short copy of the running report kept in the Claude project "OS" (`claude/muse/log.md`, with `questions.md` and `backlog.md`). Muse is Meta's personal AI agent app (September 2026); it is a lens for ideas, never a template: Personal OS is local-first, owner-owned and calm.
 
+## 2026-12-17 — angle 1: interaction economy
+
+**State**: [PR #176](https://github.com/Juste-mehou/Personal-OS/pull/176) merged on 12-14 (accepted, no comments). The routine did not run on 12-14, 12-15 and 12-16 (no PR, no log entry, no branch). Juste's #177–#179 landed (three days side by side, the three-days test on New York time, review by voice on the phone), main is v0.9.150; his #180 (voice prepared two days ahead) is open at v0.9.151 / §11.51, so today is v0.9.152 / §11.52. No answers anywhere (PR comments, the questions doc, `docs/muse/answers.md`); Q1–Q9 and P1 still open, none 🔴.
+
+**Findings**
+- The Week (Oct 5), summing up the NYT and Wired reviews: Muse "navigated websites like a human with a mouse and cursor" in a "tiny browser window" the owner can watch; it "wouldn't make a purchase without checking with me first". No step counts or timings in any review. https://theweek.com/culture-life/personal-technology/muse-meta-ai-agent-personal-assistant
+- AARP (Sept 29): Muse "keeps working even after you close the app, then pipes in when something changes or it needs your approval"; a bank transfer check read "If that was you, nothing to do"; tasks stalled on "prove you're human" checks and on Amazon's block. https://www.aarp.org/personal-technology/tech-guru-meta-muse-ai.html
+- SmartScope (Oct 25, checked against Meta help Dec 7; secondary, parts marked uncertain): the controls on a running task are "Open browser", "Take control of the browser" (pauses Muse) and "Stop task"; the activity log opens from the assistant icon; "Actions such as sending an email cannot be undone"; stop controls end the automation, a completed action is not reversed. https://smartscope.blog/en/blog/meta-muse-checking-execution-history-approvals-stopping-unintended-2026/
+- Last 7 days: Muse in India on WhatsApp (Dec 15; iOS first, UPI payments, "your own dedicated virtual machine") https://techcrunch.com/2026/12/15/meta-brings-muse-to-india-after-forcing-instinct-off-whatsapp ; Muse on Meta glasses in US beta (Dec 16): a custom wake word, "phone unlock to protect sensitive data" https://www.pymnts.com/news/wearables/2026/meta-begins-rolling-out-personal-ai-agent-muse-on-glasses/
+
+**App walk** (built app, a day of three entries, laptop and phone): the time stub's four buttons on the phone measured by what a press lands on: start 32 by 15, 📌 15 by 15, duration 39 by 17, end 48 by 14, in a 72 px strip with 10 px between lines (the 📌 the smallest control on the day). Laptop unchanged from 12-13.
+
+**Candidates** (category; impact − effort): the time stub's buttons take a finger (2; 4−2=2) → built; the hourglass asks no question (2; 1, needs a bundle intercept, see Q6); grip bar without words (1; 1); one note at the bottom (7; 1). Nothing in category 1 beat a mis-tap on the times every morning.
+
+**Built**: v0.9.152, [PR #TBD](https://github.com/Juste-mehou/Personal-OS/pulls), branch `muse/2026-12-17-stub-finger`, §11.52. On a phone's touch screen (`pointer:coarse` and `max-width:600px`) a transparent `::after` over each stub button takes its whole band: the stub's full width (its own overflow clips it), 8 px of each 10 px gap for the start and the end, 2 for the duration, the top band split where the 📌 begins; the seam keeps the stub's outer 6 px. Measured: start 46 by 22 (was 32 by 15), 📌 25 by 22 (was 15 by 15), duration 69 by 20 (was 39 by 17), end 70 by 22 (was 48 by 14); glyphs, stub and row unchanged, bands touch, never overlap, the laptop unchanged. Test `tests/stub-finger-browser.cjs`. Screenshots in `docs/muse/img/2026-12-17-stub-finger-*.png` (the after picture tints the press areas, which are invisible in use). Nothing for Juste to run; both #180 and this PR change `VERSION` and add a §11 section before §12: whichever merges second keeps both numbers (0.9.152 wins the VERSION line).
+
+**Answers integrated**: none. **Questions**: none new.
+
+**Tomorrow** (angle 2, approvals and trust): address comments if any; else the "a yes covers one proposal" audit of the pill's card texts (3), or the grip bar without words (1).
+
 ## 2026-12-13 — angle 4: criticism and failures
 
 **State**: [PR #172](https://github.com/Juste-mehou/Personal-OS/pull/172) merged (accepted, no comments); Juste's #171, #174 and the repairs #173, #175 landed, main is v0.9.147, so today is v0.9.148 / §11.48. No answers anywhere (PR comments, the questions doc, `docs/muse/answers.md`); Q1–Q9 and P1 still open, none 🔴.

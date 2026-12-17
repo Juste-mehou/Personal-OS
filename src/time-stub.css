@@ -70,3 +70,20 @@
 :where(.pos-stub button,.pos-stub>span,.pos-stub-top>span:first-child){padding:1px 2px}
 .pos-stub-pin{font-size:8px}
 }
+/* A finger (v0.9.152): on a phone's touch screen the stub's four buttons (start, 📌, duration, end) were 15–17 px tall
+   and 15–48 wide; a thumb meant for the end as often opened the duration. Now a transparent area over each button
+   takes the whole band it sits in: the stub's full width (the strip's own overflow clips it there) and, of the 10 px gap
+   above and below, 8 px for the start and the end (the thinnest lines) and 2 for the duration (already the tallest),
+   so neighbours touch and never overlap. The start and the 📌 share the top band, split where the 📌 begins. The seam
+   between two entries (18 px tall by touch, v0.9.135) keeps the stub's first and last 6 px. The glyphs, the stub and
+   the row keep their size; a mouse, and a touch screen wider than a phone, see no change. A taller row leaves a dead
+   strip in the middle of a gap, never two meanings at one point. */
+@media(pointer:coarse) and (max-width:600px){
+.pos-stub button.pos-stub-start::after,.pos-stub .pos-stub-pin .pos-pin::after,.pos-stub button.pos-stub-duration::after,.pos-stub button.pos-stub-end::after{content:"";position:absolute}
+.pos-stub button.pos-stub-start::after{left:-80px;right:2px;top:-8px;bottom:-8px}
+.pos-stub .pos-stub-pin{position:relative;z-index:1}
+.pos-stub .pos-stub-pin .pos-pin{position:relative}
+.pos-stub .pos-stub-pin .pos-pin::after{left:0;right:-80px;top:-8px;bottom:-8px}
+.pos-stub button.pos-stub-duration::after{left:-80px;right:-80px;top:-2px;bottom:-2px}
+.pos-stub button.pos-stub-end::after{left:-80px;right:-80px;top:-8px;bottom:-8px}
+}
