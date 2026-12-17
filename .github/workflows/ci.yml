@@ -1,6 +1,9 @@
 # Runs on every pull request and every push to main:
 # rebuilds the app and checks it against the recorded release, applies all migrations
-# to an empty database, runs the browser tests, and attaches the built app for download.
+# to an empty database, runs the browser tests (pull requests only), and attaches the built app for download.
+# Minutes (2026-12-17): the repository is private, so every minute counts against the account's monthly quota, and
+# a full run takes about 16 minutes. A new push to the same branch cancels the run it supersedes, and a push to main
+# (already checked in full on its pull request) runs only the build check and the migration and kernel tests.
 name: Checks
 on:
   pull_request:
@@ -8,6 +11,9 @@ on:
     branches: [main]
 permissions:
   contents: read
+concurrency:
+  group: checks-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
   checks:
     runs-on: ubuntu-latest
@@ -23,8 +29,10 @@ jobs:
         run: npm run check
       - name: All migrations apply to an empty database
         run: npm run test:migrations
-      - run: npx playwright install --with-deps chromium
+      - if: github.event_name == 'pull_request'
+        run: npx playwright install --with-deps chromium
       - name: Browser tests
+        if: github.event_name == 'pull_request'
         run: npm run test:browser
       - name: Build the app for download
         run: npm run build

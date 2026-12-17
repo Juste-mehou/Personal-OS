@@ -35,7 +35,7 @@ npm test                  # all of the above
 
 Browser tests use Playwright's Chromium (`npx playwright install chromium` once), or any Chrome set in `CHROMIUM_PATH`.
 
-Every pull request runs these checks on GitHub (**Checks** tab) and attaches the built app: open the pull request → **Checks** → **Summary** → **Artifacts** → `personal-os-app`.
+Every pull request runs these checks on GitHub (**Checks** tab) and attaches the built app: open the pull request → **Checks** → **Summary** → **Artifacts** → `personal-os-app`. A new push to the same branch cancels the run it supersedes, and a push to `main` (already checked in full on its pull request) runs only the build check and the migration and kernel tests: the repository is private, so every minute counts against the account's monthly GitHub Actions quota, and a full run takes about 16 minutes (2026-12-17, when the quota ran out).
 
 ## Releases
 
