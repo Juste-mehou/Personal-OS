@@ -95,7 +95,7 @@ c=voiceCard('The {{c1::mitochondria}} makes ATP.',1,'Inner membrane');
 check('read back: the sentence, the answer, or the sentence and the extra',eq([voiceBack(c),voiceBack(c,'answer'),voiceBack(c,'extra')],['The mitochondria makes ATP.','mitochondria.','The mitochondria makes ATP.\nInner membrane']));
 check('fixed phrases: the first instructions, with the code word, the tap and read again',voicePhrases('over').intro.includes('say “over”, or tap the screen')&&/“read again”/.test(voicePhrases('over').intro)&&VOICE_VERDICTS.right==='Right.');
 
-// 8. What to make ahead: every top-level deck's due cards, today then tomorrow, each once.
+// 8. What to make ahead: every top-level deck's due cards, today then the next two days, each once.
 {const crt=Date.UTC(2026,0,1,9)/1000,meta={crt,creationOffset:new Date(crt*1000).getTimezoneOffset(),rollover:4},now=new Date(2026,11,6,8).getTime(),day=ankiTiming(meta.crt,meta.creationOffset,now,4).daysElapsed;
  const decks=[{id:1,name:'Bio',presetId:1},{id:2,name:'Bio::Cells',presetId:1},{id:3,name:'Geo',presetId:2}],presets=new Map([[1,{newPerDay:1,reviewsPerDay:100}],[2,{newPerDay:5,reviewsPerDay:100}]]);
  const notes=new Map([[10,{text:'The {{c1::mitochondria}} makes {{c2::ATP}}.',extra:''}],[11,{text:'Capital of France?<br>{{c1::Paris}}'}],[12,{kind:'occlusion',masks:[{}]}],[13,{text:'{{c1::Kigali}} is in Rwanda.'}],[14,{text:'{{c1::Lima}} is in Peru.'}]]);
@@ -105,7 +105,10 @@ check('fixed phrases: the first instructions, with the code word, the tap and re
  const ids=p.cards.map(x=>x.id+':'+x.day);
  check('today: due reviews and new cards within limits, across top-level decks (a subdeck through its parent)',['1:today','3:today','4:today','5:today','6:today'].every(x=>ids.includes(x)),show(ids));
  check('tomorrow: what comes due then; a card due today is not planned twice',ids.includes('2:tomorrow')&&!ids.some(x=>x.startsWith('1:tomorrow'))&&p.today===5,show(ids));
- check('not due, beyond the new limit, or suspended: not planned',!ids.some(x=>/^(8|9):/.test(x)),show(ids));
+ check('not due in the next two days, or suspended: not planned',!ids.some(x=>/^(8|9):/.test(x)),show(ids));
+ check('the next days bring their own new cards, within the limit (v0.9.151)',ids.includes('7:tomorrow')&&p.after===0,show(ids));
+ {const more=[...cards,card(10,10,1,2,2,day+2),card(11,13,1,1,0,4),card(12,13,1,1,0,5)],q=voicePlan({cards:more,decks,presets,notes,meta,nowMs:now,random:()=>0.5}),at=q.cards.map(x=>x.id+':'+x.day);
+  check('the day after tomorrow: its reviews and its new card, and no further',at.includes('10:after')&&at.includes('11:after')&&!at.some(x=>/^(8|12):/.test(x))&&q.after===2,show(at));}
  check('the texts: the question and the sentence',eq(p.cards.find(x=>x.id===1).texts,['The blank makes ATP.','The mitochondria makes ATP.'])&&eq(p.cards.find(x=>x.id===3).texts,['Capital of France?','Capital of France?\nParis']),show(p.cards));
  check('an image card has nothing of its own to say',eq(p.cards.find(x=>x.id===4).texts,[]));
  check('read back set to the answer',eq(voicePlan({cards,decks,presets,notes,meta,nowMs:now,readBack:'answer',random:()=>0.5}).cards.find(x=>x.id===1).texts[1],'mitochondria.'));}

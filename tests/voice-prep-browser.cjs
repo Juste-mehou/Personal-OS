@@ -1,6 +1,6 @@
 // Prepare ahead for review by voice (v0.9.133), in the built app with a real deck and Kokoro stood in (each piece a
 // short tone; what it was asked to make is recorded). (1) Under the decks a line says how many of the cards due
-// today and tomorrow are ready, and on a computer they are prepared on their own: first the phrases every session
+// today and in the next two days are ready, and on a computer they are prepared on their own: first the phrases every session
 // says (kept for good), then each card's question and what is read after its answer. (2) A session then plays
 // everything from the store: Kokoro makes nothing, even unloaded. (3) An edited card is made again, and only it.
 // (4) It waits while the owner types. (5) A card due tomorrow is counted and prepared under tomorrow. (6) Set to
@@ -9,7 +9,10 @@
 // (8) Using the OS (v0.9.138): a click or a key anywhere, Spirit's window included, pauses it before the next
 // piece; scrolling, moving the mouse and the page's own events do not; it goes on by itself once the owner
 // stops (the minute is 1.5 s here), with no ten-minute look; Start makes it go on while the owner works; Pause
-// holds it, a reload included, until Start, and wins over a Start still waiting for the run before (v0.9.141).
+// holds it for an hour (a few seconds here), a reload included, then it goes on by itself (v0.9.151), and wins over a
+// Start still waiting for the run before (v0.9.141). (9) Nobody has to ask (v0.9.151): with a Pause left from an older
+// version, Anki never opened, the tab hidden and its timers slowed as Chrome slows them, a computer packs what it
+// kept and makes the rest by itself.
 // Served over http (v0.9.141): under file:// headless Chrome sometimes came back from a reload with none of the
 // page's localStorage (every key gone, sessionStorage kept), so Pause seemed not to hold across a reload.
 const assert=require('assert/strict'),path=require('path'),fs=require('fs'),http=require('http'),{chromium}=require('playwright');
@@ -48,7 +51,7 @@ const DECK=['#separator:tab','#notetype:Cloze','#deck:Bio','The {{c1::mitochondr
  try{
   /* (1) On a computer: prepared on its own. */
   let t=await open();const {page}=t;await t.anki();
-  await t.until(/^Voice ready: today 3 of 3 cards, tomorrow 0 of 0\.$/);
+  await t.until(/^Voice ready: today 3 of 3 cards, tomorrow 0 of 0, the day after 0 of 0\.$/);
   const first=await made(page);
   for(const p of ['Review by voice.','Say “read again” to hear it once more.','Image card.','Look at the screen.','Done for now.','Again, hard, good, or easy?','This card has no extra.'])assert.ok(first.includes(p),'the fixed phrase "'+p+'" is made: '+JSON.stringify(first));
   const fixedAt=first.indexOf('This card has no extra.'),cardsAt=first.indexOf('The blank makes ATP.');
@@ -85,7 +88,7 @@ const DECK=['#separator:tab','#notetype:Cloze','#deck:Bio','The {{c1::mitochondr
    const c=m.cards.find(c=>c.noteId===n.id),day=PersonalOSAnki.timing().daysElapsed;PersonalOSAnki.write({['card:'+c.id]:{...c,queue:2,type:2,due:day+1,ivl:3,history:[]}});});
   await page.getByRole('button',{name:'Decks',exact:true}).click().catch(()=>{});
   await page.evaluate(()=>PersonalOSAnki.open('decks'));
-  await t.until(/tomorrow 1 of 1\.$/);
+  await t.until(/tomorrow 1 of 1, the day after 0 of 0\.$/);
   assert.deepEqual(await made(page),['Blood is pumped by the blank muscle.','Blood is pumped by the heart muscle.'],'only the edited card, now due tomorrow, is made');
   console.log('PASS an edited card is made again, and only it; a card due tomorrow is counted and prepared under tomorrow');
 
@@ -98,7 +101,7 @@ const DECK=['#separator:tab','#notetype:Cloze','#deck:Bio','The {{c1::mitochondr
   await page.evaluate(()=>PersonalOSVoiceReview.prep.tick());await page.waitForTimeout(1500);
   assert.ok(await page.evaluate(()=>PersonalOSWriting.active()));
   assert.equal((await made(page)).length,0,'nothing is made while the owner types');
-  assert.match(await t.line.textContent(),/today 0 of 1 card, tomorrow 1 of 1\./);
+  assert.match(await t.line.textContent(),/today 0 of 1 card, tomorrow 1 of 1, the day after 0 of 0\./);
   await page.evaluate(()=>{document.getElementById('scratch').remove();document.body.focus();PersonalOSWriting.check();});
   await page.waitForFunction(()=>!PersonalOSWriting.active(),null,{timeout:70000});
   await page.waitForFunction(()=>__made.includes('The mitochondria makes most ATP.'),null,{timeout:15000});
@@ -108,7 +111,7 @@ const DECK=['#separator:tab','#notetype:Cloze','#deck:Bio','The {{c1::mitochondr
   /* (6) Only when I press Start; the voice not on this device: Start downloads it, then prepares. */
   t=await open(undefined,{modelReady:false,introduced:true});
   await t.page.evaluate(()=>PersonalOSVoiceReview.save({prep:'manual'}));await t.anki();
-  await t.until(/^Voice ready: today 1 of 3 cards, tomorrow 0 of 0\.$/);await t.page.waitForTimeout(1200);
+  await t.until(/^Voice ready: today 1 of 3 cards, tomorrow 0 of 0, the day after 0 of 0\.$/);await t.page.waitForTimeout(1200);
   assert.deepEqual(await made(t.page),[],'nothing on its own');
   assert.equal(await t.line.getByRole('button',{name:/Pause/}).count(),0,'set to Only when I press Start: nothing to pause');
   await t.line.getByRole('button',{name:/Start/}).click();
@@ -189,21 +192,48 @@ const DECK=['#separator:tab','#notetype:Cloze','#deck:Bio','The {{c1::mitochondr
    /* Pause: it stops, says so, and stays paused across a reload, idle included. */
    await line.getByRole('button',{name:/Pause/}).click();const atPause=(await made(page)).length;await page.waitForTimeout(1200);
    assert.ok((await made(page)).length<=atPause+1,'Pause stops it');
-   await page.waitForFunction(()=>/^Paused: nothing is prepared on this device until you press Start\.$/.test(document.querySelector('[data-pos-voice-ready] .vr-ready-doing')?.textContent||''));
+   await page.waitForFunction(()=>/^Paused until \d+:\d\d [AP]M, then it goes on by itself\.$/.test(document.querySelector('[data-pos-voice-ready] .vr-ready-doing')?.textContent||''));
    assert.equal(await line.getByRole('button',{name:/Pause/}).count(),0);
    await page.reload();await loaded(page);await standIn(page,true);await t.anki();await idle();await page.waitForTimeout(1500);
    assert.deepEqual([await page.evaluate(()=>!!PersonalOSVoiceReview.prep.job),await made(page)],[false,[]],'paused after a reload: nothing starts, even with the owner idle');
-   assert.equal(await doing(),'Paused: nothing is prepared on this device until you press Start.');
+   assert.match(await doing(),/^Paused until \d+:\d\d [AP]M, then it goes on by itself\.$/);
    await line.getByRole('button',{name:/Start/}).click();await t.until(/^Voice ready: today 3 of 3 cards/);
-   assert.equal(await page.evaluate(()=>PersonalOSVoiceReview.settings().paused),false,'Start ends the pause');
+   assert.equal(await page.evaluate(()=>PersonalOSVoiceReview.prep.paused),false,'Start ends the pause');
    /* Start pressed while the run before is still finishing its piece, then Pause: the Pause wins. */
    const race=await page.evaluate(async()=>{const P=PersonalOSVoiceReview.prep;__delay=400;__made.length=0;await PersonalOSSpeech._test.Clips.clear();
     const first=P.start({tap:true});await new Promise(r=>{const w=()=>__made.length?r():setTimeout(w,20);w();});
     P.stop();const second=P.start({tap:true});P.pause();await first;const started=await second;
-    await new Promise(r=>setTimeout(r,900));return {started,paused:PersonalOSVoiceReview.settings().paused,job:!!P.job,made:__made.length};});
+    await new Promise(r=>setTimeout(r,900));return {started,paused:P.paused,job:!!P.job,made:__made.length};});
    assert.deepEqual([race.started,race.paused,race.job],[false,true,false],'a Pause pressed while a Start waits wins: '+JSON.stringify(race));
    assert.ok(race.made<=2,'nothing more is made after the Pause: '+JSON.stringify(race));
    assert.deepEqual(t.errors,[]);await t.ctx.close();
-   console.log('PASS Start makes it go on while the owner works; Pause stops it and holds, a reload included, until Start, even pressed while a Start waits');}
+   console.log('PASS Start makes it go on while the owner works; Pause stops it and holds across a reload; Start ends it, and a Pause pressed while a Start waits wins');}
+
+  /* A Pause ends by itself: no Start, no ten-minute look. */
+  t=await open(undefined,{lab:{prepEvery:600000,pauseMs:2500}});await t.anki();await t.until(/^Voice ready: today 3 of 3 cards/);
+  await t.page.evaluate(async()=>{PersonalOSVoiceReview.prep.pause();__made.length=0;await PersonalOSSpeech._test.Clips.clear();await PersonalOSVoiceReview.prep.tick();});
+  await t.page.waitForTimeout(1200);assert.deepEqual(await made(t.page),[],'paused: nothing is made');
+  await t.page.waitForFunction(()=>__made.length>0&&!PersonalOSVoiceReview.prep.paused,null,{timeout:8000});await t.until(/^Voice ready: today 3 of 3 cards/);
+  assert.deepEqual(t.errors,[]);await t.ctx.close();
+  console.log('PASS a Pause ends by itself, and what is missing is made');
+
+  /* (9) Nobody has to ask. */
+  {const ctx=await browser.newContext({viewport:{width:1280,height:900},timezoneId:'America/New_York'}),page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+   await ctx.addInitScript(()=>{localStorage.setItem('pos:voice-review:lab',JSON.stringify({noMic:true,prepFirst:9e6,prepEvery:9e6,prepAfterBusy:9e6}));if(!localStorage.getItem('pos:voice-review:v1'))localStorage.setItem('pos:voice-review:v1',JSON.stringify({introduced:true,paused:true,pausedOn:1}));});
+   await page.goto(app);await loaded(page);await standIn(page,true);
+   assert.equal(await page.evaluate(()=>PersonalOSVoiceReview.prep.paused||'paused' in PersonalOSVoiceReview.settings()),false,'a Pause from an older version is over');
+   /* Forty cards, most of them kept by an older version as 16-bit sound. */
+   await page.evaluate(async()=>{PersonalOSSpeech.save({engine:'kokoro',modelReady:true});await PersonalOSAnki.importText(['#separator:tab','#notetype:Cloze','#deck:Bio',...Array.from({length:40},(_,i)=>`Fact ${i+1} is {{c1::answer ${i+1}}}.`)].join('\n'));
+    const C=PersonalOSSpeech._test.Clips,S=PersonalOSSpeech;window.__old=0;for(const n of [...PersonalOSAnki.model().notes.values()].slice(0,35)){const c=stage2Test.Kernel.voiceCard(n.text,1,'');for(const p of [...S.pieces(c.front),...S.pieces(c.sentence)]){const pcm=new Int16Array(2400).fill(900);__old++;await C.tx('readwrite',st=>st.put({key:S._test.clipKey(p,'af_heart',1),text:p,voice:'af_heart',speed:1,rate:24000,format:'pcm16',pcm:pcm.buffer,bytes:pcm.byteLength,seconds:.1,madeAt:Date.now(),usedAt:Date.now(),fixed:false,shared:false,from:'device'}));}}
+    /* Hidden, as behind other windows: a timer fires once a second at best. */
+    Object.defineProperty(document,'visibilityState',{value:'hidden',configurable:true});Object.defineProperty(document,'hidden',{value:true,configurable:true});document.dispatchEvent(new Event('visibilitychange'));
+    const real=window.setTimeout;__delay=0;const E=PersonalOSSpeech._test.Engine,run=E.run;E.run=async text=>{__made.push(text);const a=new Float32Array(2400).fill(.1);return {audio:a,rate:24000};};
+    window.setTimeout=(f,ms,...a)=>real(f,Math.max(1000,ms||0),...a);
+    const t=performance.now();await PersonalOSVoiceReview.prep.tick();while(PersonalOSVoiceReview.prep.job)await PersonalOSVoiceReview.prep.job.done;window.__took=performance.now()-t;});
+   const r=await page.evaluate(async()=>{const C=PersonalOSSpeech._test.Clips,c=await PersonalOSVoiceReview.prep.count();let old=0;for(const k of await C.keys())if((await C.peek(k)).format!=='ima4')old++;return {c,old,was:__old,made:__made.length,took:Math.round(__took),opened:!!document.querySelector('[data-pos-voice-ready]')};});
+   assert.deepEqual([r.c.today,r.c.tomorrow.ready,r.old,r.opened],[{ready:20,total:20},20,0,false],'every card due today and tomorrow ready, Anki never opened: '+JSON.stringify(r));
+   assert.ok(r.was>=70&&r.made>=10,JSON.stringify(r));assert.ok(r.took<10000,'not slowed by the timers of a hidden tab: '+r.took+' ms');
+   assert.deepEqual(errors,[]);await ctx.close();
+   console.log(`PASS nobody has to ask: an old Pause is over, and with Anki never opened and the tab hidden, ${r.was} kept pieces are packed and the missing ones made in ${r.took} ms`);}
  }finally{await browser.close();server.close();}
 })().catch(e=>{console.error('FAIL voice-prep:',e.message);process.exit(1);});

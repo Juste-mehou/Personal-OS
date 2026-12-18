@@ -1007,7 +1007,7 @@ Asked for by the owner on 2026-12-07: "When I'm not doing anything in the OS and
 The owner's choices (2026-12-07):
 - **What pauses it:** a key or an input anywhere in the OS, Spirit's window included, and a click, a tap or a drag. Scrolling and a mouse passing over the window do not.
 - **When it goes on:** a minute after the last such action (the same minute Spirit waits after typing, §11.16).
-- **The buttons:** in the Anki tab only, on the line under the decks. **▶ Start** prepares now and keeps going while the owner works, until everything is ready or Pause. **⏸ Pause** stops it, and nothing starts on its own on this device until Start, a reload included.
+- **The buttons:** in the Anki tab only, on the line under the decks. **▶ Start** prepares now and keeps going while the owner works, until everything is ready or Pause. **⏸ Pause** stops it, and nothing starts on its own on this device until Start, a reload included (since v0.9.151 for an hour, then it goes on by itself: §11.51).
 
 Premises:
 1. **Using the OS is an action, not a presence.** A window left open with the pointer resting on it, or scrolled through, is not being worked in; a key, a click, a tap or a drag is. So moving the mouse and scrolling never pause it.
@@ -1201,7 +1201,7 @@ What had happened that morning, from the server's records and logs (and a replay
 - **Even kept, every piece carried about 0.65 s of silence** (the part of a clip's length that does not depend on its words, over 1,155 clips), played between all sentences.
 - **The thumb was not heard.** A rating while the answer was read waited for the end of the reading (12.6 s for a five-sentence card in the test); Show answer during the question skipped the answer.
 - **The app was left during the review** (no request from the phone from 5:30 to 5:33 and from 5:35 to 5:37). An iPhone stops the page's sound then; the reading waited for a sound clock that stood still, for good, saying "Reading the question…". Reproduced by suspending the sound context. This is the likely reason the card on the screen was not read; its speech was on the server.
-- **The computer had sent nothing since 2026-12-11**, so eleven of the day's cards, five of them in the morning deck, had no speech anywhere, and nothing said so. Why is not known from here (paused, or stuck on a piece): the computer synced for hours and made no storage request.
+- **The computer had sent nothing since 2026-12-11**, so eleven of the day's cards, five of them in the morning deck, had no speech anywhere, and nothing said so. The computer synced for hours and made no storage request: it was paused (§11.51).
 
 Premises:
 1. **What is planned is never let go for something else.** `Clips.plan` ranks the pieces of the cards due (the session on the screen first, then the decks in order, today before tomorrow); the sweep (§11.33) takes what is not planned first, and the end of the plan only when the plan alone is larger than the room. Taking and making stop when the room is full, so nothing is taken twice.
@@ -1210,13 +1210,39 @@ Premises:
 4. **The thumb and the voice are one control.** The Anki screen tells the voice each time it draws (`changed`); what is being said stops there and the next thing is said (a stop settles a reading at once). A tap on the card means "go on": during or after the question, the answer; during the answer, quiet, so the rating can be said. Show answer during the question reads the answer. The commit of an answer waits 0.9 s during a review, so the next question starts before it.
 5. **Read again**: ↻ in the strip, R, or the words ("read again", "read it again", "repeat", also "red again"; `voiceReadAgain`), the question while answering and the answer while rating. "Again" alone stays the rating.
 6. **A card is always read, or the strip says why.** In a review (`live`), a piece that is not here is asked of the server (1.5 s at most); then a phone uses its own built-in voice rather than run Kokoro beside Whisper, and a computer makes it (its own voice after 12 s). Sound that stands still is asked to go on, and after 2.5 s the review opens the sound and the microphone again; if the phone keeps the sound shut, the strip says "Sound paused. Tap anywhere to go on.", and any tap opens it and reads the card again. Coming back to the app does the same by itself. A lost connection to the storage (WebKit does this to pages left in the background) is opened again. Without the microphone the cards are still read.
-7. **Nothing waits for good on a computer either**: a piece that gets no answer (60 s on a graphics chip, 4 minutes on a processor), or a model that stops loading, ends that piece only; it is made the next time.
+7. **Nothing waits for good on a computer either**: a piece that gets no answer (4 minutes; on a graphics chip 60 s until v0.9.151), or a model that stops loading, ends that piece only; it is made the next time.
 
 The screen. A small dot at the card's corner (`.vr-mark`): filled, this card's question and answer are on this device; hollow, not; pulsing, being fetched. It shows in any review, voice on or off; an image card has none. The strip sits above the answer buttons, near the thumb, keeps its height and its buttons whatever it says, so the ratings do not move under the finger. On a phone a review has the screen to itself (the Anki title and tabs are hidden; Decks goes back), and Show answer and the ratings share one place at the bottom. The line under the decks says when the computer has been quiet for more than 20 hours while cards due today have no speech, and since when a device is paused.
 
 Also: the cue "Review by voice." is gone (the first question starts at once; the instructions are still said the very first time, with "read again"); during a review the phone goes on taking what it lacks, this deck first; Whisper is loaded, or the computer's looked for, when the review starts, and looking for the computer again never delays a word; a card that is only a picture says "Image card. Look at the screen." instead of "blank", and an image card says it once; Kokoro leaves the phone's memory when a review starts.
 
 Measured (headless Chrome, phone size): Hard while a long answer is read to the next question, 12,609 ms before and 57 ms after; 🎧 Voice to the first question, 1,757 and 105 ms. With the owner's collection and the processor slowed four times, a rating to the next question: 111 to 1,178 ms before, 47 to 74 ms after. Not measured: Whisper's time on the iPhone for a spoken word, and the iPhone's own behaviour when the app is left (the sound and the microphone are stood in for). Tests: `tests/voice-thumb-browser.cjs`, `tests/voice-keep-browser.cjs`, `tests/kernel-voice.mjs` (75 checks).
+
+### 11.51 The computer prepares Anki's speech on its own, two days ahead (v0.9.151)
+
+Asked for by the owner (2026-12-16): "I don't want to have to remind the OS to make the audio. I usually have it open when I'm working. Should be by working when I'm not in there up to two days in advance."
+
+What was found on his laptop (its saved settings and its store, read in his Chrome) and in the request logs:
+- **It was paused.** A Pause (§11.38) held until Start, across reloads. One was pressed on or about 2026-12-11; the OS then stayed open for days and made nothing.
+- **The next days' new cards were never planned.** Tomorrow was read off the cards as they stand, so it counted today's new cards again: with the real collection tomorrow held 1 card instead of 122 (90 of them new), and every morning's new cards had no speech unless the computer ran first.
+- **16 of the 2,773 kept clips came back empty** from the browser. The first one ended every pass over the store, so the sweep had never worked there (645 MB of clips under a 300 MB cap, 1.3 GB on disk), and such a card counted as ready with nothing to play or send.
+- Found while reading for this: the packing added in v0.9.150 yielded with a timer. Chrome runs a hidden tab's timers once a second, then once a minute, so in a tab left behind other windows it would have taken up to two days, before anything was made.
+
+Premises:
+1. **Preparing is the default state, and nothing the owner does in passing may end it.** A Pause answers "not now", so it lasts an hour (`pausedUntil`) and then preparing goes on by itself, looked at once. A Pause from an older version is over. For nothing on its own, for good, there is the setting "Only when I press Start".
+2. **"Open" means open anywhere**: in front or behind other windows, Anki never opened. Work in the tab never waits on a timer (`breathe`, a message to itself); timers only guard.
+3. **The plan is what will be asked**: today, tomorrow and the day after, each next day as if the days before it had been done, so each brings its own new cards within the deck's limits. With the real collection: 708, 122 and 71 cards, about 25 MB more than before.
+4. **The store answers for what it has**: once per page every clip is looked at (`scan`), and one that cannot be read is removed, then made or taken again.
+
+5. **What is made is the phone's at once.** What an earlier run could not send goes first, then every twenty pieces as they are made (`batch`), not only at the end. Seen the same morning: the laptop, un-paused, packed its store and made 14 pieces, then its tab stopped before sending any.
+
+Chrome's Memory Saver puts tabs behind others to sleep, and a page cannot refuse it (that morning a second tab of the OS was asleep within minutes). Chrome leaves alone a pinned tab, usually, and always a site on its list "Always keep these sites active" (chrome://settings/performance). A tab that had been put to sleep (`document.wasDiscarded`) says so on the line under the decks, with how to pin it.
+
+A piece took 2 to 42 s on the laptop's graphics chip, so the time after which the voice is taken for stuck is now four minutes there too (it was one, v0.9.150).
+
+The line under the decks counts the three days and says until when it is paused; a phone whose computer has been quiet says to leave the OS open there. Unchanged: it waits while the owner uses the OS and goes on a minute after (§11.38), and it needs the OS open and the computer awake.
+
+Not covered: on battery, Chrome's Energy Saver can freeze a busy hidden tab. Tests: `tests/voice-share-browser.cjs` (sent as it goes, the tab put to sleep), `tests/voice-prep-browser.cjs` (a Pause that ends by itself; an old Pause, Anki never opened, the tab hidden and its timers slowed), `tests/voice-keep-browser.cjs` (a clip that cannot be read), `tests/kernel-voice.mjs` (77 checks).
 
 ## 12. Interface
 
