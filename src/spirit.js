@@ -320,6 +320,9 @@ const PersonalOSSpirit=(()=>{
   journal('action',`Confirmed ${label(taxonomy(),before.activityId)} on ${date} as ${toTime(s0)}–${toTime(s0+dur)}${note!=null&&String(note)!==String(before.note||'')?' with a new note':''}`,{undo:undo.id});return {ok:true,undo:undo.id};}
  function undoBatch(id){const u=mem.undos[id];if(!u||u.undone)return false;const updates={};const day=d=>updates['log:'+d]||log(d);
   /* Putting a day in time order is undone by restoring that order (entries changed since are kept as they are now). */
+  /* Days Spirit put in order by itself go back to their order (kept as ids, entries as they are now), and are left that way (v0.9.153). */
+  if(u.orders){const back={};for(const o of u.orders){const cur=new Map(log(o.date).map(e=>[e.id,e]));back['log:'+o.date]=[...o.ids.filter(id=>cur.has(id)).map(id=>cur.get(id)),...[...cur.values()].filter(e=>!o.ids.includes(e.id))];(mem.decisions.dismissed[o.date]??={})['order:auto']=true;}
+   repo().commit(back);u.undone=true;dataVersion++;remember();journal('action',`Undid putting ${u.orders.length===1?u.orders[0].date:u.orders.length+' days'} in time order; Spirit leaves ${u.orders.length===1?'it':'them'} as you had ${u.orders.length===1?'it':'them'}`);return true;}
   if(u.order){const cur=new Map(log(u.order.date).map(e=>[e.id,e])),back=u.order.rows.filter(e=>cur.has(e.id)).map(e=>cur.get(e.id)),added=[...cur.values()].filter(e=>!u.order.rows.some(o=>o.id===e.id));repo().commit({['log:'+u.order.date]:[...back,...added]});u.undone=true;remember();journal('action',`Undid putting ${u.order.date} in time order`);return true;}
   for(const x of u.edited||[]){const rows=day(x.date).filter(e=>e.id!==x.entry.id);rows.splice(Math.min(x.index,rows.length),0,x.entry);updates['log:'+x.date]=rows;}
   for(const c of u.confirmed){const rows=day(c.date),i=rows.findIndex(e=>e.id===c.id);if(i>=0){const n=rows.slice();n[i]={...n[i],pending:true};updates['log:'+c.date]=n;}}
@@ -506,6 +509,11 @@ const PersonalOSSpirit=(()=>{
     only the next days' events, on the device. Accepted events carry their identity, so a moved
     or cancelled event is reported in the day's pill. */
  const CAL_EVERY=30*60e3;
+ /* The meetings' details (v0.9.153: description, where to join, who) are kept in memory only, by
+    calendar and event, as last read: six months of descriptions would crowd this device's storage.
+    They go onto the entries for those events (keepCalendarInfo), which keep them. After the app opens,
+    each calendar is read once at the next turn, so they are there again. */
+ const calInfo=new Map();
  const calendarRules=()=>rulesList().filter(r=>r.kind==='calendar'&&r.active!==false&&!PersonalOSKernel.ruleProblems(r).length);
  function calendarTransport(){const t=stage2Sync?.transport;return t?.config?.url&&t.session?t:null;}
  async function fetchCalendar(rule){const t=calendarTransport();if(!t)throw Error('Sign in through Cloud sync to read calendars.');
@@ -519,10 +527,11 @@ const PersonalOSSpirit=(()=>{
  let calendarRead=Promise.resolve(),calendarReading=null;
  function refreshCalendars(opts={}){calendarRead=calendarRead.catch(()=>{}).then(()=>readCalendars(opts));return calendarRead;}
  async function readCalendars({force=false}={}){const rules=calendarRules();if(!rules.length)return;const now=Date.now();let changed=false;
-  for(const rule of rules){const have=mem.calendars[rule.id];if(!force&&have&&now-have.at<CAL_EVERY&&have.ics===rule.ics)continue;
+  for(const rule of rules){const have=mem.calendars[rule.id];if(!force&&have&&now-have.at<CAL_EVERY&&have.ics===rule.ics&&calInfo.has(rule.id))continue;
    const t0=Date.now();calendarReading={label:`Reading calendar "${rule.name||'calendar'}"`,since:t0};ModelQueue.changed();
    try{const ics=await fetchCalendar(rule),from=new Date(addDays(today(),-1)+'T00:00:00').getTime(),to=new Date(addDays(today(),AHEAD+1)+'T00:00:00').getTime();
-    const events=PersonalOSKernel.occurrences(ics,from,to).map(o=>({key:o.key,title:o.title.slice(0,200),location:(o.location||'').slice(0,200),start:o.start,end:o.end,allDay:o.allDay,date:o.date||null}));
+    const found=PersonalOSKernel.occurrences(ics,from,to),events=found.map(o=>({key:o.key,title:o.title.slice(0,200),location:(o.location||'').slice(0,200),start:o.start,end:o.end,allDay:o.allDay,date:o.date||null}));
+    calInfo.set(rule.id,new Map(found.filter(o=>!o.allDay&&o.info).map(o=>[o.key,o.info])));
     mem.calendars[rule.id]={at:Date.now(),ok:true,ics:rule.ics,events,error:null};journal('action',`Read calendar "${rule.name||rule.text}": ${events.filter(e=>!e.allDay).length} timed ${events.filter(e=>!e.allDay).length===1?'event':'events'} in the next 6 months (${seconds(Date.now()-t0)})`);}
    catch(e){mem.calendars[rule.id]={...(have||{events:[]}),at:Date.now(),ok:false,ics:rule.ics,error:String(e.message||e).slice(0,200)};journal('action',`Could not read calendar "${rule.name||rule.text}": ${String(e.message||e).slice(0,120)}`);}
    finally{calendarReading=null;ModelQueue.changed();}
@@ -534,7 +543,25 @@ const PersonalOSSpirit=(()=>{
    for(const ev of c.events){if(ev.allDay)continue;const s=new Date(ev.start);if(PersonalOSKernel.deviceLogicalToday(ds,s)!==date)continue;
     const clock=s.getHours()*60+s.getMinutes(),start=PersonalOSKernel.minuteOfLogicalDay(toTime(clock),dsMin),minutes=Math.max(5,Math.min(1440,Math.round((ev.end-ev.start)/60000)));
     out.push({rule,ev,start,minutes,startTime:toTime(start)});}}
-  return out;}
+  /* The same event in two calendars (v0.9.153): the same title (capitals and spaces aside), start and
+     end, from different calendars, is one event. The first calendar in the list is its own; each other
+     copy is linked beside it (links), so its entry stays while any copy is still at that time. */
+  const merged=[],first=new Map();
+  for(const x of out){const k=String(x.ev.title||'').trim().replace(/\s+/g,' ').toLowerCase()+'|'+x.ev.start+'|'+x.ev.end,m=first.get(k),link={calendarId:x.rule.id,calendarKey:x.ev.key};
+   if(m&&!m.links.some(l=>l.calendarId===x.rule.id)){m.links.push(link);m.also.push({rule:x.rule,ev:x.ev});continue;}
+   const item={...x,also:[],links:[link]};merged.push(item);if(!m)first.set(k,item);}
+  return merged;}
+ /* An entry's links to calendar events: the event it was added for, then any other copy (calendarAlso). */
+ const calLinks=e=>e?.calendarKey?[{calendarId:e.calendarId,calendarKey:e.calendarKey},...(Array.isArray(e.calendarAlso)?e.calendarAlso.filter(l=>l&&l.calendarKey&&l.calendarKey!==e.calendarKey):[])]:[];
+ const linkedTo=(e,links)=>{const mine=calLinks(e);return mine.length>0&&links.some(l=>mine.some(m=>m.calendarKey===l.calendarKey));};
+ /* The event an entry is for, among one day's events: one at the entry's calendar time first. */
+ function eventFor(e,evs){const hits=evs.filter(x=>linkedTo(e,x.links));return hits.find(x=>x.start===e.calendarAt?.start&&x.minutes===e.calendarAt?.minutes)||hits[0]||null;}
+ /* The meeting's details for an event, from whichever copy was read, with its calendars' names. */
+ function meetingOf(x){const names=[x.rule,...(x.also||[]).map(a=>a.rule)].map(r=>r.name||'calendar');
+  for(const l of x.links){const info=calInfo.get(l.calendarId)?.get(l.calendarKey);if(info)return {...info,title:x.ev?.title??x.title,calendars:names};}return null;}
+ /* What an entry for a calendar event carries (v0.9.153): its links to every copy, a note naming its calendars, and the meeting's details when read. */
+ function calendarFields(p){const [own,...also]=p.links,info=meetingOf(p);
+  return {note:`[Calendar · ${p.calendars.join(' + ')}] ${p.title}`,calendarKey:own.calendarKey,calendarId:own.calendarId,...(also.length?{calendarAlso:also}:{}),calendarAt:{start:p.start,minutes:p.minutes},...(info?{calendarInfo:info}:{})};}
  /* The activity for one event: what the owner chose before for this title in this calendar, else an
     activity named in the title, else the calendar's default, else none (the owner chooses). */
  const titleKey=t=>String(t||'').toLowerCase().replace(/\d+/g,'#').replace(/\s+/g,' ').trim().slice(0,120);
@@ -663,19 +690,42 @@ const PersonalOSSpirit=(()=>{
  function putInOrder(date){const rows=log(date),next=PersonalOSKernel.timeOrder(rows,dayStart()),moved=orderIssues(date);if(!moved.length)return {ok:true};const held=lockGuard(rows,next);if(held)return held;
   repo().commit({['log:'+date]:next});const undo={id:crypto.randomUUID(),at:Date.now(),confirmed:[],deleted:[],edited:[],order:{date,rows}};mem.undos[undo.id]=undo;remember();
   journal('action',`Put ${date} in time order: ${moved.map(x=>x.label+(x.requested!=null?' back at '+xe(x.requested):'')).join(', ')}`,{undo:undo.id});return {ok:true,undo:undo.id};}
+ /* Days after today in time order, by Spirit itself (v0.9.153, the owner's choice). A locked entry keeps its
+    time wherever it sits in the list, and calendar events come in locked, so a day could read 2 PM, 9 AM,
+    11 AM with every time right; the strip looks only for times the order changes, so it said nothing.
+    Each day after today is put in order as "Put in order" does (an entry without a time follows the one
+    above it), unless that would change a locked entry (the strip still asks). One Activity line with Undo
+    per turn; a day undone, or one you chose to leave as it is, is left as you have it. Today is never
+    reordered by itself: you are in it. */
+ function orderAhead(){if(!mem||!ready())return 0;const t=today(),ds=dayStart(),tax=taxonomy(),index=repo().read('log-index'),all=[mem.decisions,...Object.values(mem.peerDecisions||{})],done=[],updates={};
+  for(const date of Array.isArray(index)?index:[]){if(date<=t)continue;
+   if(all.some(d=>Object.keys(d?.dismissed?.[date]||{}).some(k=>k.startsWith('order:'))))continue;
+   const rows=log(date);if(rows.length<2)continue;const next=PersonalOSKernel.timeOrder(rows,ds);
+   if(next.every((e,i)=>e.id===rows[i]?.id))continue;
+   if(PersonalOSKernel.lockedChanges(rows,next,ds).length)continue;
+   const at=new Map(planOf(next).map(r=>[r.entry.id,r.startMin])),moved=next.filter((e,i)=>e.startTime&&rows[i]?.id!==e.id).map(e=>label(tax,e.activityId)+' '+xe(at.get(e.id)));
+   updates['log:'+date]=next;done.push({date,rows,moved});}
+  if(!done.length)return 0;
+  repo().commit(updates);const undo={id:crypto.randomUUID(),at:Date.now(),confirmed:[],deleted:[],edited:[],orders:done.map(d=>({date:d.date,ids:d.rows.map(e=>e.id)}))};mem.undos[undo.id]=undo;
+  const shown=done.slice(0,3).map(d=>`${d.date}: ${d.moved.slice(0,3).join(', ')}${d.moved.length>3?` and ${d.moved.length-3} more`:''}`).join('; ');
+  journal('action',`Put ${done.length===1?'a day':done.length+' days'} ahead in time order: ${shown}${done.length>3?` and ${done.length-3} more days`:''}`,{undo:undo.id});
+  dataVersion++;remember();UI.signal();return done.length;}
  function leaveOrder(date){(mem.decisions.dismissed[date]??={})['order:'+canon(orderIssues(date).map(x=>x.id))]=true;dataVersion++;remember();journal('action',`Left ${date} as it is (not in time order)`);}
  function calendarProposals(date,tax){const rows=log(date),rejected=rejectedOn(date),planned=planOf(rows);
-  return calendarEventsOn(date).filter(x=>!rows.some(e=>e.calendarKey===x.ev.key)&&!rejected.has('cal:'+x.ev.key)).map(x=>{
+  return calendarEventsOn(date).filter(x=>!rows.some(e=>linkedTo(e,x.links))&&!x.links.some(l=>rejected.has('cal:'+l.calendarKey))).map(x=>{
    const over=planned.filter(r=>r.endMin>r.startMin&&r.startMin<x.start+x.minutes&&r.endMin>x.start),overlap=over[0];
    const guess=guessActivity(x.rule,x.ev.title,tax);
    return {source:'calendar',ruleId:x.rule.id,key:x.ev.key,activityId:guess.id,guessedBy:guess.how,hint:guess.hint||'',label:guess.id?label(tax,guess.id):'',title:x.ev.title,start:x.start,minutes:x.minutes,startTime:x.startTime,endTime:toTime(x.start+x.minutes),
     locked:x.rule.lock!==false,overlaps:overlap?label(tax,overlap.entry.activityId):null,
-    overlapping:overlapsAt(planned,x.start,x.minutes,tax),rule:x.rule};});}
+    overlapping:overlapsAt(planned,x.start,x.minutes,tax),rule:x.rule,links:x.links,also:x.also,calendars:[x.rule,...x.also.map(a=>a.rule)].map(r=>r.name||'calendar'),ev:x.ev};});}
  /* Accepted events that moved or disappeared since. Only reported when that calendar was just read successfully. */
  function calendarChanges(date,tax){const out=[],dismissed=new Set([mem.decisions,...Object.values(mem.peerDecisions||{})].flatMap(d=>Object.keys(d?.dismissed?.[date]||{})));
-  for(const e of log(date)){if(!e.calendarKey||!e.calendarId)continue;const c=mem.calendars[e.calendarId];if(!c?.ok)continue;
-   const now=calendarEventsOn(date).find(x=>x.ev.key===e.calendarKey),planned=planOf(log(date)).find(r=>r.entry.id===e.id);
-   if(!now){if(c.events.some(ev=>ev.key===e.calendarKey))continue;const id='calgone:'+e.calendarKey;if(dismissed.has(id))continue;
+  const rows=log(date);if(!rows.some(e=>e.calendarKey))return out;const evs=calendarEventsOn(date),pl=planOf(rows);
+  for(const e of rows){const ls=calLinks(e);if(!ls.length)continue;
+   /* Only calendars still read, and only when each of them was just read successfully. */
+   const live=ls.filter(l=>mem.calendars[l.calendarId]);if(!live.length||live.some(l=>!mem.calendars[l.calendarId].ok))continue;
+   const now=eventFor(e,evs),planned=pl.find(r=>r.entry.id===e.id);
+   if(!now){if(live.some(l=>mem.calendars[l.calendarId].events.some(ev=>ls.some(x=>x.calendarKey===ev.key))))continue;const id='calgone:'+e.calendarKey;if(dismissed.has(id))continue;
     out.push({kind:'calendar-gone',noteId:id,entryId:e.id,text:`${String(e.note||'').replace(/^\[Calendar · [^\]]*\]\s*/,'')||label(tax,e.activityId)} is no longer in your calendar.`});continue;}
    const was=e.calendarAt||(planned&&{start:planned.startMin,minutes:planned.endMin-planned.startMin});
    if(planned&&was&&(now.start!==was.start||now.minutes!==was.minutes)){const id='calmoved:'+e.calendarKey+':'+now.start+':'+now.minutes;if(dismissed.has(id))continue;
@@ -685,8 +735,7 @@ const PersonalOSSpirit=(()=>{
   const chosen=activityId||p0.activityId;if(!choosable(tax,chosen))return {ok:false,reason:'Choose the activity for this event first (one at the last level).'};
   const p={...p0,activityId:chosen,label:label(tax,chosen)};
   if(chosen!==p0.activityId||p0.guessedBy!=='learned'){const rule=mem.rules[p.rule.id];if(rule)saveRule({...rule,titleMap:{...(rule.titleMap||{}),[titleKey(p.title)]:chosen}},{quiet:true});}
-  const entry={id:uuidFrom('cal|'+key),activityId:p.activityId,startTime:p.startTime,durationMin:p.minutes,requestedDurationMin:p.minutes,locked:p.locked,pending:true,
-   note:`[Calendar · ${p.rule.name||'calendar'}] ${p.title}`,cost:null,loggedAt:new Date().toISOString(),calendarKey:key,calendarId:p.rule.id,calendarAt:{start:p.start,minutes:p.minutes}};
+  const entry={id:uuidFrom('cal|'+key),activityId:p.activityId,startTime:p.startTime,durationMin:p.minutes,requestedDurationMin:p.minutes,locked:p.locked,pending:true,cost:null,loggedAt:new Date().toISOString(),...calendarFields(p)};
   const r=placeEntry(date,entry,p.start,p.overlapping,{mode,at,drop});if(!r.ok)return r;
   journal('action',`Added "${p.title}" ${whenOf(date,r.start)} from calendar "${p.rule.name||''}" as ${p.label}${p.locked?' (locked)':''}${r.how}`);return drop?r:{ok:true,entry:r.entry};}
  /* Calendar events whose activity Spirit knows (what you chose before for that title, an activity named
@@ -699,9 +748,9 @@ const PersonalOSSpirit=(()=>{
    for(const p of calendarProposals(date,tax)){if(p.rule.auto===false||!choosable(tax,p.activityId)||!['learned','name','default'].includes(p.guessedBy))continue;
     if(autoMark(date,calMark(p))||(date===t&&p.start<=nm))continue;
     /* An entry for the same event is already that day (one you added or changed, now elsewhere in the calendar): its notice asks, so this one stays a proposal. */
-    const uid=p.key.split('|')[0];if(log(date).some(e=>e.calendarId===p.rule.id&&String(e.calendarKey||'').split('|')[0]===uid))continue;
+    const uid=k=>String(k||'').split('|')[0];if(log(date).some(e=>calLinks(e).some(l=>p.links.some(m=>m.calendarId===l.calendarId&&uid(m.calendarKey)===uid(l.calendarKey)))))continue;
     const entry={id:uuidFrom('cal|'+p.key),activityId:p.activityId,startTime:p.startTime,durationMin:p.minutes,requestedDurationMin:p.minutes,locked:p.locked,pending:true,
-     note:`[Calendar · ${p.rule.name||'calendar'}] ${p.title}`,cost:null,loggedAt:new Date().toISOString(),calendarKey:p.key,calendarId:p.rule.id,calendarAt:{start:p.start,minutes:p.minutes},spiritAdded:true,spiritAuto:true};
+     cost:null,loggedAt:new Date().toISOString(),...calendarFields(p),spiritAdded:true,spiritAuto:true};
     entry.spiritMade=madeOf(entry);
     const fit=PersonalOSKernel.fitEntry(log(date),ds,entry,p.start);let entries=fit.ok&&!PersonalOSKernel.lockedChanges(log(date),fit.entries,ds).length?fit.entries:null,moved=[];
     if(!entries){const w=withRoom(date,entry,p.start);if(w){entries=w.entries;moved=w.moved;}}
@@ -716,17 +765,32 @@ const PersonalOSSpirit=(()=>{
   for(let i=0;i<AHEAD;i++){const date=addDays(t,i),rows=log(date);if(!rows.some(e=>e.calendarKey&&e.spiritAuto))continue;const evs=calendarEventsOn(date),pl=planOf(rows),drop=new Set();
    for(const e of rows){if(!e.calendarKey||!e.spiritAuto||e.pending===false||!asWritten(e))continue;
     if(date===t&&(pl.find(r=>r.entry.id===e.id)?.startMin??0)<=nm)continue;
-    const rule=mem.rules[e.calendarId];if(!rule||rule.deleted){drop.add(e.id);continue;}
-    if(!mem.calendars[e.calendarId]?.ok)continue;
-    const now=evs.find(x=>x.ev.key===e.calendarKey);if(now&&now.start===e.calendarAt?.start&&now.minutes===e.calendarAt?.minutes)continue;drop.add(e.id);}
+    /* Linked to two calendars (the same event in both), it stays while either still has it at its time. */
+    const live=calLinks(e).filter(l=>{const rule=mem.rules[l.calendarId];return rule&&!rule.deleted;});if(!live.length){drop.add(e.id);continue;}
+    if(live.some(l=>!mem.calendars[l.calendarId]?.ok))continue;
+    const now=eventFor(e,evs);if(now&&now.start===e.calendarAt?.start&&now.minutes===e.calendarAt?.minutes)continue;drop.add(e.id);}
    if(drop.size){repo().commit({['log:'+date]:rows.filter(e=>!drop.has(e.id))});n+=drop.size;}}
   if(n){journal('action',`${n} calendar ${n===1?'event':'events'} Spirit had added moved or ${n===1?'was':'were'} cancelled: taken out, and added again where they are now`);dataVersion++;UI.signal();}return n;}
+ /* Entries for calendar events keep the meeting's details as last read, and a link to each copy of the
+    event in another calendar (v0.9.153). Only what changed is written, never removed when the event is
+    gone; at most 80 entries a turn, nearest days first, so a first fill reaches six months over a few turns. */
+ function keepCalendarInfo(){if(!mem||!ready()||!calInfo.size)return 0;const t=today();let n=0;
+  for(let i=-1;i<AHEAD&&n<80;i++){const date=addDays(t,i),rows=log(date);if(!rows.some(e=>e.calendarKey))continue;const evs=calendarEventsOn(date);let next=null;
+   rows.forEach((e,j)=>{if(!e.calendarKey||n>=80)return;const x=eventFor(e,evs);if(!x)return;const info=meetingOf(x),had=calLinks(e),add=x.links.filter(l=>!had.some(h=>h.calendarKey===l.calendarKey)),patch={};
+    if(info&&canon(info)!==canon(e.calendarInfo||null))patch.calendarInfo=info;if(add.length)patch.calendarAlso=[...had.slice(1),...add];
+    if(Object.keys(patch).length){(next??=rows.slice())[j]={...e,...patch};n++;}});
+   if(next)repo().commit({['log:'+date]:next});}
+  if(n){dataVersion++;UI.signal();}return n;}
  /* "Same event": the entry already in the day is this calendar event; link them so later changes are followed. */
  function linkCalendarEvent(date,key,entryId){const tax=taxonomy(),p=calendarProposals(date,tax).find(x=>x.key===key),rows=log(date),i=rows.findIndex(e=>e.id===entryId);
   if(!p||i<0)return {ok:false,reason:'This event or entry is no longer there.'};const next=rows.slice();
-  next[i]={...next[i],calendarKey:key,calendarId:p.rule.id,calendarAt:{start:p.start,minutes:p.minutes},note:next[i].note||`[Calendar · ${p.rule.name||'calendar'}] ${p.title}`};
+  /* An entry already linked to a calendar keeps that link and gains this event's (v0.9.153): before, the
+     link moved, so the event it had been added for came back as a proposal. */
+  const had=calLinks(next[i]),f=calendarFields(p);
+  if(had.length){const add=p.links.filter(l=>!had.some(h=>h.calendarKey===l.calendarKey));next[i]={...next[i],calendarAlso:[...had.slice(1),...add],...(!next[i].calendarInfo&&f.calendarInfo?{calendarInfo:f.calendarInfo}:{})};}
+  else next[i]={...next[i],...f,note:next[i].note||f.note};
   repo().commit({['log:'+date]:next});journal('action',`Linked "${p.title}" ${whenOf(date,p.start)} from calendar "${p.rule.name||''}" to the ${label(tax,next[i].activityId)} entry already in your day`);return {ok:true};}
- function rejectCalendarEvent(date,key,title){(mem.decisions.rejected[date]??={})['cal:'+key]={reason:null,at:new Date().toISOString()};dataVersion++;remember();journal('action',`Calendar event not added for ${date}: "${title}"`);}
+ function rejectCalendarEvent(date,key,title){const x=calendarEventsOn(date).find(x=>x.links.some(l=>l.calendarKey===key));for(const k of x?x.links.map(l=>l.calendarKey):[key])(mem.decisions.rejected[date]??={})['cal:'+k]={reason:null,at:new Date().toISOString()};dataVersion++;remember();journal('action',`Calendar event not added for ${date}: "${title}"`);}
  function applyCalendarChange(date,notice,action){const rows=log(date),i=rows.findIndex(e=>e.id===notice.entryId);
   if(action==='keep'||i<0){(mem.decisions.dismissed[date]??={})[notice.noteId]=true;dataVersion++;remember();journal('action',`Kept your entry as it is: ${notice.text}`);return;}
   const next=rows.slice();
@@ -1183,7 +1247,8 @@ ${list}`;
  const quote=(s,n=48)=>{s=String(s||'').replace(/\s+/g,' ').trim();return s.length>n?'“'+s.slice(0,n-1).trimEnd()+'…”':'“'+s+'”';};
  function placedFrom(e,date){if(!e||!mem||e.spiritSession)return null;
   if(e.spiritRule){const r=mem.rules[e.spiritRule];return r?.text?`from your rule ${quote(r.text)}`:'from a rule since removed';}
-  if(e.calendarId||e.calendarKey){const c=e.calendarId&&mem.rules[e.calendarId],name=c?.name||String(e.note||'').match(/^\[Calendar · ([^\]]*)\]/)?.[1];return name?`from your calendar ${quote(name)}`:'from a calendar since removed';}
+  if(e.calendarId||e.calendarKey){const names=calLinks(e).map(l=>mem.rules[l.calendarId]?.name).filter(Boolean),name=names[0]||String(e.note||'').match(/^\[Calendar · ([^\]]*)\]/)?.[1];
+   if(names.length>1)return `from your calendars ${names.map(n=>quote(n)).join(' and ')}`;return name?`from your calendar ${quote(name)}`:'from a calendar since removed';}
   if(e.todoId){const t=Todos.get(e.todoId);if(!t)return 'from a to-do since removed';const where=t.source?.label;return (e.todoSwapped?'for your to-do':'from your to-do')+(where?' in '+where:'');}
   if(e.continues)return `to continue your note of ${e.continues.date||'another day'}`;
   const key=String(e.spiritKey||'');
@@ -2298,14 +2363,15 @@ tailscale serve --bg 11434
  const JOBS=[
   {id:'companions',label:'Check the companions',what:'Questions, plans to review, idle companions, finished work, follow-ups and drafted tasks.',every:10,run:()=>refreshQuestions({force:true})},
   {id:'answers',label:'Draft answers to companion questions',what:'With your local model, 3 per turn; nothing is sent until you Share.',every:10,model:true,visible:true,run:()=>draftWaiting(3)},
-  {id:'calendars',label:'Read calendars',what:'Six months ahead: events whose activity is known are added (moving Spirit\'s own untouched to-do blocks and writing slots aside), moved and cancelled ones followed; the others become proposals.',every:10,visible:true,run:()=>refreshCalendars().then(()=>{followCalendars();autoAddCalendar();})},
+  {id:'calendars',label:'Read calendars',what:'Six months ahead: events whose activity is known are added (moving Spirit\'s own untouched to-do blocks and writing slots aside), moved and cancelled ones followed; the others become proposals.',every:10,visible:true,run:()=>refreshCalendars().then(()=>{followCalendars();autoAddCalendar();keepCalendarInfo();})},
   {id:'rules',label:'Apply rules',what:'Recurring events, and rules that add entries without asking.',every:10,run:()=>{importRecurring();retireRecurring();autoAdd();}},
   {id:'todos',label:'Put dated to-dos on the calendar',what:'A to-do with its day goes on that day, up to six months ahead, in time no rule, calendar event or keep-in-mind suggestion has claimed, in progress ([~]) first; one with something locked or anchored in the way is proposed instead.',every:10,run:()=>Todos.placeDays()},
   {id:'writing',label:'Writing slots',what:'Slots for notes marked [to be continued], and moving what you wrote.',every:10,run:()=>{settleWriting();scheduleWriting();}},
   {id:'judge',label:'Weigh "keep in mind" rules',what:'Today and tomorrow, with your local model.',every:10,model:true,visible:true,run:async()=>{if(!judgmentRules().length)return;if(Runtime.status.kind==='none')await Runtime.resolve().catch(()=>{});const d=today();for(const x of [d,addDays(d,1)])await judgeDay(x);}},
   {id:'brief',label:'Morning brief',what:'Once a day, with your local model.',every:10,model:true,run:()=>morningBrief()},
   {id:'clock',label:'No clock running',what:'Asks whether it is on purpose.',every:1,all:true,run:()=>checkClock()},
-  {id:'away',label:'Since you last looked',what:'When you come back after a few hours away, the pill sums up what Spirit did meanwhile.',every:1,all:true,run:()=>checkAway()}];
+  {id:'away',label:'Since you last looked',what:'When you come back after a few hours away, the pill sums up what Spirit did meanwhile.',every:1,all:true,run:()=>checkAway()},
+  {id:'order',label:'Keep days ahead in time order',what:'Days after today are put in start-time order, as "Put in order" does, unless a locked entry would change; one line in Activity with Undo, and a day you undo or leave as it is stays as you have it.',every:10,run:()=>orderAhead()}];
  const Agenda={state:new Map(),lane:null,
   conf(){const a=(mem.settings.agenda??={});a.order=[...new Set([...(a.order||[]).filter(id=>JOBS.some(j=>j.id===id)),...JOBS.map(j=>j.id)])];a.off??={};a.every??={};return a;},
   jobs(){return this.conf().order.map(id=>JOBS.find(j=>j.id===id));},
@@ -2366,7 +2432,7 @@ tailscale serve --bg 11434
   catch(e){console.warn('Spirit could not start',e);if(!UI.launcher)stage2Workspaces?.release?.('spirit');}}
  start();
  return {analyze:(d)=>analyze(d),planDay,undoPlan,nudges,briefing,ask,runTool,graduationCandidates,graduate,open:v=>UI.open(v),Runtime,get memory(){return mem;},
-  rules:()=>rulesList(),takenAt,pendingClaims,addEntry,previewDrop,dayStartMin:()=>dayStartMin(),judgedAgainst,adjustEntry,addSuggested,suggestedAdd,redraftTask,workerGeneration,applyRunOutputs,draftTask,reviewDraft,companionSlot,companionClient,replyToRun,readRun,companionState:id=>companionQ.states.get(id)||null,startClock,clockOnPurpose,clockNotice,checkClock,awayNotice,awaySeen,checkAway,placedFrom,startNow,idleOf,openNotes,scheduleWriting,settleWriting,writingIntent,writingInWindow,refreshQuestions,predraft,learnFrom,learnPending,stripMarks,keptShare:kept,openReview,draftAnswer,draftWaiting,answerQuestion,companionQuestions:()=>companionQ,evidence,resolveRuleConflict,linkRuleEntry,importRecurring,retireRecurring,autoAdd,exchanges:()=>mem.exchanges.slice(),refreshCalendars,acceptCalendarEvent,linkCalendarEvent,activities:()=>activityList().sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))),taxonomyTree:()=>repo().read('taxonomy')||[],layers:()=>[...taxonomy().values()].filter(r=>!r.gone).sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))).map(r=>({id:r.id,label:r.label,path:r.path})),choosable:id=>choosable(taxonomy(),id),autoAddCalendar,followCalendars,quickNotes,addQuickNote,setRuleActivity,allowLocked,settleHeldSession,applyCalendarChange,rejectCalendarEvent,calendarProposals:d=>calendarProposals(d,taxonomy()),reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
+  rules:()=>rulesList(),takenAt,pendingClaims,addEntry,previewDrop,dayStartMin:()=>dayStartMin(),judgedAgainst,adjustEntry,addSuggested,suggestedAdd,redraftTask,workerGeneration,applyRunOutputs,draftTask,reviewDraft,companionSlot,companionClient,replyToRun,readRun,companionState:id=>companionQ.states.get(id)||null,startClock,clockOnPurpose,clockNotice,checkClock,awayNotice,awaySeen,checkAway,placedFrom,startNow,idleOf,openNotes,scheduleWriting,settleWriting,writingIntent,writingInWindow,refreshQuestions,predraft,learnFrom,learnPending,stripMarks,keptShare:kept,openReview,draftAnswer,draftWaiting,answerQuestion,companionQuestions:()=>companionQ,evidence,resolveRuleConflict,linkRuleEntry,importRecurring,retireRecurring,autoAdd,exchanges:()=>mem.exchanges.slice(),refreshCalendars,acceptCalendarEvent,linkCalendarEvent,activities:()=>activityList().sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))),taxonomyTree:()=>repo().read('taxonomy')||[],layers:()=>[...taxonomy().values()].filter(r=>!r.gone).sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))).map(r=>({id:r.id,label:r.label,path:r.path})),choosable:id=>choosable(taxonomy(),id),autoAddCalendar,followCalendars,keepCalendarInfo,orderAhead,quickNotes,addQuickNote,setRuleActivity,allowLocked,settleHeldSession,applyCalendarChange,rejectCalendarEvent,calendarProposals:d=>calendarProposals(d,taxonomy()),reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
   putInOrder,leaveOrder,orderIssues,todos:Todos,newRule:text=>{UI.editing={kind:'schedule',days:[],start:'',minutes:null,text};UI.open('rules');},logSession,endSession,withSpiritId,get leader(){return leader;},ModelQueue,Agenda,JOBS,pump,tick,get session(){return session;},
   judgeDay,dismissNote,dismissNotice,dismissComment,now:()=>({...ModelQueue.list(),calendar:calendarReading}),openStrip:date=>{stripRequest=date;},takeStripRequest:date=>{if(stripRequest!==date)return false;stripRequest=null;return true;},
   discussNotice:(text)=>{mem.chat.push({role:'assistant',text,at:Date.now()});remember();UI.open('ask');}};
@@ -2513,7 +2579,7 @@ function Stage2SpiritDay({dateKey}){
   info.proposals.map(p=>p.source==='calendar'?(()=>{const pick=choice[p.key]??p.activityId??'',acts=S.activities();
    return e('div',{key:'k'+p.key,className:'sp-day-item sp-day-proposal sp-day-calendar sp-day-draggable'},
    e('div',null,grip({what:p.title,minutes:p.minutes,activityId:pick||null,locked:p.locked,run:drop=>S.acceptCalendarEvent(dateKey,p.key,pick||null,{drop}),disabled:pick?null:'Choose the activity first'}),e('b',null,xe(p.start)+' – '+xe(p.start+p.minutes)+' · '+p.title),
-    e('small',null,'From calendar "'+(p.rule.name||'')+'"'+(p.locked?' · locked':'')+(p.overlaps?' · overlaps '+p.overlaps:'')+(pick&&!choice[p.key]&&p.guessedBy?{learned:' · as you chose before',name:' · matched by name',default:' · calendar default'}[p.guessedBy]:'')),
+    e('small',null,(p.calendars?.length>1?'From calendars '+p.calendars.map(n=>'"'+n+'"').join(' and '):'From calendar "'+(p.rule.name||'')+'"')+(p.locked?' · locked':'')+(p.overlaps?' · overlaps '+p.overlaps:'')+(pick&&!choice[p.key]&&p.guessedBy?{learned:' · as you chose before',name:' · matched by name',default:' · calendar default'}[p.guessedBy]:'')),
     e(Stage2ActivityPicker,{taxonomy:S.taxonomyTree(),value:pick||null,query:pick?'':p.hint||'',label:'Activity for '+p.title,onPick:o=>setChoice({...choice,[p.key]:o?.id||''})})),
    e('div',{className:'sp-day-actions'},
     btn('✓ Add',()=>{const r=S.acceptCalendarEvent(dateKey,p.key,pick||null);setMessage(r.ok?'':r.reason);refresh();},{className:'sp-day-accept','aria-label':'Add '+p.title+' at '+xe(p.start),disabled:!pick,title:pick?'':'Choose the activity first'}),

@@ -74,22 +74,82 @@ function parseDuration(v) {
 export function parseEvents(text) {
   const events = []; let cur = null, depth = 0;
   for (const l of contentLines(text)) {
-    if (l.name === 'BEGIN' && l.value.toUpperCase() === 'VEVENT') { cur = { props: {}, multi: { EXDATE: [] } }; depth = 0; continue; }
+    if (l.name === 'BEGIN' && l.value.toUpperCase() === 'VEVENT') { cur = { props: {}, multi: { EXDATE: [], ATTENDEE: [] } }; depth = 0; continue; }
     if (!cur) continue;
     if (l.name === 'BEGIN') { depth++; continue; }                       // VALARM and the like
     if (l.name === 'END' && depth) { depth--; continue; }
     if (l.name === 'END' && l.value.toUpperCase() === 'VEVENT') { events.push(cur); cur = null; continue; }
     if (depth) continue;
-    if (l.name === 'EXDATE') cur.multi.EXDATE.push(l); else cur.props[l.name] = l;
+    if (l.name === 'EXDATE' || l.name === 'ATTENDEE') cur.multi[l.name].push(l); else cur.props[l.name] = l;
   }
   return events.map(e => {
     const p = e.props, start = parseStamp(p.DTSTART); if (!start) return null;
     const end = parseStamp(p.DTEND), dur = parseDuration(p.DURATION?.value);
+    const person = x => x && { name: (x.params.CN || '').trim(), email: x.value.replace(/^mailto:/i, '').trim() };
     return { uid: p.UID?.value || '', title: unescape(p.SUMMARY?.value || '(no title)'), location: p.LOCATION ? unescape(p.LOCATION.value) : '',
       status: (p.STATUS?.value || '').toUpperCase(), start, end, duration: dur, rrule: p.RRULE?.value || null,
       exdates: e.multi.EXDATE.flatMap(x => x.value.split(',').map(v => parseStamp({ value: v, params: x.params }))).filter(Boolean),
-      recurrenceId: parseStamp(p['RECURRENCE-ID']) };
+      recurrenceId: parseStamp(p['RECURRENCE-ID']),
+      /* The meeting's own details, read only when asked for (meetingInfo). */
+      description: p.DESCRIPTION ? unescape(p.DESCRIPTION.value) : '', url: p.URL?.value.trim() || '',
+      conference: CONFERENCE_PROPS.map(k => p[k]?.value.trim()).find(Boolean) || '',
+      organizer: person(p.ORGANIZER) || null,
+      attendees: e.multi.ATTENDEE.map(x => ({ ...person(x), status: (x.params.PARTSTAT || '').toLowerCase() })) };
   }).filter(Boolean);
+}
+
+/* ── a meeting's details: description, where to join, who ───────────────────
+   Premises:
+   - A feed's DESCRIPTION is plain text with escaped line breaks, but Google often stores the text an
+     owner formatted as HTML in it, and Outlook writes links as "text<https://…>". Both become plain
+     text; the screen turns links back into links, never into markup.
+   - The place to join is a link to a known meeting service, looked for where calendars put it: the
+     conference property (Google, RFC 7986, Teams), then the location, then the description, then the
+     event's URL. Any other link stays in the text. */
+const CONFERENCE_PROPS = ['CONFERENCE', 'X-GOOGLE-CONFERENCE', 'X-MICROSOFT-SKYPETEAMSMEETINGURL', 'X-MICROSOFT-ONLINEMEETINGEXTERNALLINK'];
+const MEETING_SERVICES = [[/^https:\/\/([\w-]+\.)*zoom\.us\/(j|my|w|s|wc)\//i, 'Zoom'], [/^https:\/\/meet\.google\.com\/[a-z]/i, 'Google Meet'],
+  [/^https:\/\/teams\.(microsoft|live)\.com\/(l\/meetup-join|meet)\//i, 'Microsoft Teams'], [/^https:\/\/([\w-]+\.)+webex\.com\//i, 'Webex'],
+  [/^https:\/\/(meet\.goto\.com|([\w-]+\.)?gotomeeting\.com\/join)\//i, 'GoTo Meeting'], [/^https:\/\/whereby\.com\//i, 'Whereby'],
+  [/^https:\/\/meet\.jit\.si\//i, 'Jitsi'], [/^https:\/\/facetime\.apple\.com\/join/i, 'FaceTime']];
+const LINK_RE = /https?:\/\/[^\s<>"'\])]+/gi;
+/** Every http(s) link in a text, without the punctuation that ends a sentence. */
+export function linksIn(text) { return (String(text || '').match(LINK_RE) || []).map(u => u.replace(/[.,;:!?]+$/, '')); }
+const HTML_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+const decodeEntities = s => s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, n) => n[0] === '#' ? String.fromCodePoint(n[1].toLowerCase() === 'x' ? parseInt(n.slice(2), 16) : +n.slice(1)) : HTML_ENTITIES[n.toLowerCase()] ?? m);
+/** A description as plain text: HTML read as text (a link keeps its address), separator lines dropped, blank lines kept to one. */
+export function plainText(text) {
+  let s = String(text || '').replace(/\r\n?/g, '\n');
+  if (/<\/?(a|b|i|u|p|br|div|span|ul|ol|li|strong|em|h\d|table|tr|td|font|html|body)\b[^>]*>/i.test(s)) {
+    const strip = x => x.replace(/<[^>]*>/g, '');
+    s = s.replace(/\n/g, ' ').replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|li|h\d|tr|ul|ol)>/gi, '\n').replace(/<li\b[^>]*>/gi, '• ')
+      .replace(/<a\b[^>]*?href\s*=\s*["']([^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi, (m, href, inner) => { const t = decodeEntities(strip(inner)).trim(), h = decodeEntities(href).trim(); return !t || t === h || !/^https?:/i.test(h) ? h || t : `${t} (${h})`; });
+    s = decodeEntities(strip(s));
+  }
+  return s.split('\n').map(l => l.replace(/\s+$/, '')).filter(l => !/^\s*[-_~:=*.·•]{10,}\s*$/.test(l)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+const clipText = (s, n) => s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s;
+/** Where to join, if a known meeting service is linked: { url, service } or null. */
+export function joinLink(...places) {
+  for (const place of places) for (const url of linksIn(place)) { const s = MEETING_SERVICES.find(([re]) => re.test(url)); if (s) return { url, service: s[1] }; }
+  return null;
+}
+const MEETINGS = new WeakMap();
+/**
+ * What a calendar keeps about a meeting, ready to show beside the entry:
+ * { description, location, join: {url, service} | null, url, organizer: {name, email} | null,
+ *   attendees: [{name, email, status}], attendeeCount }. Lengths are capped so an entry stays small.
+ */
+export function meetingInfo(e) {
+  if (!e) return null;
+  let info = MEETINGS.get(e); if (info) return info;
+  const description = clipText(plainText(e.description), 4000), location = clipText(String(e.location || '').trim(), 300);
+  const join = joinLink(e.conference, location, e.description, e.url), url = /^https?:\/\//i.test(e.url || '') && e.url !== join?.url ? clipText(e.url, 500) : '';
+  const who = p => ({ name: clipText(p.name || '', 120), email: clipText(p.email || '', 200) });
+  const attendees = (e.attendees || []).filter(a => a.name || a.email);
+  info = { description, location, join: join && { url: clipText(join.url, 1000), service: join.service }, url,
+    organizer: e.organizer && (e.organizer.name || e.organizer.email) ? who(e.organizer) : null,
+    attendees: attendees.slice(0, 60).map(a => ({ ...who(a), status: a.status || '' })), attendeeCount: attendees.length };
+  MEETINGS.set(e, info); return info;
 }
 
 function rule(text) {
@@ -138,9 +198,9 @@ function matches(r, s, y, mo, d) {
 
 /**
  * Occurrences of all events that overlap [fromMs, toMs).
- * Returns [{ uid, key, title, location, start, end, allDay, date? }], where key identifies an
+ * Returns [{ uid, key, title, location, start, end, allDay, info, date? }], where key identifies an
  * occurrence across refreshes (the UID for one-off events; UID plus original start in a repeat), and date ("YYYY-MM-DD") is set for
- * whole-day events.
+ * whole-day events, and info is the meeting's details (meetingInfo; one object per event, shared by its repeats).
  */
 export function occurrences(text, fromMs, toMs) {
   const events = parseEvents(text), out = [], overrides = new Map();
@@ -151,7 +211,7 @@ export function occurrences(text, fromMs, toMs) {
     const end = startMs + Math.max(0, lengthOf(e));
     if (end <= fromMs && !(end === startMs && startMs >= fromMs) || startMs >= toMs) return;
     const local = new Date(startMs);
-    out.push({ uid: e.uid, key, title: e.title, location: e.location, start: startMs, end, allDay: e.start.allDay,
+    out.push({ uid: e.uid, key, title: e.title, location: e.location, start: startMs, end, allDay: e.start.allDay, info: meetingInfo(e),
       ...(e.start.allDay ? { date: `${local.getFullYear()}-${String(local.getMonth() + 1).padStart(2, '0')}-${String(local.getDate()).padStart(2, '0')}` } : {}) });
   };
   for (const e of events) {
