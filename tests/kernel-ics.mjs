@@ -40,5 +40,17 @@ check('a garbage feed gives no events instead of an error',occurrences('<html>no
 {const a=occurrences(cal(ev(['UID:x','DTSTART:20261110T140000Z','DTEND:20261110T150000Z','SUMMARY:A'])),0,ny('2027-01-01T00:00:00'));
  const b=occurrences(cal(ev(['UID:x','DTSTART:20261110T180000Z','DTEND:20261110T190000Z','SUMMARY:A'])),0,ny('2027-01-01T00:00:00'));
  check('a one-off event keeps its identity when it moves',a[0].key==='x'&&b[0].key==='x');}
+// A meeting's details (v0.9.153): the invite's text as plain text, where to join, who.
+{const {meetingInfo,plainText,joinLink}=await import('../src/kernel/ics.js');
+ const one=occurrences(cal(ev(['UID:m','DTSTART:20261110T140000Z','DTEND:20261110T150000Z','SUMMARY:Sync','DESCRIPTION:Notes &amp\\; links<br><ul><li>One</li><li>Two</li></ul><a href="https://x.example.com/a?b=1&amp\\;c=2">doc</a> <a href="https://y.example.com">https://y.example.com</a>',
+  'LOCATION:https://us02web.zoom.us/j/123456789?pwd=abc','ORGANIZER;CN="Lovelace, Ada":mailto:ada@example.com',...Array.from({length:70},(_,i)=>`ATTENDEE;CN=P${i};PARTSTAT=${i%2?'DECLINED':'ACCEPTED'}:mailto:p${i}@example.com`)])),0,ny('2027-01-01T00:00:00'))[0];
+ check('occurrences carry the meeting\'s details, one object per event',!!one.info&&typeof one.info.description==='string'&&meetingInfo(parseEvents(cal(ev(['UID:z','DTSTART:20261110T140000Z','SUMMARY:z'])))[0]).description==='');
+ check('HTML in a description is read as text, a link keeps its address, list items get a bullet',one.info.description==='Notes & links\n• One\n• Two\n\ndoc (https://x.example.com/a?b=1&c=2) https://y.example.com',JSON.stringify(one.info.description));
+ check('a Zoom link in the location is where to join',JSON.stringify(one.info.join)===JSON.stringify({url:'https://us02web.zoom.us/j/123456789?pwd=abc',service:'Zoom'}));
+ check('a quoted organizer name with a comma',one.info.organizer?.name==='Lovelace, Ada'&&one.info.organizer.email==='ada@example.com',JSON.stringify(one.info.organizer));
+ check('at most 60 people kept, all of them counted',one.info.attendees.length===60&&one.info.attendeeCount===70&&one.info.attendees[1].status==='declined');
+ check('Outlook\'s plain text: "text<link>" stays text, separator lines go',plainText('Join the meeting<https://teams.microsoft.com/l/meetup-join/19%3a1/0>\\n'.replace(/\\n/g,'\n')+'________________________________________________________________________________\nMeeting ID: 123')==='Join the meeting<https://teams.microsoft.com/l/meetup-join/19%3a1/0>\nMeeting ID: 123');
+ check('Teams, Meet and Webex links are found in text; other links are not where to join',joinLink('see <https://teams.microsoft.com/l/meetup-join/19%3a1/0>.')?.service==='Microsoft Teams'&&joinLink('https://meet.google.com/abc-defg-hij')?.service==='Google Meet'&&joinLink('https://acme.webex.com/meet/ada')?.service==='Webex'&&joinLink('https://docs.example.com/x')===null);
+ check('a long description is cut, and says so',meetingInfo({description:'x'.repeat(5000)}).description.length===4000&&meetingInfo({description:'x'.repeat(5000)}).description.endsWith('…'));}
 check('wall time in a zone is the right instant',wallToMs(2026,3,8,3,0,0,'America/New_York')===Date.UTC(2026,2,8,7,0,0));
 if(results.some(x=>!x)){console.error('FAIL ics');process.exit(1);}console.log('PASS ics');

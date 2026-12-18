@@ -58,6 +58,7 @@ class ActivityNoteEditor {
     this.discard=this.button('Close without saving',()=>{if(confirm('Close and discard this unsaved editor draft? Download notes first if you want to keep it.'))this.dispose();},{hidden:true});
     const actions=reviewElement('div',{class:'an-actions'},this.button('Download notes',()=>this.download()),this.retry,this.loadSaved,this.discard);
     const body=reviewElement('div',{class:'an-body'});
+    if(row.calendarInfo&&typeof row.calendarInfo==='object')body.append(this.calendarBlock(row.calendarInfo));
     if(row.note)body.append(reviewElement('details',{class:'an-quick'},reviewElement('summary',{text:'Quick note'}),reviewElement('p',{class:'pr-source-text',text:row.note})));
     this.editor=reviewElement('div',{class:'pr-editor',contenteditable:'true',role:'textbox','aria-label':'Activity long notes','aria-multiline':'true',spellcheck:'true','data-todo-place':key+'|#'+this.id+'/longNote'});
     this.load(this.expected);PersonalOSTodoBoxes.attach(this.editor,()=>this.changed());this.editor.oninput=()=>this.changed();this.editor.onblur=()=>{if(this.dirty)this.attempt(()=>this.save());};
@@ -70,6 +71,31 @@ class ActivityNoteEditor {
     this.unloadListener=event=>{this.attempt(()=>this.save());if(this.dirty||this.repository.pending){event.preventDefault();event.returnValue='';}};window.addEventListener('beforeunload',this.unloadListener);
     this.visibilityListener=()=>{if(document.visibilityState==='hidden')this.attempt(()=>this.save());};document.addEventListener('visibilitychange',this.visibilityListener);
     this.unsubscribe=this.repository.subscribe((store,change)=>this.status(!Array.isArray(change?.changed)||change.changed.includes(this.key)));this.unsubscribeSync=stage2Sync?.subscribe(()=>this.status(false));this.status();this.editor.focus();
+  }
+  // A calendar event's details (v0.9.153), above the notes and read-only, as the calendar last said them
+  // (Spirit keeps them on the entry): where to join, where, who, and the invite's text. They are the
+  // calendar's, not the owner's writing, so a person's ⤢ stays red until something is written.
+  // Text only: links become links (http and https), nothing else in it becomes markup.
+  calendarBlock(info){
+    const linked=text=>{const out=[],re=/https?:\/\/[^\s<>"'\])]+/gi;let at=0;
+      for(const m of String(text||'').matchAll(re)){const url=m[0].replace(/[.,;:!?]+$/,'');out.push(String(text).slice(at,m.index),reviewElement('a',{href:url,target:'_blank',rel:'noopener noreferrer',text:url}));at=m.index+url.length;}
+      out.push(String(text||'').slice(at));return out.filter(x=>x!=='');};
+    const who=p=>p?.name&&p?.email?`${p.name} (${p.email})`:p?.name||p?.email||'';
+    const names=Array.isArray(info.calendars)?info.calendars.filter(Boolean):[];
+    const section=reviewElement('section',{class:'an-calendar','aria-label':'From the calendar'},
+      reviewElement('div',{class:'an-cal-head'},reviewElement('strong',{text:'From the calendar'}),names.length?reviewElement('span',{text:names.join(' + ')}):null));
+    const join=info.join?.url&&/^https:\/\//i.test(info.join.url)?info.join:null;
+    if(join)section.append(reviewElement('a',{class:'an-cal-join',href:join.url,target:'_blank',rel:'noopener noreferrer',text:'Join '+(join.service||'the meeting')}));
+    const line=(label,value)=>{if(value)section.append(reviewElement('p',{class:'an-cal-line'},reviewElement('b',{text:label+' '}),...linked(value)));};
+    if(info.location&&info.location!==join?.url)line('Where',info.location);
+    line('Organizer',who(info.organizer));
+    const people=Array.isArray(info.attendees)?info.attendees:[],count=Math.max(people.length,+info.attendeeCount||0);
+    if(count){const said={accepted:'yes',declined:'no',tentative:'maybe','needs-action':'no answer yet'},yes=people.filter(a=>a.status==='accepted').length;
+      section.append(reviewElement('details',{class:'an-cal-people'},reviewElement('summary',{text:`${count} ${count===1?'person':'people'} invited${yes?` · ${yes} said yes`:''}`}),
+        reviewElement('ul',{},...people.map(a=>reviewElement('li',{text:who(a)+(said[a.status]?' · '+said[a.status]:'')})),count>people.length?reviewElement('li',{text:`and ${count-people.length} more`}):null)));}
+    line('Link',info.url);
+    if(info.description)section.append(reviewElement('div',{class:'an-cal-desc'},...linked(info.description)));
+    return section;
   }
   // Notes beside the writing (v0.9.115): a side panel, closed by default and opened from the header (a
   // sheet over the editor on a phone). An empty search lists this activity's past notes; words search
