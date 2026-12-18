@@ -116,6 +116,9 @@ section.sp-day.sp-placed[data-side~=up] .sp-day-body{top:auto;bottom:calc(100% +
 .sp-day-grip{display:flex;align-items:center;gap:6px;margin:-2px -2px 2px;padding:4px 8px;border-radius:8px;font-size:11px;color:var(--text3);cursor:grab;user-select:none;background:var(--bg2)}
 .sp-day-grip:active,.sp-dragging .sp-day-grip{cursor:grabbing}
 .sp-day-calendar{flex-wrap:wrap}.sp-day-overlap{flex-basis:100%;display:grid;gap:4px;padding-top:6px;border-top:1px dashed var(--border)}
+/* On the phone the card is a column (above), so it must not wrap: wrapped, the overlap block became a second column off
+   the right edge, and "Already at that time" with its choices was never seen (v0.9.152). */
+@media (max-width:600px){.sp-day-calendar{flex-wrap:nowrap}.sp-day-overlap{flex-basis:auto}}
 .sp-day-overlap small{color:var(--warn-tc)}.sp-day-overlap .sp-day-actions{justify-content:flex-start}
 .sp-day-time{display:inline-flex;gap:4px;align-items:center}.sp-day-time input{font:12px var(--font);padding:2px 4px;border:1px solid var(--border2);border-radius:var(--rad)}
 .sp-fold>summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none}.sp-fold>summary::-webkit-details-marker{display:none}.sp-fold>summary::before{content:'▸';color:var(--text3);font-size:11px}.sp-fold[open]>summary::before{content:'▾'}.sp-fold>summary h4{margin:0}.sp-fold[open]>summary{margin-bottom:8px}
