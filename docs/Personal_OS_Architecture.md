@@ -1275,6 +1275,28 @@ Tests: `tests/kernel-ics.mjs` (HTML and Outlook text, join links, a quoted organ
 
 Not covered: a calendar shared without details gives none; an Outlook invite whose link is only in its HTML version (`X-ALT-DESC`) shows its plain text; details of events beyond the feed's window (the day before to six months ahead) are as last read.
 
+### 11.54 Spirit asks about the $ that still asks (v0.9.154)
+
+Asked for by the owner (2026-12-19): "make the spirit suggest to close the dollar sign signals for the past day as I have for the completion of task (hourglass sign)". Since §11.45 a new entry's $ flashes until it is answered, but nothing came back to the ones left flashing once their day had passed.
+
+Premises:
+1. **The hourglass already has the shape** (§ reconciling in `src/spirit.js`): two hours after a planned entry ends, that day's pill asks "Did it happen?"; earlier days are counted on today ("N planned entries from earlier days were never confirmed") and answered in one review; every answer can be undone.
+2. **A $ asks** exactly when `Stage2Price.asks` says so (§11.45): logged since v0.9.145, no price, no answer, not time with Spirit, not a continued piece. Spirit asks about those and no other.
+3. **An entry still to confirm may not have happened**, so its price comes after ✓ Yes (a ✕ No removes it).
+4. **Amounts are for the budget, not the screen** (§11.45): no note and no journal line names one.
+
+The owner's choices (2026-12-19): two hours after the entry ends, like ⏳ (over once its day is over); one card for the day (over one per entry); the amount typed in the card (over jumping to the row's $); earlier days gathered on today with a review, like ⏳ (over only the day just past).
+
+**The day's card** (`unpricedOn`, `dayInfo(date).prices`, `Stage2SpiritDay`): "No price yet", one line per entry in time order ("11:30 AM – 12:30 PM · Lunch"), each with an amount box and **No cost**, which turns to **Save** once an amount is typed (Enter saves too); with two lines or more, **✓ None cost anything** answers them all, or **✓ Save, the rest cost nothing** once a price is typed. A price goes to the category this activity's last price had, else the budget's default (`Stage2Price.lastCategory`, as the popover starts), as one item. Not an amount: "An amount is a number, like 12.50.", nothing saved. Each answer leaves the one note with Undo, naming the category and never the amount: "Lunch, 11:30 AM – 12:30 PM: price saved to Food.", "Reading, 9 AM – 9:30 AM: no cost.", "1 priced (Transport), 1 entry with no cost." The pill's summary says "2 without a price"; the count on the pill, the launcher's dot and a past day's ✦ in the Calendar include them. Red at its left, like the row's asking $; on a phone the boxes are 16 px so focusing one does not zoom.
+
+**Earlier days** (`unpricedBetween`, the last 60 days as for ⏳): today's pill says "3 entries from earlier days have no price yet." with **Review**, which opens Spirit › Activity on the review (`view_prices`): every asking entry, newest day first, today's included as the ⏳ review does; a box per entry; **Save N entries** prices those typed and answers the rest as no cost.
+
+**The answers** (`answerPrices(items, source)`): written on the entries (`expenses`, `cost`, `categoryId`, or `priceSeen`), one commit, so every device sees them; an entry answered meanwhile is left alone. One journal line, counts only: "Prices for 2026-12-12 to 2026-12-14 (review): 1 priced, 4 with no cost", with Undo there. Undo (`undoBatch`, `prices`) puts each entry's price fields back as they were, so its $ asks again; an entry whose price changed since is left as it is now.
+
+`src/spirit.js`, `src/spirit.css` (`.sp-day-prices`, `.sp-prices`). Test: `tests/spirit-prices-browser.cjs` (laptop and phone).
+
+Not covered: a price of several items, a category other than the last one or an item note are still the row's $ (the line names the entry, the row is beside it); the brief does not mention prices.
+
 ## 12. Interface
 
 ### 12.1 Design system

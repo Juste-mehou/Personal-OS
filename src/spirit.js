@@ -296,6 +296,40 @@ const PersonalOSSpirit=(()=>{
  function overdueBetween(from,to){const tax=taxonomy(),index=repo().read('log-index'),days=(Array.isArray(index)?index:[]).filter(d=>d>=from&&d<=to).sort().reverse();
   return days.flatMap(d=>overdueOn(d,tax));}
  const scanFrom=()=>addDays(today(),-SCAN_DAYS);
+ /* ── the $ that still asks (v0.9.154) ───────────────────────────────────────
+    As with a planned entry's "Did it happen?": two hours after an entry ends, if its $ still asks
+    (Stage2Price.asks: no price and no answer), that day's pill asks about them in one card: a price
+    for those that cost something, No cost for one, None cost anything for the rest. An entry still
+    waiting to be confirmed is asked whether it happened first. Earlier days are gathered on today
+    into one review. The answers are the entries' own (a price, or priceSeen), so every device sees
+    them, and each batch can be undone. No amount goes into the journal or a note (§11.45). */
+ const PRICE_FIELDS=['expenses','cost','categoryId','priceSeen'],priceFields=e=>Object.fromEntries(PRICE_FIELDS.filter(k=>e&&k in e).map(k=>[k,e[k]]));
+ const askingRows=new Map();
+ function unpricedOn(date,tax=taxonomy(),ws=withSpiritId()){const P=window.Stage2Price;if(!P||date>today())return [];
+  const ref=repo().ref('log:'+date),ds=dayStart();let c=askingRows.get(date);
+  if(!c||c.ref!==ref||c.ds!==ds||c.ws!==ws){c={ref,ds,ws,rows:PersonalOSSchedule.plan(log(date),ds).filter(r=>!r.entry.pending&&P.asks(r.entry)).map(r=>({entry:r.entry,startMin:r.startMin,endMin:r.endMin,at:PersonalOSSchedule.timestamp(date,r.endMin)}))};
+   if(askingRows.size>400)askingRows.clear();askingRows.set(date,c);}
+  const now=Date.now();
+  return c.rows.filter(r=>r.at+OVERDUE_MS<=now).map(r=>({date,id:r.entry.id,activityId:r.entry.activityId,label:label(tax,r.entry.activityId),startMin:r.startMin,endMin:r.endMin}));}
+ function unpricedBetween(from,to){const tax=taxonomy(),index=repo().read('log-index'),days=(Array.isArray(index)?index:[]).filter(d=>d>=from&&d<=to).sort().reverse();
+  const ws=withSpiritId();return days.flatMap(d=>unpricedOn(d,tax,ws));}
+ /* items: [{date,id,amount}]; an amount above 0 is the price (in the category this activity's last price had),
+    anything else is "no cost". An entry answered meanwhile (a price or a click on another device) is left alone. */
+ function answerPrices(items,source='pill'){const P=window.Stage2Price;if(!P)return {priced:0,none:0,undo:null,where:[]};
+  const byDate=new Map();for(const it of items)(byDate.get(it.date)||byDate.set(it.date,[]).get(it.date)).push(it);
+  const cats=new Map(P.categories().map(c=>[c.id,c.label])),updates={},undo={id:crypto.randomUUID(),at:Date.now(),prices:[]},where=new Set();let priced=0,none=0;
+  for(const [date,list] of byDate){const next=log(date).slice();let changed=false;
+   for(const it of list){const i=next.findIndex(e=>e.id===it.id);if(i<0||!P.asks(next[i]))continue;
+    const was=next[i],amount=Number(it.amount)>0?Math.round(Number(it.amount)*100)/100:0;let entry;
+    if(amount){const categoryId=P.lastCategory(was.activityId,date)||null;entry={...was,...ExpenseItems.fields([{id:crypto.randomUUID(),amount,categoryId,note:''}])};where.add(cats.get(categoryId)||'Uncategorized');priced++;}
+    else{entry={...was,priceSeen:true};none++;}
+    next[i]=entry;changed=true;undo.prices.push({date,id:it.id,before:priceFields(was),after:priceFields(entry)});}
+   if(changed)updates['log:'+date]=next;}
+  if(!priced&&!none)return {priced,none,undo:null,where:[]};
+  repo().commit(updates);mem.undos[undo.id]=undo;remember();
+  const days=[...byDate.keys()].sort(),span=days.length===1?days[0]:days[0]+' to '+days.at(-1);
+  journal('action',`Prices for ${span}${source==='review'?' (review)':''}: ${priced} priced, ${none} with no cost`,{undo:undo.id,priced,none});
+  return {priced,none,undo:undo.id,where:[...where]};}
  function reconcile(items,source='review'){const byDate=new Map();for(const it of items)(byDate.get(it.date)||byDate.set(it.date,[]).get(it.date)).push(it);
   const updates={},undo={id:crypto.randomUUID(),at:Date.now(),confirmed:[],deleted:[]};let confirmed=0,deleted=0;
   for(const [date,list] of byDate){const rows=log(date);let next=rows.slice();
@@ -319,6 +353,10 @@ const PersonalOSSpirit=(()=>{
   repo().commit({['log:'+date]:next});const undo={id:crypto.randomUUID(),at:Date.now(),confirmed:[],deleted:[],edited:[{date,index:i,entry:before}]};mem.undos[undo.id]=undo;remember();
   journal('action',`Confirmed ${label(taxonomy(),before.activityId)} on ${date} as ${toTime(s0)}–${toTime(s0+dur)}${note!=null&&String(note)!==String(before.note||'')?' with a new note':''}`,{undo:undo.id});return {ok:true,undo:undo.id};}
  function undoBatch(id){const u=mem.undos[id];if(!u||u.undone)return false;const updates={};const day=d=>updates['log:'+d]||log(d);
+  /* Price answers go back to asking; an entry whose price changed since is left as it is now. */
+  if(u.prices){let back=0;for(const p of u.prices){const rows=day(p.date),i=rows.findIndex(e=>e.id===p.id);if(i<0||JSON.stringify(priceFields(rows[i]))!==JSON.stringify(p.after))continue;
+    const n={...rows[i]};for(const k of PRICE_FIELDS){if(k in p.before)n[k]=p.before[k];else delete n[k];}const next=rows.slice();next[i]=n;updates['log:'+p.date]=next;back++;}
+   if(Object.keys(updates).length)repo().commit(updates);u.undone=true;remember();journal('action',`Undid ${back} price ${back===1?'answer':'answers'}: ${back===1?'its $ asks':'their $ ask'} again`);return true;}
   /* Putting a day in time order is undone by restoring that order (entries changed since are kept as they are now). */
   /* Days Spirit put in order by itself go back to their order (kept as ids, entries as they are now), and are left that way (v0.9.153). */
   if(u.orders){const back={};for(const o of u.orders){const cur=new Map(log(o.date).map(e=>[e.id,e]));back['log:'+o.date]=[...o.ids.filter(id=>cur.has(id)).map(id=>cur.get(id)),...[...cur.values()].filter(e=>!o.ids.includes(e.id))];(mem.decisions.dismissed[o.date]??={})['order:auto']=true;}
@@ -380,7 +418,7 @@ const PersonalOSSpirit=(()=>{
   /* Entry editors that could not save and close by themselves (after a reload or 10 idle minutes). */
   if(date===t)for(const f of window.Stage2EntryForms?.pending?.()||[])notices.push({kind:'form',formId:f.id,text:`Your edit of ${f.label} is still open: it could not be saved by itself (something is missing).`,label:f.label});
   const b=mem.briefs[date];let comments=[];
-  const confirms=overdueOn(date,tax);
+  const confirms=overdueOn(date,tax),prices=unpricedOn(date,tax);
   if(date>=t&&date<=last)notices.push(...calendarChanges(date,tax));
   {const o=orderIssues(date),dis=new Set(all.flatMap(d=>Object.keys(d?.dismissed?.[date]||{})));if(o.length&&date>=addDays(t,-1)&&!dis.has('order:'+canon(o.map(x=>x.id)))){const rows=log(date),sorted=PersonalOSKernel.timeOrder(rows,dayStart()),fixed=rows.filter((e,i)=>(e.locked||e.calendarKey||e.spiritRule)&&sorted[i]?.id!==e.id).map(e=>({label:label(tax,e.activityId),locked:!!e.locked,at:e.startTime?xe(PersonalOSKernel.minuteOfLogicalDay(e.startTime,dayStartMin())):null}));
    notices.push({kind:'order',count:o.length,text:'This day is not in time order: '+o.slice(0,3).map(x=>`${x.label}${x.requested!=null?' ('+xe(x.requested)+')':''} ${x.shownEnd>x.shown?'shows at '+xe(x.shown)+'–'+xe(x.shownEnd):'has no room (squeezed to nothing at '+xe(x.shown)+')'}`).join('; ')+(o.length>3?` and ${o.length-3} more`:'')+'.'+(fixed.length?' '+fixed.map(x=>x.label+(x.at?' ('+x.at+')':'')+(x.locked?', locked,':', anchored to a calendar or rule,')).join('; ')+' would move in the list and keep its time.':'')+' Put it in time order?',label:''});}}
@@ -388,13 +426,14 @@ const PersonalOSSpirit=(()=>{
   /* What the companions are waiting on shows on today and the days either side (late nights, early mornings). */
   if(date>=addDays(t,-1)&&date<=addDays(t,1)&&(companionQ.items.length||companionQ.reviews.length||companionQ.idle.length||companionQ.needs.length||companionQ.results.length||companionQ.drafts.some(d=>d.draft)||(companionQ.notes||[]).length)){const n=companionQ.items.length+companionQ.needs.length,b=companionQ.items.filter(x=>x.q.blocking).length,m=companionQ.reviews.length+companionQ.results.length+companionQ.drafts.filter(d=>d.draft).length,fn=(companionQ.notes||[]).length,dr=companionQ.items.filter(x=>mem.qdrafts[x.companionId+':'+x.q.id]?.text).length,k=companionQ.idle.length;
    notices.unshift({kind:'questions',count:n+m+k,text:'Your companions need you: '+[n?`${n} ${n===1?'question':'questions'}${b?` (${b} blocking work)`:''}${dr?`, ${dr===n?(n===1?'its answer':'all answers'):dr} drafted and ready to review`:''}`:'',m?`${m} ${m===1?'thing':'things'} to review`:'',k?`${k} idle (${companionQ.idle.map(x=>x.companion).join(', ')})`:'',fn?`${fn} ${fn===1?'note':'notes'} on work that continues`:''].filter(Boolean).reduce((t,x,i,a)=>t+(i?i===a.length-1?' and ':', ':'')+x,'')+'.'});}
+  if(date===t){const older=unpricedBetween(scanFrom(),addDays(t,-1)).length;if(older)notices.unshift({kind:'unpriced',count:older,text:`${older} ${older===1?'entry':'entries'} from earlier days ${older===1?'has':'have'} no price yet.`});}
   if(date===t){const older=overdueBetween(scanFrom(),addDays(t,-1)).length;if(older)notices.unshift({kind:'unreconciled',count:older,text:`${older} planned ${older===1?'entry':'entries'} from earlier days ${older===1?'was':'were'} never confirmed.`});}
   /* The brief is tied to the facts it was written from; once they change it is hidden at once, and
      a fresh one is written within seconds (see briefSoon). Dismissed comments stay hidden until then. */
   const basis=canon({p:proposals.map(p=>p.key||p.ruleId),c:confirms.map(c=>c.id),n:notices.map(n=>n.kind+':'+(n.count??'')+':'+(n.noteId||n.ruleId||''))});
   if(b?.text&&b.basis===basis&&b.v===BRIEF_V&&!b.dismissed)comments=[{kind:'brief',text:b.text,by:b.by,seen:!!b.seen}];
   let todos={suggestions:[],notices:[]};try{todos=Todos.day(date);}catch(e){console.warn('Spirit to-dos',e);}
-  return {date,proposals,confirms,notices,comments,basis,todos,count:proposals.length+confirms.length+notices.length+comments.filter(c=>!c.seen).length+todos.suggestions.filter(x=>!x.candidate||x.candidate===1).length+todos.notices.length};}
+  return {date,proposals,confirms,prices,notices,comments,basis,todos,count:proposals.length+confirms.length+prices.length+notices.length+comments.filter(c=>!c.seen).length+todos.suggestions.filter(x=>!x.candidate||x.candidate===1).length+todos.notices.length};}
  function dismissComment(date){const b=mem.briefs[date];if(b){b.dismissed=true;remember();journal('action',`Comment dismissed for ${date}`);}}
  function seeComments(date){const b=mem.briefs[date];if(b&&!b.seen){b.seen=true;remember();UI.signal();}}
  function acceptProposal(date,ruleId,{auto=false,drop=null}={}){const ev=evaluate(date);let p=ev.proposals.find(x=>x.ruleId===ruleId);
@@ -1851,7 +1890,7 @@ ${list}`;
   render(){if(!this.host)return;if(!this['view_'+this.view])this.view='ask';const nq=companionQ.items.length+companionQ.reviews.length+companionQ.idle.length+companionQ.needs.length+companionQ.results.length+companionQ.drafts.filter(d=>d.draft).length+(companionQ.notes||[]).length,tabs=[['ask','Chat'],['questions','Companions'+(nq?' · '+nq:'')],['todos','To-dos'],['agenda','Coming up'],['rules','Rules'],['activity','Activity'],['settings','Settings']];
    this.host.replaceChildren(h('header',{class:'sp-head'},h('div',{class:'sp-title'},this.icon(),h('strong',{text:'Spirit'}),h('span',{class:'sp-runtime','data-kind':Runtime.status.kind,text:Runtime.status.detail})),
     h('div',{class:'sp-now',role:'status','aria-live':'polite'}),
-    h('nav',{class:'sp-tabs'},tabs.map(([id,t])=>h('button',{type:'button','aria-current':String(this.view===id||id==='ask'&&this.view==='send'||id==='activity'&&this.view==='reconcile'||id==='questions'&&this.view==='learned'),onclick:()=>{this.view=id;this.render();}},t)))),
+    h('nav',{class:'sp-tabs'},tabs.map(([id,t])=>h('button',{type:'button','aria-current':String(this.view===id||id==='ask'&&this.view==='send'||id==='activity'&&(this.view==='reconcile'||this.view==='prices')||id==='questions'&&this.view==='learned'),onclick:()=>{this.view=id;this.render();}},t)))),
     h('div',{class:'sp-body'},this['view_'+this.view]()));
    if(this.view==='ask')this.host.querySelector('.sp-log')?.scrollTo(0,1e9);this.renderNow();},
   /* Coming up: Spirit's jobs in the owner's order, what each does, when it runs next, and the line
@@ -1988,6 +2027,21 @@ ${list}`;
     h('button',{type:'button',class:'sp-primary',onclick:()=>{const r=reconcile(boxes.map(([b,it])=>({date:it.date,id:it.id,happened:b.checked})),'review');
       this.lastUndo=r.undo;this.toast(`${r.confirmed} confirmed, ${r.deleted} deleted.`);this.render();}},`Confirm ${items.length} ${items.length===1?'entry':'entries'}`),
     h('button',{type:'button',onclick:()=>{for(const [b] of boxes)b.checked=true;}},'Tick all'),h('button',{type:'button',onclick:()=>{for(const [b] of boxes)b.checked=false;}},'Untick all')),status);
+   return wrap;},
+  /* The $ still asking, every day at once (v0.9.154): a price for each that cost something, empty = no cost. */
+  view_prices(){const wrap=h('div'),P=window.Stage2Price,items=unpricedBetween(scanFrom(),today());
+   wrap.append(h('p',{class:'sp-muted',text:'Entries whose $ still asks, more than two hours after they ended. Give a price to those that cost something (it goes to the category this activity\'s last price had); those left empty are saved as no cost. You can undo the whole batch afterwards.'}));
+   if(!items.length||!P){wrap.append(h('section',{class:'sp-card'},h('p',{text:'Nothing to price. Every entry that has ended has its answer.'})));return wrap;}
+   const boxes=[],card=h('section',{class:'sp-card sp-review sp-prices'});let day=null;
+   for(const it of items){if(it.date!==day){day=it.date;card.append(h('h4',{text:new Date(day+'T12:00:00').toLocaleDateString(undefined,{weekday:'long',month:'short',day:'numeric'})}));}
+    const box=h('input',{type:'text',inputmode:'decimal',autocomplete:'off',placeholder:'0.00',class:'sp-price-in','aria-label':`Price of ${it.label} at ${xe(it.startMin)} on ${it.date}`});boxes.push([box,it]);
+    card.append(h('label',{class:'sp-item sp-price-line'},h('span',{},h('b',{text:`${xe(it.startMin)} – ${xe(it.endMin)} · ${it.label}`})),box));}
+   const status=h('p',{class:'sp-muted',role:'status'});
+   wrap.append(card,h('div',{class:'sp-actions'},
+    h('button',{type:'button',class:'sp-primary',onclick:()=>{const bad=boxes.find(([b])=>Number.isNaN(P.amount(b.value)));
+      if(bad){status.textContent='An amount is a number, like 12.50.';bad[0].setAttribute('aria-invalid','true');bad[0].focus();return;}
+      const r=answerPrices(boxes.map(([b,it])=>({date:it.date,id:it.id,amount:P.amount(b.value)||0})),'review');
+      this.lastUndo=r.undo;this.toast(`${r.priced} priced, ${r.none} with no cost.`);this.render();}},`Save ${items.length} ${items.length===1?'entry':'entries'}`)),status);
    return wrap;},
   /* Companions' questions: Spirit's draft (from cited sources only), the owner's answer, and what sharing reveals. */
   /* Attach a document / Add link, with the chosen items shown as removable chips. */
@@ -2432,7 +2486,7 @@ tailscale serve --bg 11434
   catch(e){console.warn('Spirit could not start',e);if(!UI.launcher)stage2Workspaces?.release?.('spirit');}}
  start();
  return {analyze:(d)=>analyze(d),planDay,undoPlan,nudges,briefing,ask,runTool,graduationCandidates,graduate,open:v=>UI.open(v),Runtime,get memory(){return mem;},
-  rules:()=>rulesList(),takenAt,pendingClaims,addEntry,previewDrop,dayStartMin:()=>dayStartMin(),judgedAgainst,adjustEntry,addSuggested,suggestedAdd,redraftTask,workerGeneration,applyRunOutputs,draftTask,reviewDraft,companionSlot,companionClient,replyToRun,readRun,companionState:id=>companionQ.states.get(id)||null,startClock,clockOnPurpose,clockNotice,checkClock,awayNotice,awaySeen,checkAway,placedFrom,startNow,idleOf,openNotes,scheduleWriting,settleWriting,writingIntent,writingInWindow,refreshQuestions,predraft,learnFrom,learnPending,stripMarks,keptShare:kept,openReview,draftAnswer,draftWaiting,answerQuestion,companionQuestions:()=>companionQ,evidence,resolveRuleConflict,linkRuleEntry,importRecurring,retireRecurring,autoAdd,exchanges:()=>mem.exchanges.slice(),refreshCalendars,acceptCalendarEvent,linkCalendarEvent,activities:()=>activityList().sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))),taxonomyTree:()=>repo().read('taxonomy')||[],layers:()=>[...taxonomy().values()].filter(r=>!r.gone).sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))).map(r=>({id:r.id,label:r.label,path:r.path})),choosable:id=>choosable(taxonomy(),id),autoAddCalendar,followCalendars,keepCalendarInfo,orderAhead,quickNotes,addQuickNote,setRuleActivity,allowLocked,settleHeldSession,applyCalendarChange,rejectCalendarEvent,calendarProposals:d=>calendarProposals(d,taxonomy()),reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
+  rules:()=>rulesList(),takenAt,pendingClaims,addEntry,previewDrop,dayStartMin:()=>dayStartMin(),judgedAgainst,adjustEntry,answerPrices,addSuggested,suggestedAdd,redraftTask,workerGeneration,applyRunOutputs,draftTask,reviewDraft,companionSlot,companionClient,replyToRun,readRun,companionState:id=>companionQ.states.get(id)||null,startClock,clockOnPurpose,clockNotice,checkClock,awayNotice,awaySeen,checkAway,placedFrom,startNow,idleOf,openNotes,scheduleWriting,settleWriting,writingIntent,writingInWindow,refreshQuestions,predraft,learnFrom,learnPending,stripMarks,keptShare:kept,openReview,draftAnswer,draftWaiting,answerQuestion,companionQuestions:()=>companionQ,evidence,resolveRuleConflict,linkRuleEntry,importRecurring,retireRecurring,autoAdd,exchanges:()=>mem.exchanges.slice(),refreshCalendars,acceptCalendarEvent,linkCalendarEvent,activities:()=>activityList().sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))),taxonomyTree:()=>repo().read('taxonomy')||[],layers:()=>[...taxonomy().values()].filter(r=>!r.gone).sort((a,b)=>a.path.join(' › ').localeCompare(b.path.join(' › '))).map(r=>({id:r.id,label:r.label,path:r.path})),choosable:id=>choosable(taxonomy(),id),autoAddCalendar,followCalendars,keepCalendarInfo,orderAhead,quickNotes,addQuickNote,setRuleActivity,allowLocked,settleHeldSession,applyCalendarChange,rejectCalendarEvent,calendarProposals:d=>calendarProposals(d,taxonomy()),reconcile,undoBatch,overdueBetween,journalItems,saveRule,deleteRule,suggestions:()=>suggestions(),acceptSuggestion,decideSuggestion,translateRule,dayInfo,acceptProposal,rejectProposal,reasonFor,seeComments,editRule:id=>UI.editRule(id),
   putInOrder,leaveOrder,orderIssues,todos:Todos,newRule:text=>{UI.editing={kind:'schedule',days:[],start:'',minutes:null,text};UI.open('rules');},logSession,endSession,withSpiritId,get leader(){return leader;},ModelQueue,Agenda,JOBS,pump,tick,get session(){return session;},
   judgeDay,dismissNote,dismissNotice,dismissComment,now:()=>({...ModelQueue.list(),calendar:calendarReading}),openStrip:date=>{stripRequest=date;},takeStripRequest:date=>{if(stripRequest!==date)return false;stripRequest=null;return true;},
   discussNotice:(text)=>{mem.chat.push({role:'assistant',text,at:Date.now()});remember();UI.open('ask');}};
@@ -2502,9 +2556,11 @@ function Stage2SpiritDay({dateKey}){
  g.useLayoutEffect(()=>{const panel=self.current?.querySelector('.sp-day-body');if(!panel)return;panel.style.transform='';const b=panel.getBoundingClientRect(),m=8;
   let dx=0,dy=0;if(b.right>innerWidth-m)dx=innerWidth-m-b.right;if(b.left+dx<m)dx=m-b.left;if(b.bottom>innerHeight-m&&self.current.classList.contains('sp-placed'))dy=innerHeight-m-b.bottom;if(b.top+dy<m)dy=m-b.top;
   if(dx||dy)panel.style.transform=`translate(${Math.round(dx)}px,${Math.round(dy)}px)`;});
- g.useEffect(()=>{const wanted=window.PersonalOSSpirit?.takeStripRequest?.(dateKey);setOpen(!!wanted);if(wanted)window.PersonalOSSpirit.seeComments(dateKey);setAsked(null);setMessage('');},[dateKey]);
+ g.useEffect(()=>{const wanted=window.PersonalOSSpirit?.takeStripRequest?.(dateKey);setOpen(!!wanted);if(wanted)window.PersonalOSSpirit.seeComments(dateKey);setAsked(null);setMessage('');setAmounts({});setPriceError('');},[dateKey]);
  const [choice,setChoice]=g.useState({}),[otherTime,setOtherTime]=g.useState(null),[timeValue,setTimeValue]=g.useState('');
  const [adjust,setAdjust]=g.useState(null);
+ /* What is typed in the price card, by entry, and why it was refused (v0.9.154). */
+ const [amounts,setAmounts]=g.useState({}),[priceError,setPriceError]=g.useState('');
  /* The panel can be made larger (remembered on this device), and resized by its corner. */
  const [wide,setWide]=g.useState(()=>{try{return localStorage.getItem('pos-spirit-strip-wide')==='1';}catch{return false;}});
  const S=window.PersonalOSSpirit;let info=null;try{info=S?.dayInfo?.(dateKey);}catch(e){console.warn('Spirit day strip',e);}
@@ -2517,9 +2573,9 @@ function Stage2SpiritDay({dateKey}){
   c('span',{className:'sp-day-note'},'✎'));}
  if(!info)return null;/* The pill stays, even when nothing is left to see, so it does not vanish under the hand. */
  const T=info.todos||{suggestions:[],notices:[]};
- const empty=!info.proposals.length&&!info.confirms.length&&!info.notices.length&&!info.comments.length&&!asked&&!T.suggestions.length&&!T.notices.length;
+ const empty=!info.proposals.length&&!info.confirms.length&&!info.prices.length&&!info.notices.length&&!info.comments.length&&!asked&&!T.suggestions.length&&!T.notices.length;
  const e=g.createElement,refresh=()=>setVersion(v=>v+1),n=(k,one,many)=>k?k+' '+(k===1?one:many):null;
- const summary=[n(info.confirms.length,'to confirm','to confirm'),n(info.proposals.length,'proposal','proposals'),n(T.suggestions.length,'to-do','to-dos'),n(info.notices.length+T.notices.length,'notice','notices'),n(info.comments.length,'comment','comments')].filter(Boolean).join(' · ');
+ const summary=[n(info.confirms.length,'to confirm','to confirm'),n(info.prices.length,'without a price','without a price'),n(info.proposals.length,'proposal','proposals'),n(T.suggestions.length,'to-do','to-dos'),n(info.notices.length+T.notices.length,'notice','notices'),n(info.comments.length,'comment','comments')].filter(Boolean).join(' · ');
  const btn=(label,onClick,extra={})=>e('button',{type:'button',onClick,...extra},label);
  /* ⠿ on a suggestion that would add an entry (v0.9.110): drag it into the day (spirit-drop.js), where it lands by
     the rules for dragging an entry and is pinned. A click on it only says how. */
@@ -2576,6 +2632,26 @@ function Stage2SpiritDay({dateKey}){
     btn('Adjust',()=>openAdjust('c'+c.id,{start:PersonalOSKernel.formatTime(((c.startMin%1440)+1440)%1440),end:PersonalOSKernel.formatTime(((c.endMin%1440)+1440)%1440),note:c.note||''}),{'aria-label':'Adjust '+c.label+' at '+xe(c.startMin),'aria-expanded':String(adjust?.key==='c'+c.id)}),
     btn('Edit',()=>edit(c.id),{'aria-label':'Edit entry '+c.label+' at '+xe(c.startMin)})),
    adjustForm('c'+c.id,null,a=>{const r=S.adjustEntry(dateKey,c.id,a);if(r.ok){const q=Stage2Split.row(dateKey,c.id);said(r.undo,c.label+(q?' saved as '+Stage2Split.span(q.startMin,q.endMin):' saved')+': happened.');}return r;},'Save, it happened'))),
+  /* The $ still asking, two hours after the entry ended (v0.9.154): one card for the day. A line takes a price
+     (Enter or Save) or No cost; None cost anything answers the rest, saving any price typed. Each answer leaves
+     the one note with Undo; the note names the category, never the amount (§11.45). */
+  info.prices.length?(()=>{const P=window.Stage2Price,ps=info.prices,what=p=>p.label+' at '+xe(p.startMin),typed=p=>P.amount(amounts[p.id]);
+   const answer=list=>{const bad=list.find(p=>Number.isNaN(typed(p)));if(bad){setPriceError('An amount is a number, like 12.50.');return;}
+    const r=S.answerPrices(list.map(p=>({date:dateKey,id:p.id,amount:typed(p)||0})),'pill');const left={...amounts};for(const p of list)delete left[p.id];setAmounts(left);setPriceError('');refresh();
+    if(!r.undo)return;const one=list.length===1&&list[0];
+    said(r.undo,one?(r.priced?one.label+', '+Stage2Split.span(one.startMin,one.endMin)+': price saved to '+r.where.join(', ')+'.':one.label+', '+Stage2Split.span(one.startMin,one.endMin)+': no cost.')
+     :[r.priced?r.priced+' priced ('+r.where.join(', ')+')':'',r.none?(r.none===1?'1 entry':r.none+' entries')+' with no cost':''].filter(Boolean).join(', ')+'.');};
+   const any=ps.some(p=>typed(p)>0);
+   return e('div',{key:'prices',className:'sp-day-item sp-day-prices'},
+    e('div',null,e('b',null,'No price yet'),e('small',null,ps.length===1?'Did it cost anything?':'Did they cost anything? A price for those that did.')),
+    e('ul',{className:'sp-day-price-lines'},ps.map(p=>{const a=typed(p);return e('li',{key:p.id},
+     e('span',{className:'sp-day-price-what'},xe(p.startMin)+' – '+xe(p.endMin)+' · '+p.label),
+     e('span',{className:'sp-day-actions sp-day-price-answer'},
+      e('input',{type:'text',inputMode:'decimal',autoComplete:'off',placeholder:'0.00',value:amounts[p.id]||'','aria-label':'Price of '+what(p),'aria-invalid':Number.isNaN(a)?'true':undefined,
+       onChange:ev=>{setAmounts({...amounts,[p.id]:ev.target.value});setPriceError('');},onKeyDown:ev=>{if(ev.key==='Enter'){ev.preventDefault();answer([p]);}}}),
+      btn(a>0?'Save':'No cost',()=>answer([p]),{className:a>0?'sp-day-accept':undefined,'aria-label':(a>0?'Save the price of ':'No cost: ')+what(p)})));})),
+    priceError?e('p',{className:'sp-day-form-error',role:'alert'},priceError):null,
+    ps.length>1?e('div',{className:'sp-day-actions'},btn(any?'✓ Save, the rest cost nothing':'✓ None cost anything',()=>answer(ps),{className:'sp-day-accept'})):null);})():null,
   info.proposals.map(p=>p.source==='calendar'?(()=>{const pick=choice[p.key]??p.activityId??'',acts=S.activities();
    return e('div',{key:'k'+p.key,className:'sp-day-item sp-day-proposal sp-day-calendar sp-day-draggable'},
    e('div',null,grip({what:p.title,minutes:p.minutes,activityId:pick||null,locked:p.locked,run:drop=>S.acceptCalendarEvent(dateKey,p.key,pick||null,{drop}),disabled:pick?null:'Choose the activity first'}),e('b',null,xe(p.start)+' – '+xe(p.start+p.minutes)+' · '+p.title),
@@ -2606,6 +2682,7 @@ function Stage2SpiritDay({dateKey}){
     x.kind==='judgment'&&x.add&&!x.add.activityId&&!x.add.existing?e(Stage2ActivityPicker,{taxonomy:S.taxonomyTree(),value:choice['j'+x.noteId]?.id||null,query:choice['j'+x.noteId]?'':x.add.hint||'',label:'Activity to add for: '+x.text,onPick:o=>setChoice({...choice,['j'+x.noteId]:o})}):null),
    e('div',{className:'sp-day-actions'},
     x.kind==='unreconciled'?btn('Review',()=>S.open('reconcile'),{className:'sp-day-accept'}):null,
+    x.kind==='unpriced'?btn('Review',()=>S.open('prices'),{className:'sp-day-accept'}):null,
     x.kind==='away'?btn('Open Activity',()=>{S.awaySeen();S.open('activity');refresh();},{className:'sp-day-accept'}):null,
     x.kind==='away'?btn('Got it',()=>{S.awaySeen();refresh();}):null,
     x.kind==='questions'?btn('Answer',()=>S.open('questions'),{className:'sp-day-accept'}):null,
@@ -2624,7 +2701,7 @@ function Stage2SpiritDay({dateKey}){
     x.kind==='judgment'&&x.add&&adjust?.key!=='j'+x.noteId?btn('✓ '+(x.add.existing?'Move ':'Add ')+(x.add.label||choice['j'+x.noteId]?.label||'')+(x.add.existing?' to ':' ')+x.add.startTime+'–'+x.add.endTime,()=>{const r=S.addSuggested(dateKey,x.noteId,{activityId:choice['j'+x.noteId]?.id||null});if(!r.ok)openAdjust('j'+x.noteId,{start:x.add.startTime,end:x.add.endTime,note:'',error:r.reason,overlapping:r.overlapping?.length?r.overlapping:null});else setMessage('');refresh();},{className:'sp-day-accept',...(x.add.activityId||x.add.existing||choice['j'+x.noteId]?{}:{disabled:true,title:'Choose the activity first'})}):null,
     x.kind==='judgment'&&x.add&&adjust?.key!=='j'+x.noteId?btn('Adjust',()=>openAdjust('j'+x.noteId,{start:x.add.startTime,end:x.add.endTime,note:''}),{'aria-expanded':String(adjust?.key==='j'+x.noteId)}):null,
     x.kind==='conflict'?btn('Not today',()=>{S.rejectProposal(dateKey,x.ruleId,'not-today');refresh();},{'aria-label':'Not today: '+x.label}):null,
-    x.kind==='judgment'?btn(x.add?'Not now':'OK',()=>{S.dismissNote(dateKey,x.noteId);refresh();}):x.kind==='unreconciled'||x.kind==='questions'||x.kind==='clock'||x.kind==='away'||x.kind==='missed'||x.kind==='form'||x.kind==='order'||x.kind==='session-locked'||/^calendar-/.test(x.kind)?null:btn('Edit rule',()=>S.editRule(x.ruleId),x.kind==='conflict'?{className:'sp-day-quiet'}:{}),
+    x.kind==='judgment'?btn(x.add?'Not now':'OK',()=>{S.dismissNote(dateKey,x.noteId);refresh();}):x.kind==='unreconciled'||x.kind==='unpriced'||x.kind==='questions'||x.kind==='clock'||x.kind==='away'||x.kind==='missed'||x.kind==='form'||x.kind==='order'||x.kind==='session-locked'||/^calendar-/.test(x.kind)?null:btn('Edit rule',()=>S.editRule(x.ruleId),x.kind==='conflict'?{className:'sp-day-quiet'}:{}),
     x.kind==='rejected-often'?btn('Discuss',()=>S.discussNotice((x.kind==='judgment'?'About '+dateKey+': ':'')+x.text+(x.ruleText?' (your guidance: "'+x.ruleText+'")':''))):null,
     x.kind==='rejected-often'?btn('Dismiss',()=>{S.dismissNotice(dateKey,x.dismissKey,x.text);refresh();},{title:'Hide this until you turn the rule down again or change it'}):null),
    x.kind==='judgment'&&x.add?adjustForm('j'+x.noteId,null,a=>S.addSuggested(dateKey,x.noteId,{...a,activityId:choice['j'+x.noteId]?.id||null}),x.add.existing?'Move it here':'Add'):null,
