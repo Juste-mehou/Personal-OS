@@ -12,7 +12,9 @@
 // rating is asked about; Stop: microphone closed, iPhone audio session given back. (5) With Whisper not on the
 // device and no computer, it asks before the download, and a tap still ends the answer. (6) On a phone the strip
 // fits, its buttons take a finger, a finger's scroll is no tap, and a tap on Show answer does not press the
-// rating button that takes its place.
+// rating button that takes its place. (7, v0.9.155) "done" is the code word, and an old "final answer" becomes it; done
+// and a rating are acted on 200 ms into the pause (an early look), Whisper writing each piece once; a rating not
+// caught is said at once, each time; a rating not heard for a while is asked for once.
 const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');
 const app='file://'+path.resolve(__dirname,'../dist/test.html');
 const DECK=['#separator:tab','#notetype:Cloze','#deck:Bio','The {{c1::mitochondria}} makes ATP.\tPowerhouse of the cell','A {{c1::ribosome}} reads mRNA.'].join('\n');
@@ -20,10 +22,10 @@ const DECK=['#separator:tab','#notetype:Cloze','#deck:Bio','The {{c1::mitochondr
 const BASIC=['#separator:tab','#notetype:Basic','#deck:Bio','Capital of France\tParis'].join('\n');
 (async()=>{
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--disable-gpu','--autoplay-policy=no-user-gesture-required','--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream']});
- async function open(opts={viewport:{width:1280,height:900}},{mic=false}={}){
-  const ctx=await browser.newContext({...opts,timezoneId:'America/New_York',permissions:['microphone']}),page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(/Review by voice/.test(m.text()))console.log('  page:',m.text());});
+ async function open(opts={viewport:{width:1280,height:900}},{mic=false,init=null,lab={}}={}){
+  const ctx=await browser.newContext({...opts,timezoneId:'America/New_York',permissions:['microphone']}),page=await ctx.newPage(),errors=[];if(init)await ctx.addInitScript(init);page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(/Review by voice/.test(m.text()))console.log('  page:',m.text());});
   await page.goto(app);await page.waitForFunction(()=>window.PersonalOSAnki&&window.PersonalOSVoiceReview&&document.querySelector('.ak-launcher')&&!document.getElementById('pos-workspace-chrome').dataset.opening);
-  await page.evaluate(async({deck,basic,mic})=>{
+  await page.evaluate(async({deck,basic,mic,lab})=>{
    await PersonalOSAnki.importText(deck);await PersonalOSAnki.importText(basic);
    if(PersonalOSAnki.model().notes.size!==3)throw new Error('the deck has '+PersonalOSAnki.model().notes.size+' notes, not 3');
    /* One image occlusion note in the deck (its picture is not needed: the voice only needs to know it is one). */
@@ -38,12 +40,12 @@ const BASIC=['#separator:tab','#notetype:Basic','#deck:Bio','Capital of France\t
    /* What is said aloud (Kokoro also makes pieces ahead, kept in __said). */
    window.__spoken=[];PersonalOSVoiceReview._test.hooks.speak=(text,opts)=>{__spoken.push(text);return PersonalOSSpeech.speak(text,opts);};
    /* Nothing prepared ahead here (tests/voice-prep-browser.cjs is about that). */
-   localStorage.setItem('pos:voice-review:lab',JSON.stringify(mic?{noPrep:true}:{noMic:true,noPrep:true}));
+   localStorage.setItem('pos:voice-review:lab',JSON.stringify({...(mic?{noPrep:true}:{noMic:true,noPrep:true}),remindMs:60000,...lab}));
    /* Speech fed to the microphone: room noise, a word, then a pause (48 kHz, in the microphone's chunks). */
    window.__speak=words=>{__script.push(words);const R=48000,a=new Float32Array(Math.round(R*2.1));let seed=3;
     for(let i=0;i<a.length;i++){seed=(seed*16807)%2147483647;a[i]=0.002*(seed/2147483647-.5)+(i>R*0.3&&i<R*0.9?0.2*Math.sin(2*Math.PI*220*i/R):0);}
     for(let i=0;i<a.length;i+=4096)PersonalOSVoiceReview._test.feed(a.subarray(i,i+4096),R);};
-  },{deck:DECK,basic:BASIC,mic});
+  },{deck:DECK,basic:BASIC,mic,lab});
   await page.getByRole('button',{name:'Anki',exact:true}).click();
   const tab=page.getByRole('tabpanel',{name:'Anki'});await tab.getByRole('button',{name:'Study Bio'}).click();await tab.locator('.ak-review').waitFor();
   const st=()=>page.evaluate(()=>PersonalOSVoiceReview.state),said=()=>page.evaluate(()=>__spoken.slice());
@@ -57,21 +59,21 @@ const BASIC=['#separator:tab','#notetype:Basic','#deck:Bio','Capital of France\t
   let t=await open();const {page,tab}=t;
   await tab.getByRole('button',{name:'🎧 Voice'}).click();
   await t.stage('answer');
-  const intro=(await t.said()).join(' ');assert.match(intro,/Review by voice\. After each question, say “final answer”, or tap the screen, and I will read the answer\./,'how it works, said the first time');
+  const intro=(await t.said()).join(' ');assert.match(intro,/Review by voice\. After each question, say “done”, or tap the screen, and I will read the answer\./,'how it works, said the first time');
   assert.equal((await t.said()).at(-1),'The blank makes ATP.','the question, the deletion said as blank');
-  assert.ok(await tab.locator('.vr-strip').isVisible());assert.match(await tab.locator('.vr-status').textContent(),/^Say “final answer” or tap$/);
+  assert.ok(await tab.locator('.vr-strip').isVisible());assert.match(await tab.locator('.vr-status').textContent(),/^Say “done” or tap$/);
   assert.deepEqual(await tab.locator('.vr-actions button').allTextContents(),['↻ Read again','Stop'],'Read again and Stop: no Done, no Pass');
   assert.ok(await page.evaluate(()=>PersonalOSWriting.active()),'Spirit waits during review by voice');
   await t.speak('Mitochondria, I think');await page.waitForFunction(()=>PersonalOSVoiceReview.state.said==='Mitochondria, I think');
   await page.waitForTimeout(300);assert.equal((await t.st()).stage,'answer','without the code word the owner goes on thinking');
-  await t.speak('final answer.');await t.stage('rate');
+  await t.speak('Mitochondria. Done.');await t.stage('rate');
   assert.equal((await t.said()).at(-1),'The mitochondria makes ATP.','the sentence is read');
   assert.ok(!(await t.said()).some(x=>/^(Right|Close|Not quite)\./.test(x)),'no verdict');assert.equal(await tab.locator('.vr-verdict').count(),0);
   assert.equal((await t.card()).side,'back','the answer is shown');
   assert.equal(await page.evaluate(()=>PersonalOSSpeech.last.ahead),true,'the sentence was made ahead, while the owner thought');
   await t.speak('Good.');await page.waitForFunction(()=>PersonalOSAnki.Session.active.done===1);
   assert.equal(await page.evaluate(()=>PersonalOSAnki.Session.active.undo.at(-1).after.reps),1,'rated once');
-  console.log('PASS laptop: 🎧 Voice reads the question, waits through thinking aloud for the code word, reads the sentence with no verdict; "good" rates it');
+  console.log('PASS laptop: 🎧 Voice reads the question, waits through thinking aloud for "done", reads the sentence with no verdict; "good" rates it');
 
   /* (2) Whatever order the deck gives (cards rated Good or Again come back from learning within 20 minutes). */
   const seen={card:false,show:false,space:false,image:false};let lastStep=-1;
@@ -133,14 +135,14 @@ const BASIC=['#separator:tab','#notetype:Basic','#deck:Bio','Capital of France\t
   await t.page.waitForTimeout(300);
   assert.equal((await t.st()).stage,'answer','nothing but the code word ends the answer');assert.equal(await t.page.evaluate(()=>__spoken.filter(x=>x==='The blank makes ATP.').length),1,'"again" does nothing while answering');
   await t.page.evaluate(()=>PersonalOSVoiceReview._test.piece('Final answer.'));await t.stage('rate');
-  await t.page.evaluate(()=>PersonalOSVoiceReview._test.piece('banana'));await t.page.waitForFunction(()=>__spoken.at(-1)==='Again, hard, good, or easy?');
+  await t.page.evaluate(()=>PersonalOSVoiceReview._test.piece('banana'));await t.page.waitForFunction(()=>__spoken.at(-1)==='Didn’t catch that.');
   assert.equal(await t.page.evaluate(()=>PersonalOSAnki.Session.active.done),0,'a word that is no rating rates nothing');
   await t.tab.getByRole('button',{name:'Stop review by voice'}).click();await t.page.waitForFunction(()=>!PersonalOSVoiceReview.active);
   assert.equal(await t.page.evaluate(()=>navigator.audioSession.type),'playback','the audio session is given back');
   assert.equal(await t.page.evaluate(()=>PersonalOSVoiceReview._test.Mic.stream),null,'the microphone is closed');
   assert.equal(await t.tab.getByRole('button',{name:'🎧 Voice'}).count(),1);assert.equal(await t.tab.locator('.vr-strip:not([hidden])').count(),0);
   assert.deepEqual(t.errors,[]);await t.ctx.close();
-  console.log('PASS laptop: only the code word ends the answer; a word that is no rating is asked about; Stop closes the microphone and gives the iPhone audio session back');
+  console.log('PASS laptop: only the code word ends the answer; a word that is no rating is said not caught; Stop closes the microphone and gives the iPhone audio session back');
 
   /* (5) Whisper not on the device, no computer: it asks before the download, and a tap needs no Whisper. */
   t=await open();
@@ -174,5 +176,50 @@ const BASIC=['#separator:tab','#notetype:Basic','#deck:Bio','Capital of France\t
   await t.tab.getByRole('button',{name:'Stop review by voice'}).tap();await t.page.waitForFunction(()=>!PersonalOSVoiceReview.active);
   assert.deepEqual(t.errors,[]);await t.ctx.close();
   console.log('PASS phone: the strip fits, its buttons take a finger, a scroll is no tap, and a tap on Show answer reads the answer without pressing a rating');
+
+  /* (7) "done", the early look, and what is not caught. An old default "final answer" becomes "done", once. */
+  t=await open({viewport:{width:1280,height:900}},{init:()=>{if(!sessionStorage.getItem('seeded')){sessionStorage.setItem('seeded','1');localStorage.setItem('pos:voice-review:v1',JSON.stringify({code:'final answer',introduced:true}));}},lab:{remindMs:1500}});
+  assert.equal(await t.page.evaluate(()=>PersonalOSVoiceReview.settings().code),'done','"final answer", the old default, is now "done"');
+  await t.page.evaluate(()=>{window.__looks=0;PersonalOSVoiceReview._test.hooks.transcribe=async()=>{__looks++;await new Promise(r=>setTimeout(r,120));return {text:__script[0]??''};};
+   /* A word, then only `quiet` seconds of the pause (48 kHz, the microphone's chunks). */
+   window.__word=(words,quiet)=>{__script.length=0;__script.push(words);const R=48000,a=new Float32Array(Math.round(R*(0.3+0.5+quiet)));let seed=5;
+    for(let i=0;i<a.length;i++){seed=(seed*16807)%2147483647;a[i]=0.002*(seed/2147483647-.5)+(i>R*0.3&&i<R*0.8?0.2*Math.sin(2*Math.PI*220*i/R):0);}
+    for(let i=0;i<a.length;i+=4096)PersonalOSVoiceReview._test.feed(a.subarray(i,i+4096),R);};
+   window.__quiet=sec=>{const R=48000,a=new Float32Array(Math.round(R*sec));let seed=9;for(let i=0;i<a.length;i++){seed=(seed*16807)%2147483647;a[i]=0.002*(seed/2147483647-.5);}for(let i=0;i<a.length;i+=4096)PersonalOSVoiceReview._test.feed(a.subarray(i,i+4096),R);};});
+  await t.tab.getByRole('button',{name:'🎧 Voice'}).click();await t.stage('answer');
+  assert.match(await t.tab.locator('.vr-status').textContent(),/^Say “done” or tap$/);
+  const quietOk=()=>t.page.waitForFunction(()=>Date.now()>(PersonalOSVoiceReview._test.Mic.quietUntil||0)&&!PersonalOSVoiceReview.state?.speaking);
+  /* Past the image card, by the thumb, whatever order the deck gives. */
+  const toText=async()=>{await t.page.waitForFunction(()=>['answer','image'].includes(PersonalOSVoiceReview.state?.stage)&&!PersonalOSVoiceReview.state.speaking);
+   if((await t.st()).stage==='image'){await t.tab.getByRole('button',{name:'Show answer'}).click();await t.tab.locator('.ak-four button').nth(3).click();await t.stage('answer');}};
+  /* Thinking aloud with "done" in it: not the last thing said, so it goes on. */
+  await quietOk();await t.page.evaluate(()=>{__word('It is done in the mitochondria',0.9);});await t.page.waitForFunction(()=>PersonalOSVoiceReview.state.said==='It is done in the mitochondria');
+  await t.page.waitForTimeout(300);assert.equal((await t.st()).stage,'answer','"done" said while thinking does not end the answer');
+  /* "Done" then only 0.3 s of the pause (less than the 0.6 s that ends a piece): acted on already. */
+  await t.page.evaluate(()=>{__looks=0;__word('Done.',0.3);});await t.stage('rate');
+  assert.equal(await t.page.evaluate(()=>__looks),1,'written once, 200 ms into the pause');
+  await t.page.evaluate(()=>__quiet(0.8));await t.page.waitForTimeout(400);assert.equal(await t.page.evaluate(()=>__looks),1,'the piece that then ends is not written again');
+  /* A rating, then 0.3 s of the pause. */
+  const d7=await t.page.evaluate(()=>PersonalOSAnki.Session.active.done);await quietOk();
+  await t.page.evaluate(()=>{__looks=0;__word('Hard.',0.3);});await t.page.waitForFunction(d=>PersonalOSAnki.Session.active.done===d+1,d7);
+  assert.equal(await t.page.evaluate(()=>PersonalOSAnki.Session.active.undo.at(-1).after.history.at(-1)[1]),2,'rated Hard before the pause was over');
+  /* Next card: to its rating, then a word that is no rating. The early look does not act on it; when the pause ends
+     it is said not caught, written once; and again the next time. */
+  await toText();await quietOk();await t.page.evaluate(()=>{__word('done',0.9);});await t.stage('rate');
+  const n7=(await t.said()).length;await quietOk();
+  await t.page.evaluate(()=>{__looks=0;__word('banana',0.3);});await t.page.waitForTimeout(500);
+  assert.equal((await t.said()).length,n7,'nothing said while the pause may still go on');
+  await t.page.evaluate(()=>__quiet(0.6));await t.page.waitForFunction(n=>__spoken.length===n+1&&__spoken.at(-1)==='Didn’t catch that.',n7);
+  assert.equal(await t.page.evaluate(()=>__looks),1,'written once');
+  await quietOk();await t.page.waitForTimeout(2600);await t.page.evaluate(()=>{__word('banana split',0.9);});
+  await t.page.waitForFunction(n=>__spoken.length===n+2&&__spoken.at(-1)==='Didn’t catch that.',n7);
+  /* Nothing heard for a while: the choices, once. */
+  const n7b=(await t.said()).length;await t.page.waitForTimeout(400);
+  await t.stage('rate');await t.page.evaluate(()=>{__word('easy',0.9);});await toText();await quietOk();await t.page.evaluate(()=>{__word('done',0.9);});await t.stage('rate');
+  const n7c=(await t.said()).length;await t.page.waitForFunction(n=>__spoken.length===n+1&&__spoken.at(-1)==='Again, hard, good, or easy?',n7c,{timeout:6000});
+  await t.page.waitForTimeout(2500);assert.equal((await t.said()).length,n7c+1,'asked once');assert.ok(n7b>0);
+  await t.page.evaluate(()=>PersonalOSVoiceReview.stop());
+  assert.deepEqual(t.errors,[]);await t.ctx.close();
+  console.log('PASS "done": an old "final answer" becomes it; said while thinking it goes on; "done" and "hard" are acted on 200 ms into the pause, each written once; a word that is no rating is said not caught, each time; silence is asked about once');
  }finally{await browser.close();}
 })().catch(e=>{console.error('FAIL voice-review:',e.message);process.exit(1);});

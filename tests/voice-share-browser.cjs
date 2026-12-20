@@ -85,12 +85,12 @@ async function storage(route){
   const tab=p.page.getByRole('tabpanel',{name:'Anki'});await tab.getByRole('button',{name:'Study Bio'}).tap();await tab.locator('.ak-review').waitFor();
   await tab.getByRole('button',{name:'🎧 Voice'}).tap();
   for(let i=0;i<2;i++){await p.page.waitForFunction(()=>PersonalOSVoiceReview.state?.stage==='answer'&&!PersonalOSVoiceReview.state.speaking,null,{timeout:15000});
-   const q=await p.page.evaluate(()=>__spoken.at(-1));await p.page.evaluate(w=>PersonalOSVoiceReview._test.piece(w),/ATP/.test(q)?'mitochondria final answer':'heart final answer');
+   const q=await p.page.evaluate(()=>__spoken.at(-1));await p.page.evaluate(w=>PersonalOSVoiceReview._test.piece(w),/ATP/.test(q)?'mitochondria, done':'heart, done');
    await p.page.waitForFunction(()=>PersonalOSVoiceReview.state?.stage==='rate'&&!PersonalOSVoiceReview.state.speaking);await p.page.evaluate(()=>PersonalOSVoiceReview._test.piece('easy'));
    await p.page.waitForFunction(n=>PersonalOSAnki.Session.active?.done>n||!PersonalOSVoiceReview.active,i);}
   await p.page.waitForFunction(()=>!PersonalOSVoiceReview.active,null,{timeout:15000});
   const spoken=await p.page.evaluate(()=>__spoken.slice());
-  assert.ok(spoken.includes('Review by voice. After each question, say “final answer”, or tap the screen, and I will read the answer. Then rate it: again, hard, good, or easy. Say “read again” to hear it once more.')&&spoken.includes('The mitochondria makes ATP.')&&spoken.includes('Done for now.'),JSON.stringify(spoken));
+  assert.ok(spoken.includes('Review by voice. After each question, say “done”, or tap the screen, and I will read the answer. Then rate it: again, hard, good, or easy. Say “read again” to hear it once more.')&&spoken.includes('The mitochondria makes ATP.')&&spoken.includes('Done for now.'),JSON.stringify(spoken));
   assert.ok(!spoken.includes('ASKED'),'no download question');
   assert.deepEqual(await p.page.evaluate(()=>[__made.length,__loads,PersonalOSSpeech.last.engine,PersonalOSSpeech.last.kept===PersonalOSSpeech.last.pieces]),[0,0,'kokoro',true],'all from the store, in Kokoro\'s voice, Kokoro never loaded');
   assert.deepEqual(p.errors,[]);await p.ctx.close();

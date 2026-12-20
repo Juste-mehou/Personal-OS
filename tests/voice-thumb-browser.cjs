@@ -6,9 +6,13 @@
 // and during the answer makes quiet, so the rating can be said. (2) Read again: the button, R, and the words, for the
 // question and for the answer; it never rates. (3) The strip keeps its buttons and its height, so the rating buttons
 // do not move. (4) Between sentences 0.15 s, between lines 0.25 s, in place of Kokoro's own silence; the setting.
-// (5) The sound stops as an iPhone stops it: if the phone lets it go on, it goes on; if not, the strip asks for a tap,
-// and the tap reads the card again. (6) The app left and opened again: the card is read again, and a microphone that
-// ended is opened again. (7) No microphone: the cards are still read, and the thumb does the rest. (8) A card that is
+// (5) The sound stops as an iPhone stops it: if the phone lets it go on, it goes on; if the old sound context never
+// comes back but a new one can start (an iPhone lets one start while the microphone records), the sentence is said
+// again in a new one, with no tap; if nothing starts without a tap, the strip asks for one, and the tap makes a new
+// one and goes on from the sentence it was saying. (6, v0.9.155) The app left and opened again: nothing is stopped
+// on leaving and nothing counted while away; back, the reading goes on from where it was, or, if the phone keeps the
+// old sound context, from the sentence it was saying in a new one; listening goes on listening, nothing read again;
+// a microphone that ended is opened again. (7) No microphone: the cards are still read, and the thumb does the rest. (8) A card that is
 // only a picture asks to look.
 const assert=require('assert/strict'),path=require('path'),{chromium}=require('playwright');
 const app='file://'+path.resolve(__dirname,'../dist/test.html');
@@ -24,7 +28,10 @@ const DECK=['#separator:tab','#notetype:Cloze','#deck:Law','First sentence here.
    const start=AudioBufferSourceNode.prototype.start,stop=AudioBufferSourceNode.prototype.stop;
    AudioBufferSourceNode.prototype.start=function(at,...r){if(this.buffer?.duration>0.2){this.__p={at:at||0,dur:this.buffer.duration,ctx:this.context,stopped:false};__played.push(this.__p);}return start.call(this,at,...r);};
    AudioBufferSourceNode.prototype.stop=function(...a){if(this.__p)this.__p.stopped=true;return stop.apply(this,a);};
-   const Real=window.AudioContext;window.AudioContext=class extends Real{constructor(...a){super(...a);__contexts.push(this);}resume(){return window.__shut?new Promise(()=>{}):super.resume();}};},mic);
+   /* __shut: as an iPhone with no tap: nothing resumes (resume() never answers) and a new context does not start.
+      __shutOld: only the contexts made so far never come back (a new one starts, as while the microphone records). */
+   const Real=window.AudioContext;window.AudioContext=class extends Real{constructor(...a){super(...a);__contexts.push(this);if(window.__shut)super.suspend();}resume(){return window.__shut||this.__old?new Promise(()=>{}):super.resume();}};
+   window.__shutOld=()=>__contexts.forEach(c=>{c.__old=true;if(c.state!=='closed')c.suspend();});},mic);
   await page.goto(app);await page.waitForFunction(()=>window.PersonalOSAnki&&window.PersonalOSVoiceReview&&document.querySelector('.ak-launcher')&&!document.getElementById('pos-workspace-chrome').dataset.opening);
   await page.evaluate(async({deck,settings})=>{
    await PersonalOSAnki.importText(deck);
@@ -33,7 +40,7 @@ const DECK=['#separator:tab','#notetype:Cloze','#deck:Law','First sentence here.
    PersonalOSSpeech.save({engine:'kokoro',modelReady:true});PersonalOSVoiceReview.save({introduced:true,...settings});
    window.__script=[];PersonalOSVoiceReview._test.hooks.transcribe=async()=>({text:__script.shift()??''});
    /* What is asked to be said, and when; the cards' words are made first, as a computer does overnight. */
-   window.__said=[];PersonalOSVoiceReview._test.hooks.speak=(text,opts)=>{__said.push({text,t:performance.now(),n:__played.length});return PersonalOSSpeech.speak(text,opts);};
+   window.__said=[];PersonalOSVoiceReview._test.hooks.speak=(text,opts)=>{__said.push({text,t:performance.now(),n:__played.length,from:opts.from||0});return PersonalOSSpeech.speak(text,opts);};
    const texts=PersonalOSVoiceReview.prep.fixed();for(const n of PersonalOSAnki.model().notes.values()){const c=stage2Test.Kernel.voiceCard(n.text,1,n.extra);texts.push(c.front,c.sentence);}
    await PersonalOSSpeech.prepare(texts);__made.length=0;},{deck,settings});
   await page.getByRole('button',{name:'Anki',exact:true}).click();
@@ -101,31 +108,66 @@ const DECK=['#separator:tab','#notetype:Cloze','#deck:Law','First sentence here.
   g=await gaps({breaks:'long'});assert.deepEqual(g.gaps,[0.4,0.6,0.6],'the setting: '+JSON.stringify(g));
   console.log('PASS pauses: 0.15 s between sentences and 0.25 s between lines, in place of the silence inside each piece; the setting changes them');
 
-  /* (5) The phone stops the sound. */
+  /* (5) The phone stops the sound (a call, Siri), the app in front. */
   t=await open();await t.to(/First sentence/);await t.start();await t.stage('ask',true);await t.playing();await t.page.waitForTimeout(200);
-  await t.page.evaluate(()=>__contexts.forEach(c=>c.suspend()));await t.stage('answer');assert.equal((await t.said()).length,1,'the sound let go on: the question ends as if nothing had happened');
+  await t.page.evaluate(()=>__contexts.forEach(c=>c.state!=='closed'&&c.suspend()));await t.stage('answer');assert.equal((await t.said()).length,1,'the sound let go on: the question ends as if nothing had happened');
+  /* The old context never comes back; a new one starts. */
   await t.hear('final answer');await t.stage('tell',true);await t.playing();
-  await t.page.evaluate(()=>{window.__shut=true;__contexts.forEach(c=>c.suspend());});
+  /* Which piece is playing when the sound stops, by the sound's own clock. */
+  const playingNow=()=>t.page.evaluate(()=>{const s=__said.at(-1),mine=__played.slice(s.n).filter(p=>p.ctx===__played[s.n].ctx),now=mine[0].ctx.currentTime;return s.from+Math.max(0,mine.findIndex(p=>p.at+p.dur>now));});
+  await t.page.waitForFunction(()=>{const s=__said.at(-1),p=__played.slice(s.n);return p.length>=2&&p[1].at<p[1].ctx.currentTime;});
+  let k=await playingNow();n=(await t.said()).length;
+  await t.page.evaluate(()=>__shutOld());await t.page.waitForFunction(n=>__said.length===n+1,n,{timeout:8000});
+  let again=await t.page.evaluate(()=>__said.at(-1));
+  assert.ok(/Second sentence there/.test(again.text)&&again.from===k&&k>=1,'said again in a new sound context, from the sentence it was saying ('+k+'): '+JSON.stringify({from:again.from,k}));
+  assert.equal(await t.page.evaluate(()=>PersonalOSVoiceReview.state.asleep),false,'no tap needed');
+  assert.ok(await t.page.evaluate(()=>__contexts.at(-1).state==='running'&&__contexts.filter(c=>c.state!=='closed').length===1),'one sound context, the new one, running');
+  await t.stage('rate');
+  console.log('PASS the sound stopped by the phone: it goes on when it can; when the old sound context never comes back, the sentence it was saying is said again in a new one, with no tap');
+  /* Nothing starts without a tap. */
+  await t.hear('easy');await t.stage('ask',true);await t.page.evaluate(()=>PersonalOSAnki.ui.reveal());await t.stage('tell',true);await t.playing();
+  await t.page.evaluate(()=>{window.__shut=true;__contexts.forEach(c=>c.state!=='closed'&&c.suspend());});
   await t.page.waitForFunction(()=>PersonalOSVoiceReview.state.asleep,null,{timeout:15000});
   assert.match(await t.tab.locator('.vr-status').textContent(),/^Sound paused\. Tap anywhere to go on\.$/,'it says so instead of waiting for good');
   assert.ok(await t.page.evaluate(()=>{const s=document.querySelector('.vr-status');return s.scrollWidth<=s.clientWidth;}),'the whole message fits the phone');
+  const cut5=await t.page.evaluate(()=>__said.at(-1).from);
   await t.page.evaluate(()=>{window.__shut=false;});n=(await t.said()).length;const d5=await t.done(),box=await t.tab.locator('.ak-face').boundingBox();await t.page.touchscreen.tap(box.x+30,box.y+30);
   await t.page.waitForFunction(n=>__said.length>n&&PersonalOSVoiceReview.state.stage==='tell'&&PersonalOSVoiceReview.state.speaking,n);
-  assert.equal(await t.done(),d5,'the tap only opens the sound');assert.match((await t.said()).at(-1),/Second sentence there/,'and the answer is read again');
+  assert.equal(await t.done(),d5,'the tap only opens the sound');again=await t.page.evaluate(()=>__said.at(-1));
+  assert.ok(again.from>=cut5,'and the answer goes on from the sentence it was saying: '+JSON.stringify(again));
+  assert.ok(await t.page.evaluate(()=>__contexts.at(-1).state==='running'),'in a new sound context, made in the tap');
   await t.stage('rate');
-  console.log('PASS the sound stopped by the phone: it goes on when it can; when it cannot, the strip asks for a tap, and the tap reads the card again');
+  console.log('PASS when nothing starts without a tap, the strip asks for one, and the tap makes a new sound context and goes on from the sentence it was saying');
 
   /* (6) The app left, then opened again. */
   const away=hidden=>t.page.evaluate(h=>{Object.defineProperty(document,'visibilityState',{value:h?'hidden':'visible',configurable:true});Object.defineProperty(document,'hidden',{value:h,configurable:true});document.dispatchEvent(new Event('visibilitychange'));},hidden);
-  await t.hear('easy');await t.stage('ask',true);await t.playing();n=(await t.said()).length;q=(await t.said()).at(-1);
-  await away(true);await t.page.waitForFunction(()=>!PersonalOSVoiceReview.state.speaking);await t.page.evaluate(()=>__contexts.forEach(c=>c.suspend()));await t.page.waitForTimeout(400);assert.equal((await t.said()).length,n,'quiet while away');
-  await away(false);await t.page.waitForFunction(n=>__said.length===n+1,n);assert.equal((await t.said()).at(-1),q,'back: the question is read again');await t.stage('answer');
+  /* While the question is read: the phone holds the clock while away (longer than the old 2.5 s), and gives it back. */
+  assert.deepEqual(t.errors,[]);await t.ctx.close();t=await open();await t.to(/First sentence/);await t.start();await t.stage('ask',true);await t.playing();await t.page.waitForTimeout(300);
+  n=(await t.said()).length;const left=await t.page.evaluate(()=>__played.length);
+  await away(true);await t.page.evaluate(()=>__contexts.forEach(c=>c.state!=='closed'&&c.suspend()));await t.page.waitForTimeout(3200);
+  assert.equal((await t.said()).length,n,'nothing said again while away');assert.ok(await t.page.evaluate(()=>PersonalOSVoiceReview.state.speaking&&!__played.some(p=>p.stopped)),'nothing stopped while away');
+  await away(false);await t.page.evaluate(()=>__contexts.forEach(c=>c.state!=='closed'&&c.resume()));await t.stage('answer');
+  assert.equal((await t.said()).length,n,'back: the question went on where it was, not read again');
+  assert.ok(await t.page.evaluate(l=>!__played.slice(l-1).some(p=>p.stopped),left),'its sound was never stopped');
+  console.log('PASS the app left while reading: nothing stopped and nothing counted while away; back, the reading goes on from where it was');
+  /* While the answer is read, and the phone keeps the old sound context: from the sentence it was saying, in a new one. */
+  await t.hear('done');await t.stage('tell',true);await t.page.waitForFunction(()=>{const s=__said.at(-1),p=__played.slice(s.n);return p.length>=2&&p[1].at<p[1].ctx.currentTime;});
+  k=await playingNow();n=(await t.said()).length;
+  await away(true);await t.page.evaluate(()=>{__shutOld();});await t.page.waitForTimeout(1500);assert.equal((await t.said()).length,n,'nothing while away');
+  const back=Date.now();await away(false);await t.page.waitForFunction(n=>__said.length===n+1,n,{timeout:8000});const ms6=Date.now()-back;
+  again=await t.page.evaluate(()=>__said.at(-1));assert.ok(/Second sentence there/.test(again.text)&&again.from===k,'back: from the sentence it was saying: '+JSON.stringify({from:again.from,k}));
+  assert.ok(ms6<2500,'within a moment of coming back: '+ms6+' ms');await t.stage('rate');
+  /* While listening: nothing read again. */
+  n=(await t.said()).length;await away(true);await t.page.evaluate(()=>__contexts.forEach(c=>c.state!=='closed'&&c.suspend()));await t.page.waitForTimeout(800);await away(false);await t.page.waitForTimeout(1500);
+  assert.equal((await t.said()).length,n,'back while listening: nothing read again');assert.equal((await t.st()).stage,'rate','still waiting for the rating');
+  await t.hear('good');await t.stage('ask',true);
   assert.deepEqual(t.errors,[]);await t.ctx.close();
+  console.log(`PASS the app left while the answer was read and the phone kept the old sound context: back, from the sentence it was saying, ${ms6} ms later; left while listening: nothing read again`);
   t=await open(phone,{mic:true});await t.start();await t.stage('answer');
   await t.page.evaluate(()=>{window.__first=PersonalOSVoiceReview._test.Mic.stream;__first.getTracks().forEach(x=>x.stop());});
   await away(true);await away(false);await t.page.waitForFunction(()=>{const s=PersonalOSVoiceReview._test.Mic.stream;return s&&s!==__first&&s.getAudioTracks()[0].readyState==='live';},null,{timeout:10000});
   await t.stage('answer');assert.deepEqual(t.errors,[]);await t.ctx.close();
-  console.log('PASS the app left and opened again: the card is read again, and a microphone that ended is opened again');
+  console.log('PASS a microphone that ended while away is opened again');
 
   /* (7) No microphone. */
   t=await open(phone,{mic:true});await t.page.evaluate(()=>{navigator.mediaDevices.getUserMedia=async()=>{throw new DOMException('denied','NotAllowedError');};});

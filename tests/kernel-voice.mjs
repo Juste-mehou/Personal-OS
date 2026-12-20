@@ -62,12 +62,17 @@ check('heard a little off',eq(voiceEnd('it is the mitochondria finale answers'),
 check('not at the end: not yet',voiceEnd('final answer is mitochondria')===null&&voiceEnd('mitochondria')===null);
 check('the code word alone: an empty answer',eq(voiceEnd('Final answer.'),{answer:''}));
 check('another code word',eq(voiceEnd('Paris, over',  'over'),{answer:'Paris'})&&voiceEnd('Paris final answer','over')===null);
-// Since v0.9.140 only whether the code word was said matters, in the last seconds Whisper wrote.
-check('code word heard alone, and after thinking aloud',voiceCodeHeard('Final answer.')&&voiceCodeHeard('hmm I think it is the mitochondria, final answer'));
-check('code word heard a little off',voiceCodeHeard('finale answers')&&voiceCodeHeard('Final Answer!'));
-check('code word before what Whisper adds after a short phrase',voiceCodeHeard('Final answer. Thank you.')&&voiceCodeHeard('ondria final answer you'));
-check('no code word: thinking aloud goes on',!voiceCodeHeard('the answer is final')&&!voiceCodeHeard('final, hmm, the answer')&&!voiceCodeHeard('')&&!voiceCodeHeard('answer'));
+// Since v0.9.140 only whether the code word was said matters, in the last seconds Whisper wrote; since v0.9.155 it is
+// the last thing said, and "done" is the default (the owner's choice of 2026-12-20).
+const fa='final answer';
+check('code word heard alone, and after thinking aloud',voiceCodeHeard('Final answer.',fa)&&voiceCodeHeard('hmm I think it is the mitochondria, final answer',fa));
+check('code word heard a little off',voiceCodeHeard('finale answers',fa)&&voiceCodeHeard('Final Answer!',fa));
+check('code word before what Whisper adds after a short phrase',voiceCodeHeard('Final answer. Thank you.',fa)&&voiceCodeHeard('ondria final answer you',fa)&&voiceCodeHeard('Final answer. Thanks for watching!',fa));
+check('no code word: thinking aloud goes on',!voiceCodeHeard('the answer is final',fa)&&!voiceCodeHeard('final, hmm, the answer',fa)&&!voiceCodeHeard('',fa)&&!voiceCodeHeard('answer',fa));
 check('another code word',voiceCodeHeard('Paris. Over.','over')&&!voiceCodeHeard('Paris final answer','over'));
+check('"done" is the code word: alone, after the answer, as Whisper writes it',['Done.','Done!','done','Mitochondria. Done.','I think mitochondria, done','Done. Thank you.','Done, um.',"I'm done.",'Done done.','Dun.','Don.'].every(x=>voiceCodeHeard(x)));
+check('"done" said while thinking goes on: it is not the last thing said',!['It is done in the mitochondria.','done by the ribosome','Done. No wait, the ribosome','','mitochondria'].some(x=>voiceCodeHeard(x)));
+check('a short code word is itself, not a word one letter off',!['Gone.','None.','Tone.','Bone.','Down.','Dome.','Dawn.'].some(x=>voiceCodeHeard(x)));
 
 // 6. Where speech starts and stops: 48 kHz, quiet room noise, a word, a pause to think, more words, silence.
 const RATE=48000,ms=x=>Math.round(RATE*x/1000);let seed=7;const rnd=()=>((seed=(seed*16807)%2147483647)/2147483647)-0.5;
@@ -89,11 +94,22 @@ const r=voiceResample(tone(ms(1000)),RATE,16000);check('resampled to 16 kHz',r.l
 
 seg=voiceSegmenter();seg.silenceMs=450;got=feed(seg,cat(noise(ms(800)),tone(ms(400)),noise(ms(600)),tone(ms(400)),noise(ms(800))));
 check('a shorter pause (a rating) cuts at 450 ms',got.length===2&&seg.silenceMs===450,'pieces: '+got.length);
+// The early look (v0.9.155): after 200 ms of quiet, the piece as it will end if the speaker stays quiet; the piece
+// that ends is then the same sound, sample for sample. Speech that goes on looks again at its next pause.
+{const looks=[],at=[];let fed=0;seg=voiceSegmenter({onEarly:a=>{looks.push(a);at.push(fed);}});seg.silenceMs=450;
+ const a=cat(noise(ms(800)),tone(ms(400)),noise(ms(900)));got=[];for(let i=0;i<a.length;i+=960){fed=i+960;got.push(...seg.push(a.subarray(i,i+960),RATE));}
+ check('one early look, 200 ms into the pause',looks.length===1&&at[0]>=ms(1400)&&at[0]<=ms(1440),'looks '+looks.length+' at '+at.map(x=>x/RATE));
+ check('the piece that ends is the early look, sample for sample',got.length===1&&got[0].length===looks[0].length&&got[0].every((x,i)=>x===looks[0][i]),'lengths '+got[0]?.length+' '+looks[0]?.length);
+ looks.length=0;seg.reset();got=feed(seg,cat(noise(ms(800)),tone(ms(400)),noise(ms(300)),tone(ms(400)),noise(ms(900))),960);
+ check('speech that goes on after a look: looked again, and the piece is longer than the first look',looks.length===2&&got.length===1&&got[0].length===looks[1].length&&got[0].length>looks[0].length,'looks '+looks.length+', pieces '+got.length);
+ looks.length=0;seg=voiceSegmenter({onEarly:a=>looks.push(a)});seg.silenceMs=150;got=feed(seg,cat(noise(ms(800)),tone(ms(400)),noise(ms(600))),960);
+ check('no early look when the pause itself is shorter',looks.length===0&&got.length===1);}
 
 // 7. What is read after the answer, and the fixed phrases.
 c=voiceCard('The {{c1::mitochondria}} makes ATP.',1,'Inner membrane');
 check('read back: the sentence, the answer, or the sentence and the extra',eq([voiceBack(c),voiceBack(c,'answer'),voiceBack(c,'extra')],['The mitochondria makes ATP.','mitochondria.','The mitochondria makes ATP.\nInner membrane']));
 check('fixed phrases: the first instructions, with the code word, the tap and read again',voicePhrases('over').intro.includes('say “over”, or tap the screen')&&/“read again”/.test(voicePhrases('over').intro)&&VOICE_VERDICTS.right==='Right.');
+check('fixed phrases: "done" by default, and what is said when a rating was not caught',voicePhrases().intro.includes('say “done”')&&voicePhrases().missed==='Didn’t catch that.'&&/microphone/.test(voicePhrases().micLost));
 
 // 8. What to make ahead: every top-level deck's due cards, today then the next two days, each once.
 {const crt=Date.UTC(2026,0,1,9)/1000,meta={crt,creationOffset:new Date(crt*1000).getTimezoneOffset(),rollover:4},now=new Date(2026,11,6,8).getTime(),day=ankiTiming(meta.crt,meta.creationOffset,now,4).daysElapsed;

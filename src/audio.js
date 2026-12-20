@@ -17,6 +17,14 @@ function stage2AudioContext() {
     return sn;
   } catch(error) {stage2AudioError=error.message;return null;}
 }
+/* A new sound context in place of the old one (v0.9.155). After the app was left, an iPhone can keep the old one
+   'interrupted', or 'running' and silent, and its resume() may never answer (WebKit bugs 281566, 291892); only closing
+   the app helped. A new one starts in a tap, or while the microphone records (WebKit lets sound start then). */
+function stage2FreshAudio() {
+  const old=sn;sn=null;
+  try {if(old&&old.state!=='closed') Promise.resolve(old.close()).catch(()=>{});} catch {}
+  return stage2AudioContext();
+}
 function stage2ActivateAudio() {
   const audio=stage2AudioContext();
   if(!audio) return;

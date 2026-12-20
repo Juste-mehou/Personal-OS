@@ -54,9 +54,12 @@ export function voiceBack(c, mode = 'sentence') {
 // What review by voice says whatever the card (v0.9.133): kept on the device for good, so they never wait.
 // The instructions of the very first session name the code word.
 export const VOICE_VERDICTS = { right: 'Right.', close: 'Close.', wrong: 'Not quite.', unclear: 'I did not catch an answer.', pass: '' };
-export function voicePhrases(code = 'final answer') {
+// missed (v0.9.155): a rating was said and not understood, said at once so the owner knows it still listens.
+// micLost: the microphone did not come back and only a tap answers now.
+export function voicePhrases(code = 'done') {
   return { intro: `Review by voice. After each question, say “${code}”, or tap the screen, and I will read the answer. Then rate it: again, hard, good, or easy. Say “read again” to hear it once more.`,
-    image: 'Image card. Look at the screen.', done: 'Done for now.', rateAgain: 'Again, hard, good, or easy?', noExtra: 'This card has no extra.' };
+    image: 'Image card. Look at the screen.', done: 'Done for now.', rateAgain: 'Again, hard, good, or easy?', noExtra: 'This card has no extra.',
+    missed: 'Didn’t catch that.', micLost: 'The microphone stopped. Tap the screen to answer.' };
 }
 
 // What review by voice will say, to make ahead (v0.9.133): for each card due today, tomorrow and the day after
@@ -215,15 +218,24 @@ export function voiceEnd(said, code = 'final answer') {
   return { answer: words.slice(0, cut).join(' ').replace(/[\s,;:.]+$/, '') };
 }
 
-// Was the code word said (v0.9.140)? `said` is what Whisper wrote of the last few seconds before a pause, so
-// the code word may be anywhere in it: a word cut at the start of those seconds, or "Thank you." that Whisper
-// adds after a short phrase, must not hide it. Each of its words heard a little off ("final answers",
-// "finale answer"), in order and next to each other.
-export function voiceCodeHeard(said, code = 'final answer') {
+// Was the code word said (v0.9.140)? `said` is what Whisper wrote of the last few seconds before a pause. Since
+// v0.9.155 the code word is the last thing said (the owner's choice of 2026-12-20: "done", one short word, which
+// thinking aloud also says: "it's done in the mitochondria" goes on), with what Whisper adds after a short phrase
+// ("Thank you.", "Thanks for watching!") and a sound after it ("done, um") dropped. A long code word may be heard a
+// little off ("final answers", "finale answer"); a short one (four letters or fewer) only as itself or as Whisper
+// writes it ("Dun."), since one letter off would be another word ("gone", "none", "tone").
+const VOICE_CODE_AFTER = new Set(['thank', 'thanks', 'you', 'bye', 'please', 'um', 'uh', 'er', 'erm', 'hmm', 'okay', 'ok']);
+const VOICE_CODE_SOUNDS = { done: ['dun', 'dunn', 'dunne', 'donne', 'don'] };
+export function voiceCodeHeard(said, code = 'done') {
   const c = voiceWords(code), w = voiceWords(said);
-  if (!c.length || w.length < c.length) return false;
-  for (let i = 0; i + c.length <= w.length; i++) if (c.every((x, j) => voiceAlike(w[i + j], x) >= 0.75)) return true;
-  return false;
+  if (!c.length) return false;
+  const same = (h, x) => x.length <= 4 ? h === x || (VOICE_CODE_SOUNDS[x] || []).includes(h) : voiceAlike(h, x) >= 0.75;
+  for (;;) {
+    if (w.length >= c.length && c.every((x, j) => same(w[w.length - c.length + j], x))) return true;
+    if (w.length >= 2 && w[w.length - 2] === 'for' && w[w.length - 1] === 'watching') { w.length -= 2; continue; }
+    if (!w.length || !VOICE_CODE_AFTER.has(w[w.length - 1])) return false;
+    w.pop();
+  }
 }
 
 // Kept speech sent between the owner's devices (v0.9.134): IMA ADPCM, 4 bits a sample, a quarter of 16-bit
@@ -289,14 +301,19 @@ export function voiceBounds(samples, rate, { leadMs = 20, tailMs = 70 } = {}) {
 // ended (each a Float32Array at that rate): speech starts after `startMs` above the noise floor (times
 // `ratio`, at least `minRms`) and ends after `silenceMs` below it; `preMs` before the start is kept, and a
 // piece longer than `maxMs` is cut. The noise floor follows the room while nobody speaks.
-export function voiceSegmenter({ minRms = 0.01, ratio = 3, startMs = 80, silenceMs = 800, preMs = 300, maxMs = 25000 } = {}) {
-  let silence = silenceMs, floor = null, speaking = false, loud = 0, quiet = 0, pre = [], cur = [], curMs = 0, carry = new Float32Array(0);
+// An early look (v0.9.155): `onEarly(piece)` is called once a speaker has been quiet for 200 ms, with the piece as it
+// would end if they stay quiet (a piece keeps 200 ms of its pause), so a word can be written before the pause is
+// over; if they stay quiet, the piece that ends is the same sound, sample for sample.
+export function voiceSegmenter({ minRms = 0.01, ratio = 3, startMs = 80, silenceMs = 800, preMs = 300, maxMs = 25000, onEarly = null } = {}) {
+  let silence = silenceMs, floor = null, speaking = false, loud = 0, quiet = 0, looked = false, pre = [], cur = [], curMs = 0, carry = new Float32Array(0);
+  const KEEP = 200;
   const join = chunks => { const n = chunks.reduce((a, c) => a + c.length, 0), out = new Float32Array(n); let o = 0; for (const c of chunks) { out.set(c, o); o += c.length; } return out; };
   const self = {
     get speaking() { return speaking; }, get floor() { return floor; },
     // How long a pause ends a piece; changed between steps (a rating is one word, so it can be short).
     get silenceMs() { return silence; }, set silenceMs(ms) { silence = ms; },
-    reset() { speaking = false; loud = 0; quiet = 0; pre = []; cur = []; curMs = 0; carry = new Float32Array(0); },
+    onEarly,
+    reset() { speaking = false; loud = 0; quiet = 0; looked = false; pre = []; cur = []; curMs = 0; carry = new Float32Array(0); },
     push(samples, rate) {
       const win = Math.max(1, Math.round(rate * 0.02)), out = [];
       let data = carry.length ? join([carry, samples]) : samples, at = 0;
@@ -309,11 +326,11 @@ export function voiceSegmenter({ minRms = 0.01, ratio = 3, startMs = 80, silence
           if (rms > thr) { loud += 20; if (loud >= startMs) { speaking = true; cur = pre; pre = []; curMs = cur.length * 20; quiet = 0; } } else loud = 0;
         } else {
           cur.push(w); curMs += 20;
-          if (rms < thr * 0.6) quiet += 20; else quiet = 0;
+          if (rms < thr * 0.6) quiet += 20; else { quiet = 0; looked = false; }
           if (quiet >= silence || curMs >= maxMs) {
-            const keep = Math.max(1, cur.length - Math.floor(Math.max(0, quiet - 200) / 20));
-            out.push(join(cur.slice(0, keep))); speaking = false; loud = 0; quiet = 0; cur = []; curMs = 0;
-          }
+            const keep = Math.max(1, cur.length - Math.floor(Math.max(0, quiet - KEEP) / 20));
+            out.push(join(cur.slice(0, keep))); speaking = false; loud = 0; quiet = 0; looked = false; cur = []; curMs = 0;
+          } else if (quiet >= KEEP && !looked && self.onEarly) { looked = true; self.onEarly(join(cur)); }
         }
       }
       carry = data.slice(at);
