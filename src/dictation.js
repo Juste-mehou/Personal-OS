@@ -150,7 +150,7 @@ const PersonalOSDictation=window.PersonalOSDictation=(()=>{
      const logits=out.logits,V=logits.dims.at(-1),base=logits.data.length-V;let best=-Infinity;
      for(const [token,id] of Object.entries(gc.lang_to_id)){const v=Number(logits.data[base+id]);if(v>best){best=v;language=token.slice(2,-2);}}}
     const long=audio.length>16000*30;
-    const r=await pipe(audio,{...(language?{language,task:'transcribe'}:{}),return_timestamps:false,...(long?{chunk_length_s:30,stride_length_s:5}:{})});
+    const r=await pipe(audio,{...(language?{language,task:'transcribe'}:{}),return_timestamps:false,...(opts?.maxTokens?{max_new_tokens:opts.maxTokens}:{}),...(long?{chunk_length_s:30,stride_length_s:5}:{})});
     return {text:(Array.isArray(r)?r.map(x=>x.text).join(' '):r?.text)||'',language};},
    async dispose(){try{await pipe?.dispose();}catch{}pipe=null;}};}
  /* WebKit, and a load that stopped the page last time: see src/speech.js (v0.9.132). */
@@ -301,7 +301,9 @@ const PersonalOSDictation=window.PersonalOSDictation=(()=>{
  /* Words from sound (16 kHz, one channel) for other features: review by voice (src/voice-review.js).
     The same order as the microphone: the computer when it answers (looked for once a minute, while the last
     answer is used, so a word never waits for the look; v0.9.150), else this page's model. ask(mb) is called before that model's first download; without a yes,
-    no download. language: 'en' and so on, or nothing to detect it. Returns {text, where}. */
+    no download. language: 'en' and so on, or nothing to detect it. live (v0.9.155, review by voice): the computer is
+    waited for 2.5 s at most, not 8, and maxTokens bounds how much this page's Whisper writes (a rating is a word; a
+    loop of "Thank you." on a short sound no longer takes seconds). Returns {text, where}. */
  let reach={base:'',ok:false,at:0};
  const look=base=>reachable(base,1500).then(ok=>{reach={base,ok,at:Date.now()};return ok;});
  /* Before the first word (review by voice starts): the computer looked for, or this device's model loaded if it was
@@ -310,20 +312,20 @@ const PersonalOSDictation=window.PersonalOSDictation=(()=>{
   if(s.engine!=='device'&&base&&await look(base))return;
   if(s.engine!=='laptop'&&s.modelReady&&!Engine.worker&&!Engine.page)await(loadingNow??=Engine.load().finally(()=>{loadingNow=null;}));}
  let loadingNow=null;
- async function transcribe(audio,{ask,language}={}){
+ async function transcribe(audio,{ask,language,live=false,maxTokens=0}={}){
   const s=settings(),base=laptop();
   if(s.engine==='off')throw new Error('Voice to text is off (Spirit › Settings › Voice to text)');
   if(!heard(audio))return {text:'',where:'none'};
   let why='';
   if(s.engine!=='device'&&base){
    if(reach.base!==base||!reach.at)await look(base);else if(Date.now()-reach.at>60000){reach.at=Date.now();look(base);}
-   if(reach.ok){try{return {text:await onLaptop(base,audio,language,8000),where:'laptop'};}catch(e){why=e?.name==='TimeoutError'?'your computer did not answer':e.message;reach.ok=false;}}else why='your computer cannot be reached';
+   if(reach.ok){try{return {text:await onLaptop(base,audio,language,live?2500:8000),where:'laptop'};}catch(e){why=e?.name==='TimeoutError'?'your computer did not answer':e.message;reach.ok=false;}}else why='your computer cannot be reached';
    if(s.engine==='laptop')throw new Error(why);}
   else if(s.engine==='laptop')throw new Error('No computer is set up for voice to text (Spirit › Settings › Voice to text)');
   if(!Engine.worker&&!Engine.page&&!settings().modelReady){if(!ask||!(await ask(MODEL_MB)))throw new Error('Whisper is not on this device yet');}
   if(loadingNow)await loadingNow.catch(()=>{});
   if(!Engine.worker&&!Engine.page)await Engine.load();
-  const r=await Engine.run(audio,language?{language}:null);return {text:clean(r.text),where:'device',language:r.language};}
+  const o={...(language?{language}:{}),...(maxTokens?{maxTokens}:{})},r=await Engine.run(audio,Object.keys(o).length?o:null);return {text:clean(r.text),where:'device',language:r.language};}
 
  /* Words from the kept recording: the computer first when it can be reached, then this page. */
  async function write(){

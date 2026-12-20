@@ -448,21 +448,28 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
     live (review by voice): never wait long for a piece. One that is not kept is asked of the server (1.5 s at most);
     then a phone reads the whole text with its own voice, and a computer makes it, or does the same when Kokoro
     fails or takes over 12 s.
+    from (v0.9.155): the piece to start at (segments(text)'s order), to go on where a reading was cut.
     Returns {stop(), done}: done settles as soon as the reading ends, is stopped or fails, with {end: 'done',
-    'stopped' or 'error', why: 'cut' when the device cut the sound, message, voice}. */
- function read(text,{onState,pause=null,live=false}={}){
-  stop();const parts=segments(text),job={stopped:false,sources:[],cancel:null,voice:'kokoro'};current=job;job.halted=new Promise(ok=>{job.wake=ok;});
+    'stopped' or 'error', why: 'cut' when the device cut the sound, at: the piece it was saying then, message, voice}. */
+ function read(text,{onState,pause=null,live=false,from=0}={}){
+  stop();const all=segments(text),skip=Math.max(0,Math.min(from|0,all.length-1)),parts=all.slice(skip),job={stopped:false,sources:[],cancel:null,voice:'kokoro',when:[]};current=job;job.halted=new Promise(ok=>{job.wake=ok;});
   const tell=(state,detail)=>{if(!job.stopped||state==='done')try{onState?.(state,detail);}catch(e){console.warn('Read aloud',e);}};
   const nap=ms=>Promise.race([sleep(ms),job.halted]);
   const ctx=canPlay()?context():null;
   /* Until the sound reaches a moment. Sound that stands still (an iPhone stops it for a call, or when the app was
      left) is asked to go on; after about two seconds the reading ends instead of waiting for good (v0.9.150).
-     Counted by its own waits, not by the clock: a page that was frozen finds much time gone by. */
+     Counted by its own waits, not by the clock: a page that was frozen finds much time gone by. While the page is
+     hidden nothing is counted (v0.9.155): a phone holds the clock while the app is away and gives it back on return,
+     and the reading then goes on from where it was, as it did before v0.9.150. Back on the page, 0.6 s (live)
+     without the clock moving ends it, with the piece it was saying, so it can be said again from there. */
+  const hidden=()=>typeof document!=='undefined'&&document.hidden;
+  const saying=()=>{const now=ctx.currentTime,w=job.when.find(p=>p.end>now+0.02);return skip+(w?w.i:job.when.length);};
   const until=async t=>{let at=ctx.currentTime,still=0,asked=0;
    while(!job.stopped&&ctx.currentTime<t){const ms=Math.min(200,Math.max(8,(t-ctx.currentTime)*1000));await nap(ms);
     if(ctx.currentTime>at){at=ctx.currentTime;still=0;asked=0;continue;}
-    still+=ms;if(still>=500*(asked+1)){asked++;try{ctx.resume?.()?.catch?.(()=>{});}catch{}}
-    if(still>=2500)throw Object.assign(new Error('the sound was cut off by this device'),{why:'cut'});}};
+    if(hidden()){still=0;asked=0;continue;}
+    still+=ms;if(still>=(live?200:500)*(asked+1)){asked++;try{ctx.resume?.()?.catch?.(()=>{});}catch{}}
+    if(still>=(live?600:2500))throw Object.assign(new Error('the sound was cut off by this device'),{why:'cut',at:Math.min(saying(),all.length-1)});}};
   const work=(async()=>{
    if(!parts.length){tell('error','Nothing to read here.');return;}
    const s=settings();let use=s.engine==='system'||!ctx?'system':'kokoro';
@@ -494,7 +501,7 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
     const b=pause?PersonalOSKernel.voiceBounds(r.audio,r.rate):{start:0,end:r.audio.length},buf=ctx.createBuffer(1,Math.max(1,b.end-b.start),r.rate);buf.copyToChannel(r.audio.subarray(b.start,b.end),0);made+=buf.duration;
     const src=ctx.createBufferSource();src.buffer=buf;src.connect(ctx.destination);
     /* A wait: the sentence before had ended (by more than a breath) before this one was ready. */
-    const due=i>0?end+(pause?.[parts[i-1].end]??0):0,at=Math.max(due,ctx.currentTime+0.03);if(i>0&&at-due>0.12){waits++;waited+=at-due;}src.start(at);end=at+buf.duration;job.sources.push(src);
+    const due=i>0?end+(pause?.[parts[i-1].end]??0):0,at=Math.max(due,ctx.currentTime+0.03);if(i>0&&at-due>0.12){waits++;waited+=at-due;}src.start(at);end=at+buf.duration;job.sources.push(src);job.when.push({i,end});
     if(i===0){first=performance.now()-t0;tell('speaking');}}
    /* speed: seconds of speech made per second of work; below 1 the reading pauses between sentences. */
    last={engine:'kokoro',device:Engine.device,pieces:parts.length,kept,firstMs:Math.round(first),loadMs:Math.round(loadMs),ahead:usedAhead,seconds:Math.round(made*10)/10,speed:spent?Math.round(fresh*1000/spent*100)/100:null,waits,waited:Math.round(waited*10)/10,at:Date.now()};
@@ -503,7 +510,7 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
   })();
   /* A stop ends it at once, whatever it was waiting for (a tap in review by voice must not wait, v0.9.150). */
   job.done=Promise.race([work.then(()=>job.stopped?'stopped':'done'),job.halted.then(()=>'stopped')]).then(how=>{if(current===job)current=null;if(how==='done')tell('done');return {end:how,voice:job.voice};},
-   e=>{if(current===job)current=null;const m=String(e?.message||e);if(!job.stopped){tell('error',m);halt(job);}return {end:'error',why:e?.why||'',message:m,voice:job.voice};});
+   e=>{if(current===job)current=null;const m=String(e?.message||e);if(!job.stopped){tell('error',m);halt(job);}return {end:'error',why:e?.why||'',at:e?.at,message:m,voice:job.voice};});
   work.catch(()=>{});
   return {stop:()=>halt(job),done:job.done};}
  /* The device's own voices come a moment after they are first asked for (Safari): wait up to 400 ms. */
