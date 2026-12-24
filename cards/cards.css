@@ -1,0 +1,25 @@
+:root{--bg:#fff;--bg2:#f5f4f0;--bg3:#eeece6;--text:#1a1917;--text2:#6b6960;--text3:#9c9a92;--border:#0000001a;--border2:#0000002e;--rad:8px;--rad-lg:12px;--font:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;--blue:#378add;--blue-bg:#e6f1fb;--blue-tc:#0c447c;--red:#c04828;--red-bg:#faece7;--red-tc:#712b13;--green:#1d9e75;--green-bg:#e1f5ee;--green-tc:#085041;--gray:#888780;--gray-bg:#f1efe8;--gray-tc:#444441;--ok:#085041;--ok-bg:#e1f5ee;--warn-bg:#fef7e0;--warn-tc:#7a5200;--warn-bd:#f0d070;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#1c1b18;--bg2:#242320;--bg3:#2c2b27;--text:#e8e6df;--text2:#a09e96;--text3:#6b6960;--border:#ffffff1a;--border2:#ffffff2e;--blue-bg:#0a2540;--blue-tc:#b5d4f4;--red-bg:#3d1408;--red-tc:#f5c4b3;--green-bg:#0a3d2a;--green-tc:#9fe1cb;--gray-bg:#2c2b27;--gray-tc:#b4b2a9;--ok:#9fe1cb;--ok-bg:#0a3d2a;--warn-bg:#3a2d00;--warn-tc:#f0d070;--warn-bd:#a08030}}
+html,body{height:100%;margin:0;overflow:hidden}html{-webkit-tap-highlight-color:transparent}
+body{display:flex;flex-direction:column;height:100dvh;box-sizing:border-box;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);background:var(--bg);color:var(--text);font:14px/1.5 var(--font)}
+[hidden]{display:none!important}
+button,input,select{font:inherit}:where(button):active{filter:opacity(.6)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--blue);outline-offset:1px}
+#cards-head{flex:none;display:flex;align-items:center;gap:12px;padding:8px 24px;border-bottom:1px solid var(--border);background:var(--bg2)}
+#cards-head strong{font-size:15px}#cards-status{flex:1;color:var(--text2);font-size:12.5px}
+#cards-head button,#cards-notice button,#cards-own button,.cards-signin button,.cards-dialog button{padding:7px 12px;min-height:36px;border:1px solid var(--border2);border-radius:var(--rad);background:var(--bg);color:var(--text);cursor:pointer}
+#cards-notice,#cards-own{flex:none;display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:8px 24px;font-size:13px}#cards-notice span,#cards-own span{flex:1;min-width:200px}
+#cards-notice{background:var(--warn-bg);color:var(--warn-tc)}#cards-own{background:var(--blue-bg);color:var(--blue-tc)}
+#cards-main{flex:1;min-height:0;display:flex;flex-direction:column}#cards-main>section{flex:1;min-height:0}
+.cards-signin{width:min(360px,100% - 40px);margin:12vh auto 0;box-sizing:border-box}.cards-signin h1{font-size:22px;margin:0 0 18px}
+form{display:grid;gap:14px}form label{display:grid;gap:5px;font-weight:500}form input{padding:10px;font-size:16px;border:1px solid var(--border2);border-radius:var(--rad);background:var(--bg);color:var(--text)}
+.cards-signin .cards-primary,.cards-dialog .cards-primary{background:#1d6b54;border-color:#1d6b54;color:#fff;font-weight:600}button:disabled{opacity:.55;cursor:default}
+.cards-message{margin:0;color:var(--red-tc)}.cards-message:empty{display:none}.cards-quiet{color:var(--text2);font-size:13px;margin:18px 0 0}
+.cards-dialog{width:min(560px,100% - 24px);max-height:min(86dvh,900px);box-sizing:border-box;overflow:auto;padding:18px 20px;border:1px solid var(--border2);border-radius:var(--rad-lg);background:var(--bg);color:var(--text)}.cards-dialog::backdrop{background:#0006}
+.cards-dialog-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}.cards-dialog h2{font-size:18px;margin:0}
+.cards-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 0;border-top:1px solid var(--border)}.cards-row>div{flex:1 1 220px}.cards-row strong,.cards-row small,.cards-choice small{display:block}.cards-row small,.cards-choice small{color:var(--text2);font-size:12.5px}
+.cards-choice{margin:14px 0}.cards-choice button{width:100%}.cards-choice small{margin-top:4px}
+/* The two voice cards of the OS's settings. */
+.sp-card{border-top:1px solid var(--border);padding:14px 0}.sp-card h4{margin:0 0 8px;font-size:14px}.sp-card p{margin:0 0 8px}.sp-muted{color:var(--text2);font-size:12.5px}
+.sp-field{display:grid;gap:5px;margin:12px 0;font-weight:500}.sp-field small{font-weight:400}.sp-field input,.sp-field select{width:100%;box-sizing:border-box;padding:8px;border:1px solid var(--border2);border-radius:var(--rad);background:var(--bg);color:var(--text)}
+@media(max-width:600px){#cards-head,#cards-notice,#cards-own{padding-left:14px;padding-right:14px}.cards-signin{margin-top:7vh}.sp-field input,.sp-field select{font-size:16px}#cards-main .ak-shell{padding-left:14px;padding-right:14px}}

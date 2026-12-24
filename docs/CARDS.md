@@ -1,0 +1,51 @@
+# Cards: the Anki part for someone else (migration 050)
+
+A page of its own with only the Anki part of Personal OS, for a person who has their own login, password and cards. Built from the same source files, so a fix to the Anki tab reaches it at its next deployment. The OS itself is unchanged.
+
+## Premises
+
+1. **Hiding is not refusing.** What an account may do is decided on the server. `pos_private.owner_access` stays the owner's list; a second list, `pos_private.cards_access`, holds cards accounts. Every function that asks for the owner's list refuses them untouched, and so will any later one. Only the sync service and the voice clips bucket know the second list.
+2. **Browser storage belongs to an address.** Cards is published at an address of its own, so its local copy never mixes with the owner's, even in one browser.
+3. **One right answer needs no question.** The same card answered on two devices while offline keeps both reviews, and the later one sets the date (the rule of a second import). The later edit of a note wins; a deletion wins.
+4. **An app that knows only cards must never open a whole OS.** The page names itself to the server, which refuses an owner's account there.
+
+## What a cards account has
+
+| | |
+|---|---|
+| Records | One workspace, Anki records only, 30,000 notes and cards together (`max_records`) |
+| Voice clips | Its own folder, 200 MB (`voice_bytes`) of the 1 GB everyone shares. At the cap, pieces no longer planned are cleared (once a day) and the rest follows |
+| Not | Schedule, goals, Spirit, companions (so none of the owner's paid AI), calendars, files |
+| Who can read it | The person, and whoever administers the Supabase project. Settings says so |
+
+Images and sounds stay on the device that imported them; import the same Anki file once on each. The scheduler is SM-2, as in the OS: a collection that used FSRS keeps its dates and history, but new intervals are SM-2's. The page must be online to open; once open it works offline.
+
+## Setting it up (once)
+
+1. **Supabase › SQL Editor:** run `supabase/migrations/050_cards_accounts.sql`. `docs/check_installed_migrations.sql` then says "050 cards accounts: true".
+2. **Cloudflare › Workers & Pages:** a second Pages project on this repository. Build command `npm run build`, output directory **`dist/cards`** (never `dist/site`, which is the OS), and two build variables:
+   - `CARDS_SUPABASE_URL`: the project URL
+   - `CARDS_SUPABASE_KEY`: the publishable key (`sb_publishable_…`). The build refuses any other kind.
+3. **Its address:** add a custom domain to that project, such as `cards.jmsquared.work`, with the CNAME it asks for at Porkbun.
+
+## Adding a person
+
+1. **Supabase › Authentication › Users › Add user:** their email, a first password, **Auto Confirm User** ticked.
+2. **SQL Editor:**
+   ```sql
+   insert into pos_private.cards_access(user_id)
+   select id from auth.users where lower(email)=lower('THEIR_EMAIL') on conflict do nothing;
+   ```
+   Never `owner_access`: that list has everything.
+3. Send them the address and the password. The page asks them to choose their own.
+
+**Forgotten password** (then send them the new one; the page asks them again to change it):
+```sql
+update auth.users set encrypted_password=extensions.crypt('NEW_PASSWORD',extensions.gen_salt('bf')),
+ raw_user_meta_data=coalesce(raw_user_meta_data,'{}')-'cards_own_password' where lower(email)=lower('THEIR_EMAIL');
+```
+**Stop access** (their cards stay on the server; put them back on the list to resume): `delete from pos_private.cards_access where user_id=(select id from auth.users where lower(email)=lower('THEIR_EMAIL'));`
+
+## Code
+
+`cards/` (the frame, its style, its manifest), `scripts/assemble-cards.mjs` (which shared files go in, and the few words that differ), built by `npm run build` into `dist/cards/`. Tests: `tests/cards-accounts.mjs` (what each kind of account may do, function by function, read from the database), `tests/cards-browser.cjs` (the page, on a laptop and a phone, against the real migrations).
