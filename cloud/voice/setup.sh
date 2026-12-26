@@ -29,12 +29,20 @@ g secrets add-iam-policy-binding "$SECRET" --member "serviceAccount:$SA" --role 
 # Google builds the container as this account, which new projects leave without the right to (its documentation asks for this).
 BUILDER="$(g projects describe "$PROJECT" --format 'value(projectNumber)')-compute@developer.gserviceaccount.com"
 g projects add-iam-policy-binding "$PROJECT" --member "serviceAccount:$BUILDER" --role roles/run.builder --condition None >/dev/null
-WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
+WORK=$(mktemp -d); trap 'rm -rf "$WORK" "$WORK.log"' EXIT
 cp Dockerfile package.json package-lock.json ./*.mjs "$WORK/"; mkdir -p "$WORK/app/src/kernel"
 cp "$ROOT/src/speech.js" "$WORK/app/src/"; cp "$ROOT/src/kernel/voice.js" "$ROOT/src/kernel/anki.js" "$WORK/app/src/kernel/"
 echo "Building and placing the job (a few minutes)..."
+place(){
 g run jobs deploy "$JOB" --source "$WORK" --region "$REGION" --service-account "$SA" --cpu 1 --memory 2Gi --tasks 1 --max-retries 0 --task-timeout 55m \
   --set-env-vars "^|^SUPABASE_URL=${URL%/}|SUPABASE_KEY=$KEY|MAKER_EMAIL=$EMAIL|CODE_FROM=https://raw.githubusercontent.com/Juste-mehou/Personal-OS/main/" --set-secrets "MAKER_PASSWORD=$SECRET:latest"
+}
+# A permission just given takes a few minutes to count at Google: tried again for up to ten.
+for n in 1 2 3 4 5 6; do
+  if place 2>&1 | tee "$WORK.log"; then break; fi
+  if [ "$n" = 6 ] || ! grep -qi "permission" "$WORK.log"; then echo "The job could not be placed. What Google said is above."; exit 1; fi
+  echo "Google has not taken in the new permission yet. Trying again in two minutes (you can leave this open)..."; sleep 120
+done
 g run jobs add-iam-policy-binding "$JOB" --region "$REGION" --member "serviceAccount:$SA" --role roles/run.invoker >/dev/null
 WHAT=create; g scheduler jobs describe "$CLOCK" --location "$REGION" >/dev/null 2>&1 && WHAT=update
 g scheduler jobs $WHAT http "$CLOCK" --location "$REGION" --schedule '17 * * * *' --time-zone Etc/UTC --http-method POST \
