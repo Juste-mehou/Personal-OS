@@ -1,4 +1,4 @@
-# Cards: the Anki part for someone else (migration 050)
+# Cards: the Anki part for someone else (migrations 050 and 051)
 
 A page of its own with only the Anki part of Personal OS, for a person who has their own login, password and cards. Built from the same source files, so a fix to the Anki tab reaches it at its next deployment. The OS itself is unchanged.
 
@@ -20,6 +20,14 @@ A page of its own with only the Anki part of Personal OS, for a person who has t
 
 Images and sounds stay on the device that imported them; import the same Anki file once on each. The scheduler is SM-2, as in the OS: a collection that used FSRS keeps its dates and history, but new intervals are SM-2's. The page must be online to open; once open it works offline.
 
+## What comes over from the OS's Anki, and what does not
+
+**The same, being the same source:** decks, review, Browse, Add, text and package import, export, image occlusion; and all of voice: review by voice with its code word, spoken ratings, read-back and pauses, read aloud, voice to text (this device or one's own computer), speech prepared two days ahead on the computer and taken by the phone, and every setting of the three.
+
+**Not transferred:** the owner's cards, deck options, images, prepared speech, and settings (they are kept per device, so a new person starts from the defaults).
+
+The OS's own voice tests run on this page through `tests/support/voice-on-cards.cjs`: review and sharing in CI; prep, keep and thumb by hand, the same way.
+
 ## Setting it up (once)
 
 1. **Supabase › SQL Editor:** run `supabase/migrations/050_cards_accounts.sql`. `docs/check_installed_migrations.sql` then says "050 cards accounts: true".
@@ -28,16 +36,22 @@ Images and sounds stay on the device that imported them; import the same Anki fi
    - `CARDS_SUPABASE_KEY`: the publishable key (`sb_publishable_…`). The build refuses any other kind.
 3. **Its address:** add a custom domain to that project, such as `cards.jmsquared.work`, with the CNAME it asks for at Porkbun.
 
-## Adding a person
+## Letting people in (migration 051)
 
-1. **Supabase › Authentication › Users › Add user:** their email, a first password, **Auto Confirm User** ticked.
-2. **SQL Editor:**
-   ```sql
-   insert into pos_private.cards_access(user_id)
-   select id from auth.users where lower(email)=lower('THEIR_EMAIL') on conflict do nothing;
-   ```
-   Never `owner_access`: that list has everything.
-3. Send them the address and the password. The page asks them to choose their own.
+Anyone who opens the page can create an account, and gets nothing until the owner approves it. A login and access are two things: Supabase makes the login, `cards_access` gives the cards.
+
+**Turning it on (once):**
+1. **SQL Editor:** run `supabase/migrations/051_cards_sign_up.sql`.
+2. **Supabase › Authentication › Sign In / Providers:** "Allow new users to sign up" on, and under Email, "Confirm email" off. Supabase's own mail service writes only to the project's team, so nobody else would receive the confirmation. Emails are therefore unchecked: approve someone only when they have told you they asked.
+
+**Each time:** they choose **Create an account** and see "Almost there". The owner signs in **on the Cards page** with their own Personal OS login, which shows "Who has cards" (never the owner's data): Approve, Decline, or Remove. An approved page opens by itself within half a minute. No message is sent to the owner; the page tells the person to say they asked. At most 50 can wait at once. Declined and removed accounts cannot ask again, and can be approved later.
+
+**By hand instead:** Authentication › Users › Add user › **Create new user** (not "Send invitation": its link needs a page Cards does not have), then
+```sql
+insert into pos_private.cards_access(user_id)
+select id from auth.users where lower(email)=lower('THEIR_EMAIL') on conflict do nothing;
+```
+Never `owner_access`: that list has everything.
 
 **Forgotten password** (then send them the new one; the page asks them again to change it):
 ```sql

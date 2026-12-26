@@ -11,15 +11,21 @@ const read = p => readFileSync(path.join(ROOT, p), 'utf8').replace(/\r\n?/g, '\n
 
 // Where the source speaks of the OS around it, and one rule that differs: a cards account has a cap on its voice
 // clips, and a full folder refuses the next one, so the daily clearing must run then too (it is what makes room).
-const WORDS = [[/Nothing read leaves your devices\./g, 'The reading is done on your device.'], [/nothing leaves your devices/g, 'your voice never leaves your devices'], [/Spirit › Settings › /g, 'Settings › '], [/reviewed in the OS\b/g, 'reviewed here'], [/\bthe OS’s tab\b/g, 'this tab'], [/\bthe OS\b/g, 'this page']];
-const PRUNE = ["if(!u.stopped&&localStorage.getItem('pos:voice-share:pruned')!==day)", "if((!u.stopped||u.stopped==='refused')&&localStorage.getItem('pos:voice-share:pruned')!==day)"];
-function moduleSource(name) {
+const WORDS = [[/, reached as Spirit reaches Ollama\./g, ', which keeps it on your own devices.'], [/ \(Tailscale, as for Ollama\)/g, ' (Tailscale)'], [/Nothing read leaves your devices\./g, 'The reading is done on your device.'], [/nothing leaves your devices/g, 'your voice never leaves your devices'], [/Spirit › Settings › /g, 'Settings › '], [/reviewed in the OS\b/g, 'reviewed here'], [/\bthe OS’s tab\b/g, 'this tab'], [/\bthe OS\b/g, 'this page']];
+const PATCHES = [
+  ["if(!u.stopped&&localStorage.getItem('pos:voice-share:pruned')!==day)", "if((!u.stopped||u.stopped==='refused')&&localStorage.getItem('pos:voice-share:pruned')!==day)"],
+  // The line under the decks was redrawn between a press and its release (the press itself starts "using the page"),
+  // so the first ▶ Start or ⏸ Pause after a minute away was lost. It waits for the release, a second at most. The OS has the same
+  // fault (found 2026-12-26); once fixed in src/voice-review.js, the build stops here and these two go.
+  ["addEventListener('pos-busy',e=>{Prep.paint();", "let pressed=null;const release=()=>{if(!pressed)return;clearTimeout(pressed);pressed=null;Prep.paint();};\n addEventListener('pointerdown',e=>{if(e.target.closest?.('.vr-ready')){clearTimeout(pressed);pressed=setTimeout(release,1000);}},{capture:true,passive:true});\n for(const k of ['pointerup','pointercancel'])addEventListener(k,()=>setTimeout(release,30),{capture:true,passive:true});\n addEventListener('pos-busy',e=>{setTimeout(()=>Prep.paint());"],
+  ["   l.replaceChildren(...kids);}};", "   if(!pressed)l.replaceChildren(...kids);}};"]];
+function moduleSource(name, words) {
   let text = read('src/' + name);
-  if (name === 'voice-review.js') {
-    if (text.split(PRUNE[0]).length !== 2) throw new Error('Cards: the daily clearing of voice clips moved in src/voice-review.js; update PRUNE.');
-    text = text.replace(PRUNE[0], () => PRUNE[1]);
+  if (name === 'voice-review.js') for (const [from, to] of PATCHES) {
+    if (text.split(from).length !== 2) throw new Error('Cards: src/voice-review.js changed where scripts/assemble-cards.mjs patches it: ' + from);
+    text = text.replace(from, () => to);
   }
-  for (const [from, to] of WORDS) text = text.replace(from, to);
+  if (words) for (const [from, to] of WORDS) text = text.replace(from, to);
   return text;
 }
 
@@ -33,12 +39,13 @@ export function connection(env = process.env) {
   return { url: new URL(url).origin, key };
 }
 
-export function assembleCards({ env = process.env } = {}) {
+// words: false keeps the OS's own wording, for running its voice tests here (tests/support/voice-on-cards.cjs).
+export function assembleCards({ env = process.env, words = true } = {}) {
   const version = read('VERSION').trim(), put = (text, token, value) => {
     if (text.split(token).length !== 2) throw new Error(token + ' must appear exactly once.');
     return text.replace(token, () => value);
   };
-  const module = read('cards/before.js') + kernelSource(ROOT, CARDS_KERNEL) + CARDS_MODULES.map(moduleSource).join('\n') + '\n'
+  const module = read('cards/before.js') + kernelSource(ROOT, CARDS_KERNEL) + CARDS_MODULES.map(name => moduleSource(name, words)).join('\n') + '\n'
     + put(read('cards/app.js'), '@@CONNECTION@@', JSON.stringify(connection(env)));
   if (/<\/script/i.test(module)) throw new Error('Cards: a closing script tag in the source.');
   let html = put(read('cards/shell.html'), '@@VERSION@@', version);

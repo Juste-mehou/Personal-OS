@@ -15,10 +15,15 @@ const shots=process.env.SHOTS;const pass=t=>console.log('PASS '+t);
  for(const [email,u] of Object.entries(users))await db.query('insert into auth.users(id,email) values($1,$2)',[u.id,email]);
  await db.query('insert into pos_private.owner_access values($1)',[owner]);await db.query('insert into pos_private.cards_access(user_id) values($1),($2)',[friend,third]);
  const user=(email)=>({id:users[email].id,email,user_metadata:users[email].meta||{}});
- const rpc=(uid,body)=>db.transaction(async tx=>{await tx.exec('set local role authenticated');await tx.query("select set_config('request.jwt.claim.sub',$1,true)",[uid]);return (await tx.query('select public.pos_sync_v1($1::jsonb) r',[JSON.stringify(body)])).rows[0].r;});
+ let confirming=false,old051=false;const rpc=(uid,body,fn='pos_sync_v1')=>db.transaction(async tx=>{await tx.exec('set local role authenticated');await tx.query("select set_config('request.jwt.claim.sub',$1,true)",[uid]);return (await tx.query(`select public.${fn}($1::jsonb) r`,[JSON.stringify(body)])).rows[0].r;});
  const clips=new Map();let room=99;
  async function api(route){const req=route.request(),url=new URL(req.url()),json=(status,body)=>route.fulfill({status,json:body}),email=(req.headers().authorization||'').replace('Bearer token:','');
   if(url.pathname==='/auth/v1/token'){const b=req.postDataJSON(),u=users[b.email];return u&&u.password===b.password?json(200,{access_token:'token:'+b.email,refresh_token:'r:'+b.email,expires_in:3600,user:user(b.email)}):json(400,{msg:'Invalid login credentials'});}
+  if(url.pathname==='/auth/v1/signup'){const b=req.postDataJSON();if(users[b.email])return json(422,{code:422,error_code:'user_already_exists',msg:'User already registered'});
+   users[b.email]={id:'55555555-5555-4555-8555-555555555555',password:b.password,meta:b.data};await db.query('insert into auth.users(id,email) values($1,$2)',[users[b.email].id,b.email]);
+   return confirming?json(200,user(b.email)):json(200,{access_token:'token:'+b.email,refresh_token:'r:'+b.email,expires_in:3600,user:user(b.email)});}
+  if(url.pathname==='/rest/v1/rpc/pos_cards_account_v1'){if(old051)return json(404,{code:'PGRST202',message:'Could not find the function'});
+   try{return json(200,await rpc(users[email].id,req.postDataJSON().p_request,'pos_cards_account_v1'));}catch(e){return json(e.code==='42501'?403:400,{message:e.message});}}
   if(url.pathname==='/auth/v1/logout')return json(200,{});
   if(url.pathname==='/auth/v1/user'&&req.method()==='PUT'){const b=req.postDataJSON();users[email].password=b.password;users[email].meta=b.data;return json(200,user(email));}
   if(url.pathname==='/rest/v1/rpc/pos_sync_v1'){try{return json(200,await rpc(users[email].id,req.postDataJSON().p_request));}catch(e){return json(e.code==='42501'?403:400,{message:e.message});}}
@@ -47,7 +52,7 @@ const shots=process.env.SHOTS;const pass=t=>console.log('PASS '+t);
   const laptop=await device({viewport:{width:1280,height:850}}),{page}=laptop;
   await page.getByRole('heading',{name:'Sign in to your cards'}).waitFor();await laptop.shot('1-sign-in');
   await laptop.signIn('friend@x.test','wrong');await page.getByText('That email and password do not match.').waitFor();
-  await laptop.signIn('owner@x.test','owner-password');await page.getByText('This account uses the full Personal OS. Open it there instead.').waitFor();
+  old051=true;await laptop.signIn('owner@x.test','owner-password');await page.getByText('This account uses the full Personal OS. Open it there instead.').waitFor();old051=false;
   assert.equal((await db.query('select count(*)::int n from pos_private.workspaces')).rows[0].n,0);
   pass('sign-in: a wrong password and the owner\'s full account are both refused in plain words, and nothing is made');
 
@@ -102,9 +107,17 @@ const shots=process.env.SHOTS;const pass=t=>console.log('PASS '+t);
   await page.evaluate(()=>PersonalOSVoiceReview.prep.start({tap:true}));assert.ok(clips.size>1&&[...clips.keys()].every(n=>n.startsWith(friend+'/')),[...clips.keys()].join());
   pass('voice prepared on the computer goes to the friend\'s own folder; when it is full, old pieces are cleared and the rest follows');
 
+  /* The first press after a while away, held as long as a finger holds it (it was lost in the OS's version). */
+  await page.evaluate(()=>{const S=PersonalOSSpeech;PersonalOSVoiceReview.save({prep:'manual'});localStorage.setItem('pos:busy:lab','{"holdMs":300}');S._test.Clips.clear();S._test.Clips.recent.clear();window.__pressed=0;const P=PersonalOSVoiceReview.prep;return P.tick();});
+  await page.waitForFunction(()=>!PersonalOSBusy.active()&&document.querySelector('[data-pos-voice-start]'));
+  const at=await page.locator('[data-pos-voice-start]').boundingBox();await page.evaluate(()=>addEventListener('click',e=>{if(e.target.closest('[data-pos-voice-start]'))window.__pressed++;},true));
+  await page.mouse.move(at.x+at.width/2,at.y+at.height/2);await page.mouse.down();await page.waitForTimeout(120);await page.mouse.up();
+  await page.waitForFunction(()=>window.__pressed===1);await page.waitForFunction(()=>!PersonalOSVoiceReview.prep.job);
+  pass('the first press on Start after a while away counts');
+
   /* Settings and the password. */
   await page.getByRole('button',{name:'Settings'}).click();const dlg=page.getByRole('dialog',{name:'Settings'});await dlg.waitFor();await laptop.shot('5-settings');
-  assert.ok(await dlg.getByRole('heading',{name:'Review by voice'}).isVisible());assert.ok(!/Spirit|the OS\b/.test(await dlg.innerText()),'it speaks of this page');
+  for(const name of ['Review by voice','Read aloud','Voice to text'])assert.equal(await dlg.getByRole('heading',{name}).count(),1,name+' has its settings here');assert.ok(!/Spirit|the OS\b/.test(await dlg.innerText()),'it speaks of this page');
   await dlg.getByRole('button',{name:'Change password'}).click();const pw=page.getByRole('dialog',{name:'Change password'});
   const fill=async(a,b,c)=>{await pw.getByLabel('Current password').fill(a);await pw.getByLabel('New password',{exact:true}).fill(b);await pw.getByLabel('New password again').fill(c);await pw.getByRole('button',{name:'Change password'}).click();};
   await fill('nope','my-own-password','my-own-password');await pw.getByText('do not match').waitFor();
@@ -134,6 +147,28 @@ const shots=process.env.SHOTS;const pass=t=>console.log('PASS '+t);
   await db.query('delete from pos_private.cards_access where user_id=$1',[friend]);await phone.page.evaluate(()=>dispatchEvent(new Event('online')));
   await phone.page.getByText('Sync is paused: This account is not set up for cards').waitFor();await phone.ctx.close();
   pass('an account taken off the list stops syncing and says so');
+
+  /* Someone new asks; the owner, on another computer, lets them in. */
+  const visitor=await device({viewport:{width:390,height:844},isMobile:true,hasTouch:true}),v=visitor.page,ask=async(name,email,a,b=a)=>{await v.getByLabel('Your name').fill(name);await v.getByLabel('Email').fill(email);await v.getByLabel('Password',{exact:true}).fill(a);await v.getByLabel('Password again').fill(b);await v.getByRole('button',{name:'Ask for an account'}).tap();};
+  await v.getByRole('button',{name:'Create an account'}).tap();await visitor.shot('7-create');
+  await ask('Ana','third@x.test','long-password-1');await v.getByText('already an account with this email').waitFor();
+  await ask('Ana','ana@x.test','long-password-1','long-password-2');await v.getByText('are not the same').waitFor();assert.ok(!users['ana@x.test']);
+  await ask('Ana <b>B</b>','ana@x.test','long-password-1');await v.getByRole('heading',{name:'Almost there'}).waitFor();await visitor.shot('8-waiting');
+  await v.reload();await v.getByRole('heading',{name:'Almost there'}).waitFor();assert.equal((await db.query('select count(*)::int n from pos_private.workspaces where owner_id=$1',[users['ana@x.test'].id])).rows[0].n,0);
+  const boss=await device({viewport:{width:1280,height:850}}),o=boss.page;o.on('dialog',d=>d.accept());await boss.signIn('owner@x.test','owner-password');
+  await o.getByRole('heading',{name:'Who has cards'}).waitFor();await o.getByText('Ana <b>B</b>',{exact:true}).waitFor();await boss.shot('9-people');
+  assert.equal(await o.evaluate(()=>!!stage2SyncForTest.store.active),false,'the owner gets no copy of anything on this page');
+  await o.getByRole('button',{name:'Decline ana@x.test'}).click();await o.getByRole('heading',{name:'Declined or removed'}).waitFor();
+  await v.getByRole('button',{name:'Check again'}).tap();await v.getByRole('heading',{name:'This account is not open'}).waitFor();
+  await o.getByRole('button',{name:'Approve ana@x.test'}).click();await o.getByRole('button',{name:'Remove ana@x.test'}).waitFor();
+  await v.getByRole('button',{name:'Check again'}).tap();await visitor.ready();await visitor.synced();assert.equal(await v.locator('#cards-own').count(),0,'they chose their password themselves');
+  pass('someone new creates an account and waits; the owner sees them, declines, approves; the cards then open');
+  await o.reload();await o.getByRole('button',{name:'Remove ana@x.test'}).click();await o.getByRole('heading',{name:'Declined or removed'}).waitFor();
+  await v.evaluate(()=>dispatchEvent(new Event('online')));await v.getByText('Sync is paused: This account is not set up for cards').waitFor();
+  await o.getByRole('button',{name:'Sign out'}).click();await o.getByRole('heading',{name:'Sign in to your cards'}).waitFor();
+  delete users['ana@x.test'];await db.query("delete from auth.users where email='ana@x.test'");confirming=true;await o.getByRole('button',{name:'Create an account'}).click();
+  await o.getByLabel('Your name').fill('Bo');await o.getByLabel('Email').fill('bo@x.test');await o.getByLabel('Password',{exact:true}).fill('long-password-1');await o.getByLabel('Password again').fill('long-password-1');await o.getByRole('button',{name:'Ask for an account'}).click();await o.getByText('wants the email confirmed first').waitFor();
+  pass('the owner removes someone and their sync stops; a server that still confirms emails is said plainly');
   assert.deepEqual(errors,[]);
  }finally{await browser.close();server.close();await db.close();}
 })().catch(e=>{console.error(e);process.exit(1);});

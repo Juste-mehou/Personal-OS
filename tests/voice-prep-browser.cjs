@@ -128,8 +128,9 @@ const DECK=['#separator:tab','#notetype:Cloze','#deck:Bio','The {{c1::mitochondr
 
   /* (7) A phone: only while the Anki tab shows. */
   t=await open({viewport:{width:390,height:844},isMobile:true,hasTouch:true},{lab:{prepEvery:300}});
+  if(!globalThis.onCards){/* (On the Cards page there is nothing else to be on.) */
   await t.page.waitForTimeout(1500);assert.deepEqual(await made(t.page),[],'the Anki tab is not open: nothing made');
-  assert.equal(await t.page.evaluate(()=>PersonalOSVoiceReview.prep.waiting()),'while the Anki tab is closed');
+  assert.equal(await t.page.evaluate(()=>PersonalOSVoiceReview.prep.waiting()),'while the Anki tab is closed');}
   await t.anki();await t.until(/^Voice ready: today 3 of 3 cards/);
   assert.ok((await made(t.page)).length>0);
   /* A tap counts as using the OS; a finger scrolling does not (the browser cancels it). */
