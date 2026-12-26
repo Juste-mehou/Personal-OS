@@ -2,7 +2,7 @@
 // owner, as a cards account, and as an account on neither list, through the same functions the apps call.
 import fs from 'node:fs';import {createHash} from 'node:crypto';import {emptyDatabase,migrate,MIGRATIONS} from './support/supabase-db.mjs';
 const db=await emptyDatabase();const {failed,error}=await migrate(db);if(failed){console.error('FAIL cards-accounts: '+failed+' '+error.message);process.exit(1);}
-await db.exec(fs.readFileSync(MIGRATIONS+'/050_cards_accounts.sql','utf8')); // twice: safe to rerun
+for(const f of ['050_cards_accounts','051_cards_sign_up'])await db.exec(fs.readFileSync(`${MIGRATIONS}/${f}.sql`,'utf8')); // twice: safe to rerun
 const owner='11111111-1111-4111-8111-111111111111',friend='22222222-2222-4222-8222-222222222222',nobody='33333333-3333-4333-8333-333333333333';
 await db.exec(`insert into auth.users values('${owner}','o@x.test'),('${friend}','f@x.test'),('${nobody}','n@x.test');insert into pos_private.owner_access values('${owner}');insert into pos_private.cards_access(user_id) values('${friend}');`);
 const results=[];const check=(name,ok,detail='')=>{results.push(!!ok);if(!ok||process.env.VERBOSE)console.log((ok?'PASS ':'FAIL ')+name+(ok?'':'\n  '+detail));};
@@ -38,7 +38,7 @@ r=await send(friend,theirs,'apply',[anki('note:4')]);check('past it, refused who
 // Every other function open to a signed-in account refuses it, whatever is asked: read from the database, so a new one is covered too.
 const open=(await db.query(`select p.oid::regprocedure::text f,p.proname n,p.pronargs a from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in('public','pos_private','pos_companion') and has_function_privilege('authenticated',p.oid,'execute') and has_schema_privilege('authenticated',n.nspname,'usage') order by 1`)).rows;
 check('the functions open to a signed-in account were found',open.length>=6,JSON.stringify(open));
-for(const {n,a} of open.filter(x=>x.n!=='pos_sync_v1'&&!/^(voice_clip_|can_access_file)/.test(x.n))){
+for(const {n,a} of open.filter(x=>!['pos_sync_v1','pos_cards_account_v1'].includes(x.n)&&!/^(voice_clip_|can_access_file)/.test(x.n))){
  r=await as(friend,a?`select public.${n}('{"protocolVersion":"1","action":"list","companionId":"${id(9)}"}'::jsonb) r`:`select public.${n}() r`);
  check(`${n} refuses it`,typeof r==='string'?/not enabled/i.test(r):r[0].r===false,JSON.stringify(r));}
 for(const t of ['pos_private.records','pos_private.cards_access','pos_private.owner_access','pos_companion.records']){r=await as(friend,'select * from '+t);check('no direct read of '+t,typeof r==='string'&&/permission denied/.test(r),JSON.stringify(r));}
@@ -59,4 +59,26 @@ check('nor a clip',/row-level security/.test(await put(nobody,nobody,1,1)));
 r=await sync(null,{action:'list'});check('nor does anyone signed out',typeof r==='string',JSON.stringify(r));
 await db.query('delete from pos_private.cards_access where user_id=$1',[friend]);
 r=await sync(friend,{action:'list'});check('taken off the list, an account has nothing at once',/not enabled/.test(r),JSON.stringify(r));
+
+// Migration 051: asking for an account, and the owner's answer.
+const account=async(who,action,more={})=>{const x=await as(who,'select public.pos_cards_account_v1($1::jsonb) r',[JSON.stringify({protocolVersion:1,action,...more})]);return typeof x==='string'?x:x[0].r;};
+const listed=async()=>(await db.query('select user_id from pos_private.cards_access')).rows.map(x=>x.user_id);
+check('signed out, nothing is answered',typeof await account(null,'status')==='string');
+check('the owner is told so',(await account(owner,'status')).access==='full'&&(await account(owner,'ask',{name:'O'})).access==='full');
+check('a new login has nothing',(await account(nobody,'status')).access==='none');
+check('asking needs a name',/Write your name/.test(await account(nobody,'ask',{name:'  '}))&&/Write your name/.test(await account(nobody,'ask',{name:'x'.repeat(81)})));
+check('it asks and waits',(await account(nobody,'ask',{name:' Ana '})).access==='waiting'&&(await account(nobody,'ask',{name:'Other'})).access==='waiting');
+check('waiting opens nothing',/not enabled/.test(await sync(nobody,{action:'list'}))&&/row-level security/.test(await put(nobody,nobody,1,1))&&!(await listed()).length);
+for(const a of ['people','approve','decline','remove'])for(const [label,u] of [['someone waiting',nobody],['a removed account',friend]]){r=await account(u,a,{userId:u});check(`${label} cannot ${a}`,/Only the owner/.test(r),JSON.stringify(r));}
+r=await account(owner,'people');check('the owner sees who asks',r.requests.length===1&&r.requests[0].name==='Ana'&&r.requests[0].email==='n@x.test'&&r.members.length===0,JSON.stringify(r));
+check('nobody who has not asked is let in by mistake',/has not asked/.test(await account(owner,'approve',{userId:friend})));
+check('an owner is never changed here',/owner's account/.test(await account(owner,'remove',{userId:owner})));
+r=await account(owner,'decline',{userId:nobody});check('declined, it stays out and cannot ask again',r.requests[0].state==='declined'&&(await account(nobody,'ask',{name:'Ana'})).access==='declined',JSON.stringify(r));
+r=await account(owner,'approve',{userId:nobody});check('approved, it has cards and nothing else',r.members.length===1&&!r.requests.length&&(await account(nobody,'status')).access==='cards'&&(await sync(nobody,{action:'list'})).access==='cards'&&/not enabled/i.test(await as(nobody,`select public.pos_companion_v1('{"protocolVersion":"1","action":"list"}'::jsonb)`)),JSON.stringify(r));
+check('a cards account cannot see the others or answer',/Only the owner/.test(await account(nobody,'people'))&&/Only the owner/.test(await account(nobody,'approve',{userId:friend})));
+check('declining is not removing',/already has cards/.test(await account(owner,'decline',{userId:nobody})));
+r=await account(owner,'remove',{userId:nobody});check('removed, it stops at once',!r.members.length&&/not enabled/.test(await sync(nobody,{action:'list'}))&&(await account(nobody,'status')).access==='declined',JSON.stringify(r));
+await db.exec("insert into auth.users select ('44444444-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,n||'@x.test' from generate_series(1,50) n;insert into pos_private.cards_requests(user_id,name) select ('44444444-0000-4000-8000-'||lpad(n::text,12,'0'))::uuid,'x' from generate_series(1,50) n;");
+check('fifty wait at most',/Too many people/.test(await account(friend,'ask',{name:'F'})));
+r=await as(friend,'select * from pos_private.cards_requests');check('no direct read of the requests',/permission denied/.test(r),JSON.stringify(r));
 const n=results.filter(x=>!x).length;console.log(n?`FAIL cards-accounts: ${n} of ${results.length}`:`PASS cards-accounts: ${results.length} checks (cards only, its own only, up to its share; every other door refuses it; owners unchanged)`);process.exit(n?1:0);
