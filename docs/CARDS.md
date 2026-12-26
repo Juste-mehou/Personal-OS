@@ -20,6 +20,14 @@ A page of its own with only the Anki part of Personal OS, for a person who has t
 
 Images and sounds stay on the device that imported them; import the same Anki file once on each. The scheduler is SM-2, as in the OS: a collection that used FSRS keeps its dates and history, but new intervals are SM-2's. The page must be online to open; once open it works offline.
 
+## What comes over from the OS's Anki, and what does not
+
+**The same, being the same source:** decks, review, Browse, Add, text and package import, export, image occlusion; and all of voice: review by voice with its code word, spoken ratings, read-back and pauses, read aloud, voice to text (this device or one's own computer), speech prepared two days ahead on the computer and taken by the phone, and every setting of the three.
+
+**Not transferred:** the owner's cards, deck options, images, prepared speech, and settings (they are kept per device, so a new person starts from the defaults).
+
+The OS's own voice tests run on this page through `tests/support/voice-on-cards.cjs`: review and sharing in CI; prep, keep and thumb by hand, the same way.
+
 ## Setting it up (once)
 
 1. **Supabase › SQL Editor:** run `supabase/migrations/050_cards_accounts.sql`. `docs/check_installed_migrations.sql` then says "050 cards accounts: true".

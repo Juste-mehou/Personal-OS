@@ -163,7 +163,7 @@ const Cards=(()=>{
    row('On your phone','Open this page in Safari, tap Share, then Add to Home Screen. It opens like an app, and the iPhone is less likely to clear what it keeps.'),
    row('Images and sounds','They stay on the device that imported them. On your other devices, import the same Anki file once: nothing is counted twice.'),
    row('Who can see your cards','Your cards and the voice made for them sync through a server run by the person who gave you this account, who could read them there. Nobody else can.'),
-   PersonalOSSpeech.settingsCard(),PersonalOSVoiceReview.settingsCard(),el('p',{class:'cards-quiet',text:'Cards '+document.querySelector('meta[name=cards-build]').content}));}
+   PersonalOSVoiceReview.settingsCard(),PersonalOSSpeech.settingsCard(),PersonalOSDictation.settingsCard(),el('p',{class:'cards-quiet',text:'Cards '+document.querySelector('meta[name=cards-build]').content}));}
  function password(){const now=field('Current password','password','current-password'),next=field('New password','password','new-password'),twice=field('New password again','password','new-password');next.input.minLength=10;
   const d=dialog('Change password',form([now,next,twice],'Change password',async()=>{if(next.input.value!==twice.input.value)throw Error('The two new passwords are not the same.');
    await transport().changePassword(now.input.value,next.input.value);d.close();$('cards-own')?.remove();dialog('Password changed',el('p',{text:'Use the new one from now on. Only you know it.'}));}),el('p',{class:'cards-quiet',text:'At least 10 characters.'}));}

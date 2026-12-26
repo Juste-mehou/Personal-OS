@@ -107,9 +107,17 @@ const shots=process.env.SHOTS;const pass=t=>console.log('PASS '+t);
   await page.evaluate(()=>PersonalOSVoiceReview.prep.start({tap:true}));assert.ok(clips.size>1&&[...clips.keys()].every(n=>n.startsWith(friend+'/')),[...clips.keys()].join());
   pass('voice prepared on the computer goes to the friend\'s own folder; when it is full, old pieces are cleared and the rest follows');
 
+  /* The first press after a while away, held as long as a finger holds it (it was lost in the OS's version). */
+  await page.evaluate(()=>{const S=PersonalOSSpeech;PersonalOSVoiceReview.save({prep:'manual'});localStorage.setItem('pos:busy:lab','{"holdMs":300}');S._test.Clips.clear();S._test.Clips.recent.clear();window.__pressed=0;const P=PersonalOSVoiceReview.prep;return P.tick();});
+  await page.waitForFunction(()=>!PersonalOSBusy.active()&&document.querySelector('[data-pos-voice-start]'));
+  const at=await page.locator('[data-pos-voice-start]').boundingBox();await page.evaluate(()=>addEventListener('click',e=>{if(e.target.closest('[data-pos-voice-start]'))window.__pressed++;},true));
+  await page.mouse.move(at.x+at.width/2,at.y+at.height/2);await page.mouse.down();await page.waitForTimeout(120);await page.mouse.up();
+  await page.waitForFunction(()=>window.__pressed===1);await page.waitForFunction(()=>!PersonalOSVoiceReview.prep.job);
+  pass('the first press on Start after a while away counts');
+
   /* Settings and the password. */
   await page.getByRole('button',{name:'Settings'}).click();const dlg=page.getByRole('dialog',{name:'Settings'});await dlg.waitFor();await laptop.shot('5-settings');
-  assert.ok(await dlg.getByRole('heading',{name:'Review by voice'}).isVisible());assert.ok(!/Spirit|the OS\b/.test(await dlg.innerText()),'it speaks of this page');
+  for(const name of ['Review by voice','Read aloud','Voice to text'])assert.equal(await dlg.getByRole('heading',{name}).count(),1,name+' has its settings here');assert.ok(!/Spirit|the OS\b/.test(await dlg.innerText()),'it speaks of this page');
   await dlg.getByRole('button',{name:'Change password'}).click();const pw=page.getByRole('dialog',{name:'Change password'});
   const fill=async(a,b,c)=>{await pw.getByLabel('Current password').fill(a);await pw.getByLabel('New password',{exact:true}).fill(b);await pw.getByLabel('New password again').fill(c);await pw.getByRole('button',{name:'Change password'}).click();};
   await fill('nope','my-own-password','my-own-password');await pw.getByText('do not match').waitFor();
