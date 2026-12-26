@@ -19,9 +19,12 @@ async function account(ctx){const {db}=await once,n=String(++people).padStart(12
   const fn=/\/rpc\/(pos_\w+)$/.exec(p)?.[1];if(!fn)return json(400,{message:'Bucket not found'});
   try{return json(200,await db.transaction(async tx=>{await tx.exec('set local role authenticated');await tx.query("select set_config('request.jwt.claim.sub',$1,true)",[id]);return (await tx.query(`select public.${fn}($1::jsonb) r`,[JSON.stringify(q.postDataJSON().p_request)])).rows[0].r;}));}catch(e){return json(e.code==='42501'?403:400,{message:e.message});}});
  return email;}
+/* voice-prep reads the line under the decks as it is signed out: signed in, it speaks of the sharing step instead. */
+const signedOut=/voice-prep/.test(process.argv[1]||'');
 async function dress(page){await page.locator('.ak-shell').waitFor({timeout:30000});await page.waitForFunction(()=>document.querySelector('.ak-launcher'));
  await page.evaluate(()=>{const panel=document.getElementById('pos-panel-anki');panel.setAttribute('role','tabpanel');panel.setAttribute('aria-label','Anki');
-  if(!document.getElementById('pos-workspace-chrome')){const c=document.createElement('span');c.id='pos-workspace-chrome';c.hidden=true;const b=document.createElement('button');b.textContent='Anki';b.onclick=()=>PersonalOSAnki.open('decks');document.getElementById('cards-head').append(c,b);}});}
+  if(!document.getElementById('pos-workspace-chrome')){const c=document.createElement('span');c.id='pos-workspace-chrome';c.hidden=true;const b=document.createElement('button');b.textContent='Anki';b.onclick=()=>PersonalOSAnki.open('decks');document.getElementById('cards-head').append(c,b);}});
+ if(signedOut)await page.evaluate(()=>{stage2Test.sync.transport.session=null;});}
 const launch=chromium.launch.bind(chromium);
 chromium.launch=async options=>{const browser=await launch(options),make=browser.newContext.bind(browser);
  browser.newContext=async o=>{const ctx=await make(o),email=await account(ctx),open=ctx.newPage.bind(ctx);
