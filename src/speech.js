@@ -340,6 +340,13 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
    if(cancel?.())out.stopped='cancelled';else if(full)out.stopped='full';}
   catch(e){out.stopped=e.why||String(e?.message||e);}
   return out;}
+ /* The computer in the cloud that makes speech every hour (v0.9.157, migration 052, docs/CLOUD_VOICE.md): told which voice,
+    speed and words this account uses, it says when it last looked and what stopped it. null: there is none. */
+ async function cloud(prefs={}){const a=Share.auth();if(!a)return null;const s=settings();
+  try{const r=await fetch(a.t.config.url+'/rest/v1/rpc/pos_voice_work_v1',{method:'POST',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000),headers:{apikey:a.t.config.key,Authorization:'Bearer '+a.t.session.access_token,'Content-Type':'application/json'},
+    body:JSON.stringify({p_request:{protocolVersion:'1',action:'hello',prefs:{voice:s.voice,speed:String(s.speed),timeZone:Intl.DateTimeFormat().resolvedOptions().timeZone,...prefs}}})});
+   if(!r.ok)return null;const b=await r.json();return b?.lookedAt?{at:Date.parse(b.lookedAt)||0,done:Date.parse(b.doneAt||'')||0,stopped:b.stopped||null}:null;}
+  catch{return null;}}
  /* What this device made for these texts and has not sent: sent ({sent, stopped}). A piece the server already has
     counts as sent. It waits while pause() is true (v0.9.138). Which pieces are not sent is known without reading
     them all (v0.9.151), and those sent are noted even when a later one fails. */
@@ -620,6 +627,6 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
   get reading(){return !!current;},
   /* The last reading: which voice, how many pieces, and for Kokoro how long until the first sound. */
   get last(){return last;},
-  warm,webkit,stopNote,prepare,readyCount,kept,load,planned:texts=>Clips.plan(keysOf(texts).keys()),compact:opts=>Clips.compact(opts),shareDown,shareUp,sharePrune,get signedIn(){return !!Share.auth();},get modelReady(){return Engine.ready()||!!settings().modelReady;},clipStats:()=>Clips.stats(),sweep:cap=>Clips.sweep(cap),
+  warm,webkit,stopNote,prepare,readyCount,kept,load,planned:texts=>Clips.plan(keysOf(texts).keys()),compact:opts=>Clips.compact(opts),shareDown,shareUp,sharePrune,cloud,get signedIn(){return !!Share.auth();},get modelReady(){return Engine.ready()||!!settings().modelReady;},clipStats:()=>Clips.stats(),sweep:cap=>Clips.sweep(cap),
   _test:{Clips,prepared_:prepared,soundOf,clipKey,Share,core,Engine,speakable,sentences,cut,systemVoice,plan,Store,fromCaret,get prepared(){return [...prepared.values()].pop()||null;}}});
 })();

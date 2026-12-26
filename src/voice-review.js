@@ -500,7 +500,7 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
  if('paused' in settings())save({paused:undefined,pausedOn:undefined});
  const Prep={job:null,state:null,counts:null,last:null,timer:0,line:null,
   /* What every session may say, kept for good. */
-  fixed(){const p=say_();return [p.intro,p.image,p.done,p.rateAgain,p.noExtra,p.missed,p.micLost,...Object.values(p.ask)];},
+  fixed(){return K().voiceFixed(settings().code);},
   /* Everything any card says, due or not: what the server keeps (v0.9.156). Nothing when the cards are not here. */
   every(){const m=A()?.model?.();return m?.cards?.length?[...this.fixed(),...m.cards.flatMap(c=>textsOf(c))]:null;},
   plan(){const m=A()?.model?.();if(!m?.meta||!m.cards?.length)return null;
@@ -521,6 +521,8 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
      on its own for good, Spirit › Settings › Review by voice has "Only when I press Start". */
   get pausedUntil(){const t=settings().pausedUntil||0;return t>Date.now()&&t<=Date.now()+pauseMs()?t:0;},
   get paused(){return this.pausedUntil>0;},
+  /* Is the cloud at work: it looked within three hours (it does every hour) and was not stopped by a full folder. */
+  get clouded(){const c=this.cloud;return !!c&&Date.now()-c.at<3*3600e3&&c.stopped!=='full';},
   /* When the pause ends, look at once, not at the next ten minutes. */
   resumeLater(){clearTimeout(this.resumeTimer);const t=this.pausedUntil;if(t)this.resumeTimer=setTimeout(()=>{this.paint();if(!this.job&&!this.paused)this.soon(0);},t-Date.now()+50);},
   /* Why speech may not be made here now, so a run does not start making it: a session (Whisper and Kokoro would
@@ -573,17 +575,21 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
      if(full&&p.packed&&!job.cancelled)await take();}
     /* What an earlier run made and could not send. */
     await send();
-    const mayMake=!run&&(job.tap||this.usable()&&!this.blocked()&&(!phone()||S().modelReady));
+    /* The cloud makes it (v0.9.157): when it looked within three hours, a computer leaves the rest to it, whatever it
+       lacks now (Start still makes it here, now). */
+    this.cloud=S().signedIn&&S().cloud?await S().cloud({readBack:settings().readBack,code:settings().code}):null;
+    const mayMake=!run&&(job.tap||!this.clouded&&this.usable()&&!this.blocked()&&(!phone()||S().modelReady));
     if(mayMake&&!job.cancelled&&(job.tap||this.missing())){job.making=true;
      if(job.tap&&!S().modelReady){this.state={loading:0};this.paint();await S().load(v=>{this.state={loading:v||0};this.paint();});}
      this.state={left:null,made:0};this.paint();
      let r=await S().prepare(this.fixed(),{...opts,fixed:true});made=r.made;
      if(!r.stopped)for(;;){const before=made;r=await S().prepare(texts,{...opts,batch:lab()?.prepBatch??20,onProgress:p=>opts.onProgress({...p,made:before+p.made})});made+=r.made;if(r.stopped!=='batch')break;await send();}
      stopped=r.stopped==='cancelled'?null:r.stopped;}
-    const u=await send();if(u){
+    /* A phone clears what is no longer said when the cloud, not a computer, fills the folder. */
+    const u=await send()||(phone()&&this.cloud&&!run&&!job.cancelled?{stopped:null}:null);if(u){
      /* Once a day: what no card says any more (changed or deleted), older than two days, deleted from the server. What
         is recorded for a card stays, due or not (v0.9.156, the owner's rule: "until they are updated or deleted"). */
-     const day=new Date().toDateString(),every=this.every();if(every&&(!u.stopped||u.stopped==='refused')&&localStorage.getItem('pos:voice-share:pruned')!==day){await S().sharePrune(every,u.stopped==='refused'?{room:texts}:{});try{localStorage.setItem('pos:voice-share:pruned',day);}catch{}}}
+     const day=new Date().toDateString(),every=this.every();if(every&&(!u.stopped||u.stopped==='refused')&&localStorage.getItem('pos:voice-share:pruned')!==day){await S().sharePrune(every,u.stopped==='refused'||this.cloud?.stopped==='full'?{room:texts}:{});try{localStorage.setItem('pos:voice-share:pruned',day);}catch{}}}
     this.last={at:Date.now(),made,stopped};}
    catch(e){this.last={at:Date.now(),made,stopped:String(e?.message||e)};}
    finally{if(this.job===job)this.job=null;this.state=null;finished();}
@@ -628,7 +634,8 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
     else if(sh?.got&&Date.now()-sh.at<36e5)kids.push(el('span',{class:'vr-ready-doing',text:`${sh.got} ${sh.got===1?'piece':'pieces'} of speech came from your ${phone()?'computer':'other device'}.`}));
     /* A phone whose computer has gone quiet: the cards that came due since have no voice (v0.9.150; on 2026-12-16
        the computer had sent nothing for five days and nothing said so). */
-    if(phone()&&c&&c.today.ready<c.today.total&&sh?.newest&&Date.now()-sh.newest>20*3600e3)kids.push(el('span',{class:'vr-ready-doing vr-ready-warn',text:`${c.today.total-c.today.ready} of today’s cards ${c.today.total-c.today.ready===1?'has':'have'} no voice yet, and your computer last sent some on ${dayOf(sh.newest)}. Leave the OS open there: it makes the rest by itself a minute after you stop using it.`}));
+    if(this.clouded&&this.missing())kids.push(el('span',{class:'vr-ready-doing',text:`The rest is being made in the cloud, which looks every hour (last at ${new Date(this.cloud.at).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})}).`}));
+    if(phone()&&!this.clouded&&c&&c.today.ready<c.today.total&&sh?.newest&&Date.now()-sh.newest>20*3600e3)kids.push(el('span',{class:'vr-ready-doing vr-ready-warn',text:`${c.today.total-c.today.ready} of today’s cards ${c.today.total-c.today.ready===1?'has':'have'} no voice yet, and your computer last sent some on ${dayOf(sh.newest)}. Leave the OS open there: it makes the rest by itself a minute after you stop using it.`}));
     if(this.last?.stopped)kids.push(el('span',{class:'vr-ready-doing',text:/not on this device/.test(this.last.stopped)?'The voice is not on this device yet.':'Stopped: '+this.last.stopped+'.'}));
     if(this.missing()){acts.append(go());if(auto)acts.append(hold());}}
    if(acts.firstChild)kids.push(acts);

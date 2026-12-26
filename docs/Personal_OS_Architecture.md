@@ -1339,6 +1339,21 @@ Dashes and parentheses are read as commas (`marks` in `src/speech.js`), the owne
 
 Tests: `tests/voice-listen-browser.cjs` (also on the Cards page), `tests/kernel-voice.mjs`, `tests/voice-keep-browser.cjs`, `tests/voice-share-browser.cjs`.
 
+### 11.58 The speech made in the cloud (v0.9.157, migration 052)
+
+The owner's ask of 2026-12-26: speech for his cards and his friends', at any time, whenever the next two days are not all recorded, with nobody's computer on. How to set it up: `docs/CLOUD_VOICE.md`.
+
+**Premises.**
+
+1. *A clip's name is a hash of its words, voice and speed.* Whoever makes it, the devices find it. So the job must cut and name exactly as the app does: `cloud/voice/code.mjs` takes those functions out of `src/speech.js` and `src/kernel` themselves, the newest from the public repository at each run (the copy in the container when that fails). A test runs the job on every change.
+2. *The full model on a processor sounds as it should and is fast enough* (about 0.6 s of work a second of speech), which costs nothing within Google's monthly free amount. The laptop's graphics chip is the suspected source of the hoarse clips, not a proven one.
+3. *A job, not a server.* It wakes every hour, asks which accounts changed (`pos_voice_work_v1`), and ends in seconds when none did. Nothing waits for it and nothing can be sent to it.
+4. *It holds the least it can.* Its own login, on a list of its own (`voice_makers`): it reads the text of the cards of the accounts let in, and adds clips to their folders up to their cap. It cannot change or delete a clip, read anything else, or sign in as anyone. No secret key of the server is used.
+
+A device says which voice, speed, read-back, code word and time zone it uses and learns when the job last looked. A computer then makes nothing by itself for three hours after that (Start still does). A phone clears, once a day, what no card says any more.
+
+Tests: `tests/voice-cloud.mjs`, `tests/voice-share-browser.cjs`. The container itself is built by Google Cloud and has not been built in a test.
+
 ## 12. Interface
 
 ### 12.1 Design system
