@@ -16,7 +16,7 @@
    waits for the store between sentences.
    Review by voice on a phone (v0.9.150, docs/Personal_OS_Architecture.md §11.50): kept speech takes a quarter of the
    room (4-bit, as it travels) and what is planned is never swept, so a phone keeps every due card; `live` readings
-   ask the server for a piece that is not here, and then use the device's own voice rather than wait; `pause` sets
+   ask the server for a piece that is not here, and never use the device's own voice (v0.9.156); `pause` sets
    the break between sentences; a reading whose sound the phone cut (a call, another app) ends and says so. */
 const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
  const KEY='pos:speech:v1',LAB='pos:speech:lab',IDLE_MS=5*60000,AHEAD_S=12,MAX_CHARS=260;
@@ -45,12 +45,22 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
  try{const m=JSON.parse(localStorage.getItem(MARK)||'null');if(m&&Date.now()-m.at<6*3600e3){save({lastStop:m});console.info('Reading voice: the page stopped while it was loading last time.',m);}localStorage.removeItem(MARK);}catch{}
  const stopNote=()=>{const l=settings().lastStop;if(!l)return '';return l.plain?' Last time, loading it stopped the page: this device may not have the memory for it.':' Last time, loading it stopped the page; it now loads the lighter way.';};
 
+ /* Dashes and parentheses are read as commas (v0.9.156, the owner's choice after hearing three ways): a parenthesis had
+    no pause at all (Kokoro has no sign for how it was sent), nor had " – " or " - ". Not where they are arithmetic or
+    a name's own: "10–20", "5 - 3", "p(x)", "word(s)". A line without such marks is left as it is, so what was recorded
+    for it still holds (a clip's key is its words). */
+ function marks(line){
+  if(!/[()—–]|\s--?\s/.test(line))return line;
+  return line.replace(/(\p{L})\(s\)/gu,'$1s').replace(/(?<=[\p{L}\p{N}_])\(([^()]*)\)/gu,' $1 ')
+   .replace(/\s*—\s*/g,', ').replace(/\s+–\s+|(?<=\p{L})–(?=\p{L})/gu,', ').replace(/(?<=\p{L}{2}["'”’)]*)\s+--?\s+(?=["'“‘(]*\p{L}{2})/gu,', ')
+   .replace(/\s*\(\s*/g,', ').replace(/\s*\)\s*/g,', ')
+   .replace(/([.!?:;,])\s*,(?=\s|$)/g,'$1').replace(/,\s*(?=[.;:!?])/g,'').replace(/,(?:\s*,)+/g,',').replace(/^[\s,]+/,'').replace(/,\s*$/,'').replace(/[ \t]+/g,' ').trim();}
  /* What is read: the words, without the marks around them (Markdown, cloze braces, links, emoji). */
  function speakable(text){
   return String(text||'').replace(/\{\{c\d+::([\s\S]*?)(?:::[^}]*)?\}\}/g,'$1')
    .replace(/!?\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/\bhttps?:\/\/\S+/g,'link')
    .replace(/^\s{0,3}(?:#{1,6}\s+|>\s?|[-*+•]\s+(?:\[[ xX]\]\s+)?)/gm,'').replace(/(\*\*|__|`+|~~)/g,'')
-   .replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu,'').replace(/[ \t ]+/g,' ').replace(/ *\n */g,'\n').trim();}
+   .replace(/[\p{Extended_Pictographic}\u{FE0F}\u{200D}]/gu,'').split('\n').map(marks).join('\n').replace(/[ \t ]+/g,' ').replace(/ *\n */g,'\n').trim();}
  /* Pieces Kokoro reads well: sentences (not split at "Dr." or "3.5"), a long one cut at a comma or a space. */
  const ABBR=/^(?:mr|mrs|ms|dr|prof|sr|jr|st|vs|etc|no|fig|approx|e\.g|i\.e)\.$/i;
  function sentences(par){const out=[],re=/[.!?…]+["'”’)\]]*(?=\s|$)/g;let start=0,m;
@@ -250,13 +260,15 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
   async stats(){const list=await this.scan().catch(()=>[]);return {count:list.length,bytes:list.reduce((n,c)=>n+c.bytes,0),fixed:list.filter(c=>c.fixed).length};},
   /* What is planned, in order (the keys of every piece the cards due will say): the sweep leaves it. */
   plan(keys){this.rank=new Map([...keys].map((k,i)=>[k,i]));},
+  /* Every card there is (v0.9.156): its recording is never too old, only a card changed or deleted lets it go. */
+  known:null,
   /* Is there room for more of the plan? Sweeps first when there is not. */
   async room(){const cap=ROOM();await this.mend();if(this.total<cap*0.95)return true;await this.sweep();return this.total<cap*0.95;},
   /* What was not heard for 45 days; then, when over the cap, the least recently heard that is not planned, down to
      80% of it; then, only while still over the cap, the end of the plan. */
   async sweep(cap=ROOM()){const list=(await this.scan()).sort((a,b)=>a.usedAt-b.usedAt);let total=this.total;
    const drop=[],stale=Date.now()-STALE_DAYS*864e5,go=c=>{drop.push(c.key);total-=c.bytes;},over=total>cap;
-   for(const c of list)if(!c.fixed&&!this.rank.has(c.key)&&(c.usedAt<stale||over&&total>cap*0.8))go(c);
+   for(const c of list)if(!c.fixed&&!this.rank.has(c.key)&&(c.usedAt<stale&&!this.known?.has(c.key)||over&&total>cap*0.8))go(c);
    if(total>cap)for(const c of list.filter(c=>!c.fixed&&this.rank.has(c.key)).sort((a,b)=>this.rank.get(b.key)-this.rank.get(a.key))){if(total<=cap)break;go(c);}
    if(drop.length)await this.tx('readwrite',st=>{for(const k of drop)st.delete(k);});for(const k of drop)this.forget(k);this.total=total;return drop.length;},
   /* Clips kept as 16-bit sound (before v0.9.150) packed in place, one at a time; once per device. */
@@ -344,9 +356,16 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
     done.push(c.key);});}finally{if(done.length)await Clips.mark(done,{shared:true});}if(cancel?.())out.stopped='cancelled';}
   catch(e){out.stopped=e.why||String(e?.message||e);}
   return out;}
- /* Pieces on the server no longer planned, and older than two days: deleted ({deleted, stopped}). */
- async function sharePrune(texts){const keep=keysOf(texts),out={deleted:0,stopped:null};
-  try{const server=await Share.list(),old=Date.now()-2*864e5,drop=[...server].filter(([k,at])=>!keep.has(k)&&at<old).map(([k])=>Share.path(k));
+ /* Pieces on the server that no card says any more (changed or deleted), and older than two days: deleted ({deleted,
+    stopped}). texts: every card's (v0.9.156; only the cards of the next days before, so what was recorded for the
+    others went). When few of the server's are known here, this device reads with another voice or speed, or its cards
+    are not all here: nothing is deleted. room: the pieces of the next days, when the folder is full (a cards account
+    has a cap): if nothing else can go, the 200 oldest of the others do, and are made again when their cards come. */
+ async function sharePrune(texts,{room=null}={}){const keep=keysOf(texts),out={deleted:0,stopped:null};Clips.known=new Set(keep.keys());
+  try{const server=await Share.list(),mine=[...server.keys()].filter(k=>keep.has(k)).length;if(server.size>=20&&mine<server.size/2)return {...out,stopped:'unknown'};
+   const old=Date.now()-2*864e5;let drop=[...server].filter(([k,at])=>!keep.has(k)&&at<old);
+   if(room&&!drop.length){const soon=keysOf(room);drop=[...server].filter(([k,at])=>!soon.has(k)&&at<old).sort((a,b)=>a[1]-b[1]).slice(0,200);}
+   drop=drop.map(([k])=>Share.path(k));
    for(let i=0;i<drop.length;i+=100){const r=await Share.call('object/'+BUCKET,{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({prefixes:drop.slice(i,i+100)})});if(!r.ok)throw await Share.fail(r);out.deleted+=Math.min(100,drop.length-i);}}
   catch(e){out.stopped=e.why||String(e?.message||e);}
   return out;}
@@ -354,7 +373,7 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
  /* Kokoro ready to make speech: loaded if it was downloaded before and is still in the browser's storage. Never a
     download (that is asked for by a reading, or Prepare now). */
  async function engineReady(){if(Engine.ready())return true;if(Engine.loading){await Engine.loading.catch(()=>{});return Engine.ready();}
-  const s=settings();if(s.engine!=='kokoro'||!s.modelReady)return false;
+  const s=settings();if(s.engine==='off'||!s.modelReady)return false;
   if(!(await Store.has())){save({modelReady:false});return false;}
   await loadModel();return Engine.ready();}
  /* Ready ahead of a 🔊: the first piece of the text the 🔊 would read now, from the store or made and kept.
@@ -397,7 +416,7 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
     (an editor's text from the cursor, v0.9.141). */
  async function prepare(texts,{pause,fixed=false,onProgress,cancel,limit=Infinity,batch=Infinity}={}){
   const s=settings(),todo=[],mark=[];let had=0,made=0,chars=0;
-  if(s.engine!=='kokoro')return {made,had,pieces:0,stopped:'reading is set to another voice'};
+  if(s.engine==='off')return {made,had,pieces:0,stopped:'reading aloud is off'};
   const have=await Clips.keys(),seen=new Set();
   for(const t of [].concat(texts||[]))for(const piece of pieces(t)){if(chars>=limit)break;chars+=piece.length;const key=clipKey(piece,s.voice,s.speed);if(seen.has(key))continue;seen.add(key);if(have.has(key)){had++;if(fixed)mark.push(key);}else todo.push(piece);}
   if(mark.length)await Clips.fix(mark);
@@ -424,7 +443,7 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
   return texts.map(t=>{const ps=pieces(t);return ps.length>0&&ps.every(p=>have.has(clipKey(p,s.voice,s.speed)));});}
  const readyCount=async texts=>(await kept(texts)).filter(Boolean).length;
  /* Kokoro loaded, downloading it if it is not on the device (asked for by a tap: Prepare now). */
- async function load(onProgress){if(settings().engine!=='kokoro')return false;if(!Engine.ready())await loadModel(onProgress);return Engine.ready();}
+ async function load(onProgress){if(settings().engine==='off')return false;if(!Engine.ready())await loadModel(onProgress);return Engine.ready();}
 
  /* The device's own voices, only those on the device (some browsers' voices are a cloud service). */
  function systemVoice(){
@@ -446,8 +465,8 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
     pause: the break between sentences and lines, in seconds ({clause, sentence, line}), in place of the silence
     Kokoro leaves around each piece; without it the pieces play as they were made.
     live (review by voice): never wait long for a piece. One that is not kept is asked of the server (1.5 s at most);
-    then a phone reads the whole text with its own voice, and a computer makes it, or does the same when Kokoro
-    fails or takes over 12 s.
+    then a computer makes it. On a phone, or when Kokoro is not here, fails or takes over 12 s, the reading ends with
+    why: 'unmade', and the owner reads it on the screen (v0.9.156; before, the device's own voice read it).
     from (v0.9.155): the piece to start at (segments(text)'s order), to go on where a reading was cut.
     Returns {stop(), done}: done settles as soon as the reading ends, is stopped or fails, with {end: 'done',
     'stopped' or 'error', why: 'cut' when the device cut the sound, at: the piece it was saying then, message, voice}. */
@@ -472,13 +491,14 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
     if(still>=(live?600:2500))throw Object.assign(new Error('the sound was cut off by this device'),{why:'cut',at:Math.min(saying(),all.length-1)});}};
   const work=(async()=>{
    if(!parts.length){tell('error','Nothing to read here.');return;}
-   const s=settings();let use=s.engine==='system'||!ctx?'system':'kokoro';
+   /* In a review the voice is always Kokoro's (v0.9.156): what has no recording is not read by another voice. */
+   const s=settings(),unmade=()=>Object.assign(new Error('no recording of this yet'),{why:'unmade'});if(live&&!ctx)throw unmade();let use=!live&&(s.engine==='system'||!ctx)?'system':'kokoro';
    /* What is already kept plays at once, with no model at all; Kokoro is loaded (or asked for) only for a piece
       that is not. */
    const texts=new Map(parts.map(p=>[clipKey(p.text,s.voice,s.speed),p.text])),lacks=()=>[...texts.keys()].filter(k=>!prepared.has(k)&&!Clips.recent.has(k));
    let missing=[];if(use==='kokoro'){await Clips.load([...texts.keys()]);missing=lacks();if(missing.length&&live&&!job.stopped)missing=await fetchNow(missing,texts,s,1500);}
    if(job.stopped)return;
-   if(missing.length&&live&&phone()&&await ownVoice())use='system';
+   if(missing.length&&live&&(phone()||!s.modelReady&&!Engine.ready()))throw unmade();
    if(job.stopped)return;
    if(use==='kokoro'&&missing.length&&!Engine.ready()&&!Engine.loading&&!s.modelReady){
     const {mb}=await plan();if(job.stopped)return;
@@ -494,7 +514,7 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
     if(r){kept++;if(i===0)usedAhead=true;}
     else{const t2=performance.now(),making=(async()=>{await load();return job.stopped?null:make(parts[i].text,s,{wait:false});})();
      if(live){r=await Promise.race([making.catch(()=>null),nap(12000)]);
-      if(!r&&!job.stopped){if(!(await ownVoice()))throw new Error('the reading voice did not answer');if(end)await until(end);return say(parts.slice(i).map(p=>p.text),job,tell);}}
+      if(!r&&!job.stopped){if(end)await until(end);throw unmade();}}
      else r=await making;
      if(job.stopped||!r)break;spent+=performance.now()-t2;fresh+=r.audio.length/r.rate;}
     if(job.stopped)break;
@@ -529,8 +549,6 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
  const speak=(text,opts)=>read(text,opts).done;
  /* Kokoro out of the memory until it is next needed (a phone starting a review by voice, which Whisper needs it for). */
  function rest(){if(!current&&(Engine.worker||Engine.page))Engine.stop();}
- /* Called in a tap: an iPhone lets the page use its own voice later only if it was used in one. */
- function unlock(){try{if(hasSystem()){const u=new SpeechSynthesisUtterance(' ');u.volume=0;speechSynthesis.getVoices();speechSynthesis.speak(u);}}catch{}}
 
  /* The text of a field: what is selected in it, else from the word at the cursor to the end (v0.9.141), else all of
     it (the cursor at the very start, or with nothing but spaces after it: just after typing). */
@@ -596,7 +614,7 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
   const pace=L.speed?`; speech is made at ${L.speed}× real time ${where}${L.waits?`, so it waited ${L.waits} time${L.waits===1?'':'s'} before a sentence (${L.waited} s in all)`:L.speed<1?', so it may wait before a sentence':''}`:'';
   return node('p',{class:'sp-muted','data-pos-speech-last':''},`Last reading: the first sound came after ${start}${pace}.`);}
 
- return Object.freeze({settings,save,settingsCard,read,speak,stop,unlock,rest,preload,segments,
+ return Object.freeze({settings,save,settingsCard,read,speak,stop,rest,preload,segments,
   /* Is every piece of these texts in memory, ready to play at once? */
   held:texts=>{const k=[...keysOf(texts).keys()];return k.every(x=>Clips.recent.has(x));},textOf,selected,readsFrom,enabled,pieces,
   get reading(){return !!current;},

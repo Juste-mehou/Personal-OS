@@ -26,7 +26,7 @@ Images and sounds stay on the device that imported them; import the same Anki fi
 
 **Not transferred:** the owner's cards, deck options, images, prepared speech, and settings (they are kept per device, so a new person starts from the defaults).
 
-The OS's own voice tests run on this page through `tests/support/voice-on-cards.cjs`: review and sharing in CI; prep, keep and thumb by hand, the same way.
+The OS's own voice tests run on this page through `tests/support/voice-on-cards.cjs`: review, sharing and listening in CI; prep, keep and thumb by hand, the same way.
 
 ## Setting it up (once)
 

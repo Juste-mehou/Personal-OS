@@ -91,14 +91,15 @@ async function storage(route){
   for(let i=0;i<3;i++){const c=await t.page.evaluate(()=>PersonalOSAnki.model().notes.get(PersonalOSAnki.Session.active.current.noteId).text);if(/Water/.test(c))break;await t.page.evaluate(()=>{PersonalOSAnki.ui.reveal();PersonalOSAnki.ui.answer(4);});}
   await t.page.waitForFunction(()=>document.querySelector('.vr-mark').dataset.state==='none');assert.match(await t.tab.locator('.vr-mark').getAttribute('aria-label'),/No recording of this card here yet/);
   await t.tab.getByRole('button',{name:'🎧 Voice'}).tap();await t.stage('answer');
-  assert.deepEqual(await t.page.evaluate(()=>[__said.at(-1).voice,__own.at(-1),__made.length,__loads]),['system','Water is blank.',0,0],'read at once by the phone\'s own voice; Kokoro neither loaded nor run');
+  assert.deepEqual(await t.page.evaluate(()=>[__said.some(x=>x.voice==='system'),__own.length,__made.length,__loads]),[false,0,0,0],'never read by the phone\'s own voice; Kokoro neither loaded nor run');
+  assert.match(await t.tab.locator('.vr-problem').textContent(),/No recording of this card yet: read it on the screen/);
   await t.page.evaluate(()=>PersonalOSVoiceReview._test.piece('final answer'));await t.stage('rate');assert.deepEqual(await t.page.evaluate(()=>[__said.at(-1).voice,__said.at(-1).text]),['kokoro','Water is H2O.'],'its answer, which the server has, in the usual voice');
   await t.tab.getByRole('button',{name:'Stop review by voice'}).tap();await t.page.evaluate(()=>{PersonalOSSpeech._test.Engine.__ready=false;PersonalOSSpeech.save({modelReady:false});});
   await t.tab.getByRole('button',{name:'Decks',exact:true}).last().click();await t.look();
   const line=await t.page.locator('[data-pos-voice-ready]').textContent();
   assert.match(line,/1 of today’s cards has no voice yet, and your computer last sent some on [A-Z][a-z]{2}, [A-Z][a-z]{2} \d+\. Leave the OS open there/,line);
   assert.deepEqual(t.errors,[]);await t.ctx.close();
-  console.log('PASS the card on the screen: its dot pulses while its voice comes, then fills; hollow when nobody has it, and the phone then reads it with its own voice; the line says since when the computer has been quiet');
+  console.log('PASS the card on the screen: its dot pulses while its voice comes, then fills; hollow when nobody has it, and it is then read by eye, never in the phone\'s own voice; the line says since when the computer has been quiet');
 
   /* (6) A review started before the phone looked. */
   put();t=await open(phone,{lab:{prepFirst:200}});await t.anki();await t.study('Zoo');await t.tab.getByRole('button',{name:'🎧 Voice'}).tap();await t.stage('answer');

@@ -105,10 +105,12 @@ const TAX=[node('work','Work','work',0,node('writing','Writing','work',1)),node(
 
   /* (6) What is read. */
   const p=await page.evaluate(()=>({
+   commas:['The stroma (outside the thylakoid) fixes carbon — slowly.','It binds – then leaves','A - long - pause.','Range 10–20, 5 - 3 and p(x) (x) of word(s).','Well-known (see above).','No marks here.'].map(x=>PersonalOSSpeech.pieces(x).join(' | ')),
    marks:PersonalOSSpeech.pieces('# Plan\n- **Buy** the {{c1::mitochondria::organelle}} book 📚 at https://example.com\n- [Call](https://x.y) Dr. Smith about 3.5 hours.'),
    long:PersonalOSSpeech.pieces('When the clock has been running for a long time and nothing was logged, the pill asks what happened, and it offers to fill the gap.'),
    dots:PersonalOSSpeech._test.sentences('It costs 3.5 dollars. Dr. Who said e.g. this. Done!')}));
   assert.deepEqual(p.marks,['Plan','Buy the mitochondria book at link','Call Dr. Smith about 3.5 hours.']);
+  assert.deepEqual(p.commas,['The stroma, outside the thylakoid, fixes carbon, slowly.','It binds, then leaves','A - long, pause.','Range 10–20, 5 - 3 and p x, x, of words.','Well-known, see above.','No marks here.'],'dashes and parentheses are read as commas (v0.9.156)');
   assert.deepEqual(p.dots,['It costs 3.5 dollars.','Dr. Who said e.g. this.','Done!']);
   assert.ok(p.long.length===2&&p.long[0].length<=90&&p.long[0].endsWith(','),'a long first sentence is cut at a comma: '+JSON.stringify(p.long));
   console.log('PASS what is read: no marks, braces, links or emoji; "Dr." and "3.5" stay inside a sentence; a long first sentence is cut short');
