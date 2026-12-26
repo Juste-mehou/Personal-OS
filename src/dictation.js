@@ -152,6 +152,26 @@ const PersonalOSDictation=window.PersonalOSDictation=(()=>{
     const long=audio.length>16000*30;
     const r=await pipe(audio,{...(language?{language,task:'transcribe'}:{}),return_timestamps:false,...(opts?.maxTokens?{max_new_tokens:opts.maxTokens}:{}),...(long?{chunk_length_s:30,stride_length_s:5}:{})});
     return {text:(Array.isArray(r)?r.map(x=>x.text).join(' '):r?.text)||'',language};},
+   /* Which of a few words is this, and how surely (v0.9.156)? The sound is encoded once. One step of the decoder gives
+      every word's first token; the two best are scored whole, each way it is written; only when neither is sure is
+      Whisper asked what it would write freely, to hold the best against. See voiceVerdict. */
+   async spot(audio,{words,language='en',sure=-1.2,maxTokens=12}){
+    const m=pipe.model,gc=m.generation_config,tk=pipe.tokenizer,ten=x=>new lib.Tensor('int64',BigInt64Array.from(x.map(BigInt)),[1,x.length]);
+    const {input_features}=await pipe.processor(audio.subarray(0,16000*30));
+    const {encoder_outputs}=await m._prepare_encoder_decoder_kwargs_for_generation({inputs_tensor:input_features,model_inputs:{input_features},model_input_name:'input_features',generation_config:gc});
+    const eot=[].concat(gc.eos_token_id)[0],sot=gc.decoder_start_token_id,start=[sot,...(gc.is_multilingual?[gc.lang_to_id['<|'+language+'|>'],gc.task_to_id.transcribe]:[]),gc.no_timestamps_token_id];
+    const rows=out=>{const d=out.logits.data,V=out.logits.dims.at(-1),n=d.length/V;return i=>{const at=(i<0?n+i:i)*V;let top=-Infinity;for(let k=0;k<V;k++)if(d[at+k]>top)top=d[at+k];let s=0;for(let k=0;k<V;k++)s+=Math.exp(d[at+k]-top);const z=top+Math.log(s);return k=>d[at+k]-z;};};
+    const add=(a,b)=>{const t=Math.max(a,b);return t===-Infinity?t:t+Math.log(Math.exp(a-t)+Math.exp(b-t));};
+    const one=await m({encoder_outputs,decoder_input_ids:ten(start)}),row=rows(one),first=row(-1),quiet=gc.no_timestamps_token_id-1,silence=Math.exp(row(0)(quiet));
+    const list=Object.entries(words).map(([word,ways])=>{const t=ways.map(w=>tk.encode(w,{add_special_tokens:false})),firsts=new Set(t.map(x=>x[0]));let s=-Infinity;for(const f of firsts)s=add(s,first(f));return {word,t,s};}).sort((a,b)=>b.s-a.s);
+    let best=null;for(const c of list.slice(0,2)){let s=-Infinity;for(const t of c.t){const r=rows(await m({encoder_outputs,decoder_input_ids:ten([...start,...t])})),n=start.length-1;let p=0;for(let i=0;i<t.length;i++)p+=r(n+i)(t[i]);s=add(s,p+r(n+t.length)(eot));}
+     if(!best||s>best.score)best={word:c.word,score:s};if(s>sure)break;}
+    if(!best||best.score>sure)return {...best,free:null,silence,text:best?.word||''};
+    /* What it would write freely, a token at a time, on what the decoder keeps. */
+    let past={},ids=[],free=0,next=first;const hold=out=>{for(const [k,v] of Object.entries(out))if(k.startsWith('present')&&!(k.includes('encoder')&&past[k.replace('present','past_key_values')]))past[k.replace('present','past_key_values')]=v;};hold(one);
+    for(let i=0;i<maxTokens;i++){let k=0,p=-Infinity;for(let j=0;j<=eot;j++){if(!i&&j===eot)continue;const v=next(j);if(v>p){p=v;k=j;}}free+=p;if(k===eot)break;ids.push(k);
+     const out=await m({encoder_outputs,decoder_input_ids:ten([k]),past_key_values:past});hold(out);next=rows(out)(-1);}
+    return {...best,free,silence,text:tk.decode(ids,{skip_special_tokens:true}).trim()};},
    async dispose(){try{await pipe?.dispose();}catch{}pipe=null;}};}
  /* WebKit, and a load that stopped the page last time: see src/speech.js (v0.9.132). */
  const webkit=()=>window.PersonalOSSpeech?.webkit?.()??/iP(hone|ad|od)/.test(navigator.userAgent||'');
@@ -178,6 +198,8 @@ const PersonalOSDictation=window.PersonalOSDictation=(()=>{
    save({modelReady:true,lastStop:null});return this.device;},
   async run(audio,opts){clearTimeout(this.idle);const copy=new Float32Array(audio);
    try{return await this.call('run',opts?[copy,opts]:[copy],null,[copy.buffer]);}finally{this.idle=setTimeout(()=>this.stop(),IDLE_MS);}},
+  async spot(audio,opts){clearTimeout(this.idle);const copy=new Float32Array(audio);
+   try{return await this.call('spot',[copy,opts],null,[copy.buffer]);}finally{this.idle=setTimeout(()=>this.stop(),IDLE_MS);}},
   /* Free the memory a while after the last use (phones close pages that hold too much). */
   stop(){clearTimeout(this.idle);try{this.page?.dispose();}catch{}this.page=null;try{this.worker?.terminate();}catch{}this.worker=null;
    for(const c of this.calls.values())c.no(new Error('stopped'));this.calls.clear();}};
@@ -308,8 +330,9 @@ const PersonalOSDictation=window.PersonalOSDictation=(()=>{
  const look=base=>reachable(base,1500).then(ok=>{reach={base,ok,at:Date.now()};return ok;});
  /* Before the first word (review by voice starts): the computer looked for, or this device's model loaded if it was
     downloaded before, so the first "final answer" does not wait for it (v0.9.150). Never a download. */
- async function prewarm(){const s=settings(),base=laptop();if(s.engine==='off')return;
-  if(s.engine!=='device'&&base&&await look(base))return;
+ async function prewarm({words=false}={}){const s=settings(),base=laptop();if(s.engine==='off')return;
+  /* words: this device's own model, which scores the words waited for (spot), even with a computer near. */
+  if(!(words&&s.modelReady)&&s.engine!=='device'&&base&&await look(base))return;
   if(s.engine!=='laptop'&&s.modelReady&&!Engine.worker&&!Engine.page)await(loadingNow??=Engine.load().finally(()=>{loadingNow=null;}));}
  let loadingNow=null;
  async function transcribe(audio,{ask,language,live=false,maxTokens=0}={}){
@@ -326,6 +349,11 @@ const PersonalOSDictation=window.PersonalOSDictation=(()=>{
   if(loadingNow)await loadingNow.catch(()=>{});
   if(!Engine.worker&&!Engine.page)await Engine.load();
   const o={...(language?{language}:{}),...(maxTokens?{maxTokens}:{})},r=await Engine.run(audio,Object.keys(o).length?o:null);return {text:clean(r.text),where:'device',language:r.language};}
+
+ /* One of a few words, scored by this device's Whisper (v0.9.156): a computer's Whisper only sends words back. */
+ const spots=()=>{const s=settings();return s.engine!=='off'&&s.engine!=='laptop'&&!!(Engine.worker||Engine.page||s.modelReady);};
+ async function spot(audio,opts){if(!heard(audio))return {word:null,score:-Infinity,free:null,silence:1,text:''};
+  if(loadingNow)await loadingNow.catch(()=>{});if(!Engine.worker&&!Engine.page)await Engine.load();return Engine.spot(audio,opts);}
 
  /* Words from the kept recording: the computer first when it can be reached, then this page. */
  async function write(){
@@ -415,7 +443,7 @@ tailscale serve --bg --https=8443 8178
 # For the full large-v3, download ggml-large-v3.bin instead (slower).
 # This page's origin, if your server asks: ${origin}`)));}
 
- return Object.freeze({settings,save,settingsCard,writable,transcribe,prewarm,stopNote,refresh:()=>{if(!job)show();},
+ return Object.freeze({settings,save,settingsCard,writable,transcribe,spots,spot,prewarm,stopNote,refresh:()=>{if(!job)show();},
   get state(){return job?.state||(root&&!root.hidden?'idle':'hidden');},
   /* The last words written: where, and for this device's model the language it heard and how long it took. */
   get last(){return last;},

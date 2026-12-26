@@ -109,13 +109,15 @@ async function storage(route){
   const stale=OWNER+'/'+'b'.repeat(28)+'.clip',fresh=OWNER+'/'+'c'.repeat(28)+'.clip';
   server.objects.set(stale,{bytes:Buffer.alloc(16),at:Date.now()-3*864e5});server.objects.set(fresh,{bytes:Buffer.alloc(16),at:Date.now()});
   const planned=[...server.objects.keys()].filter(n=>!/aaaa|bbbb|cccc/.test(n));
-  await c.page.evaluate(()=>{localStorage.removeItem('pos:voice-share:pruned');PersonalOSVoiceReview.prep.share.upAt=0;});await c.tick();await c.page.waitForFunction(()=>!PersonalOSVoiceReview.prep.job);
+  /* All recorded three days ago, and no card due now: a card's recording stays while the card does (v0.9.156). */
+  for(const n of planned)server.objects.get(n).at=Date.now()-3*864e5;
+  await c.page.evaluate(()=>{const P=PersonalOSVoiceReview.prep,plan=P.plan.bind(P);P.plan=()=>({...plan(),cards:[]});localStorage.removeItem('pos:voice-share:pruned');PersonalOSVoiceReview.prep.share.upAt=0;});await c.tick();await c.page.waitForFunction(()=>!PersonalOSVoiceReview.prep.job);
   assert.ok(!server.objects.has(stale)&&server.objects.has(fresh),'the stale piece deleted, the recent one kept');
-  assert.ok(planned.every(n=>server.objects.has(n)),'every planned piece kept');
+  assert.ok(planned.every(n=>server.objects.has(n)),'every card\'s pieces kept, due or not');
   const deletes=server.requests.filter(r=>r.method==='DELETE').length;
   await c.page.evaluate(()=>{PersonalOSVoiceReview.prep.share.upAt=0;});await c.tick();await c.page.waitForFunction(()=>!PersonalOSVoiceReview.prep.job);
   assert.equal(server.requests.filter(r=>r.method==='DELETE').length,deletes,'once a day');
-  console.log('PASS computer: once a day, pieces no longer planned and older than two days are deleted from the server');
+  console.log('PASS computer: once a day, pieces no card says any more, older than two days, are deleted from the server; what is recorded for a card stays, due or not');
 
   /* (6) Without the bucket: the computer says what the server needs. */
   server.bucket=false;await c.page.evaluate(()=>{const C=PersonalOSSpeech._test.Clips;return C.mark([...C.recent.keys()],{shared:false});});

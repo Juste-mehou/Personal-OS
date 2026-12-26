@@ -1320,6 +1320,25 @@ Not measured: the iPhone itself (whether it gives the clock back by itself, how 
 
 A person with their own login gets a page with only Anki, at its own address, from the same source files. The server decides what an account may do: a second list, `pos_private.cards_access`, beside the owner's; every function that asks for the owner's list goes on refusing these accounts, and only sync (one workspace, Anki records only) and the voice clips bucket (own folder, capped) know the new one. Since migration 051 anyone may create an account there and wait; the owner, signed in on that page, approves, declines or removes (`pos_cards_account_v1`). Premises, setup and limits: [CARDS.md](CARDS.md).
 
+### 11.57 Review by voice: it listens for the word, and may be spoken over (v0.9.156)
+
+The owner's asks of 2026-12-26: "done" and the ratings heard more surely; a rating taken while the answer is still being read; something close to a word asked back ("did you mean good?"); breathing no longer written as words; no robotic voice; what is recorded stays.
+
+**Premises.**
+
+1. *Free transcription answers the wrong question.* Whisper asked "what was said?" chooses among all words, so a clipped "good" comes back as "could". A step waits for a handful of words, so the question is which of them, and how surely: each word's probability given the sound, held against what Whisper would write freely (`PersonalOSDictation.spot`; one encoding, one decoder step for the first tokens, the two best words scored whole, the free text only when neither is sure). `voiceVerdict` turns the scores into sure (act), close (ask), or nothing.
+2. *A wrong rating costs more than a question, and a question more than nothing.* Hence three outcomes, not one threshold: "Good?" is answered yes, no, by another word, or by silence (four seconds, back to the rating). The same guess is not asked twice on a card, and "Done?" at most once while thinking.
+3. *A breath has no pitch.* A voiced sound repeats itself 70 to 400 times a second. `voiceVoiced` looks for that before Whisper is asked anything; what Whisper writes in brackets, "(air whooshing)", is not words either (`voiceSpoken`).
+4. *Over the answer the microphone hears the reading.* The segmenter then takes the reading's own level as its floor (1.8 times the loudest tenth of the last 2.5 s), drops anything longer than a word, and only the words themselves count, never one that is in the answer. Nothing is asked over the answer. The question is still read with the microphone deaf.
+5. *The voice is Kokoro's or none.* A card with no recording is shown to be read by eye, answered and rated as any other; the device's own voice is no longer used in a review (it still is for 🔊 when chosen).
+6. *A recording belongs to the card, not to the plan.* `sharePrune` used to delete what was not due in the next days. It now gets every card's words: only what no card says any more goes, after two days. A cards account whose folder is full gives up its 200 oldest clips not due soon.
+
+Dashes and parentheses are read as commas (`marks` in `src/speech.js`), the owner's choice after hearing three ways; a clip's key is its words, so only lines with such marks are recorded again. The first press on ▶ Start or ⏸ Pause after a minute away counts (the line was redrawn between press and release; found on Cards, now fixed at the source).
+
+**Measured** on synthetic speech, 34 voices with several accents, clean, quiet and noisy, Whisper base (English): "done" and "read again" 56 of 68 before, 68 of 68 after (2 of them asked back); ratings 168 of 204 before, 198 after (9 asked back). None of 80 other phrases ended an answer; 5 of 80 were taken for a rating. The pitch check kept 459 of 459 words and none of 120 synthetic breaths. The app uses the multilingual Whisper base, and nobody's real voice or iPhone has been measured. Limits are in `voiceVerdict`.
+
+Tests: `tests/voice-listen-browser.cjs` (also on the Cards page), `tests/kernel-voice.mjs`, `tests/voice-keep-browser.cjs`, `tests/voice-share-browser.cjs`.
+
 ## 12. Interface
 
 ### 12.1 Design system

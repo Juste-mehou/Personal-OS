@@ -44,7 +44,16 @@
    11. "done" is the code word (v0.9.155, the owner's choice), heard when it is the last thing said. Done and the
       ratings are acted on as soon as Whisper has written them, written when the speaker has been quiet for 200 ms,
       before the pause is over (an early look); what is not understood is said at once ("Didn't catch that."), so the
-      owner knows it still listens, and a microphone that went deaf is opened again. */
+      owner knows it still listens, and a microphone that went deaf is opened again.
+   12. It listens for the few words a step waits for (v0.9.156, the owner's ask of 2026-12-26), not for whatever was
+      said: this device's Whisper says which of them it is, and how surely (PersonalOSDictation.spot, voiceVerdict).
+      Sure: done. Close: asked back in a word, "Good?", answered yes, no, or by the word again. Neither: nothing. A
+      sound without a voice in it (a breath, a rustle) is never written (voiceVoiced).
+   13. While the answer is read, a rating, "read again" or "stop" is taken at once and the reading stops (v0.9.156;
+      it changes premise 3 for the answer only). Only a sure word counts then, nothing is asked, and a word that
+      is in the answer itself does not count (a loudspeaker says it too).
+   14. The voice is always Kokoro's (v0.9.156): a card with no recording yet is read on the screen, by eye, and
+      answered and rated as any other. */
 const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
  const KEY='pos:voice-review:v1',LAB='pos:voice-review:lab';
  const DEFAULTS={code:'done',readBack:'sentence',language:'en',introduced:false,prep:'auto',breaks:'short'};
@@ -88,8 +97,11 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
    this.src.connect(this.node);this.node.connect(this.sink);this.sink.connect(ctx.destination);this.frameAt=Date.now();},
   unhook(){try{if(this.node)this.node.onaudioprocess=null;this.src?.disconnect();this.node?.disconnect();this.sink?.disconnect();}catch{}this.src=this.node=this.sink=null;},
   track(){return this.stream?.getAudioTracks()[0]||null;},
-  /* While the OS speaks, and a moment after, nothing heard counts (premise 3); nor while the app is away. */
-  push(data,rate){this.frameAt=Date.now();this.rate=rate;if(!this.seg||!run)return;if(run.speaking||document.hidden&&phone()||Date.now()<this.quietUntil){this.seg.reset();return;}
+  /* While the OS speaks, and a moment after, nothing heard counts (premise 3), but for a word said over the answer
+     (premise 13), which may end after it; nor while the app is away. */
+  push(data,rate){this.frameAt=Date.now();this.rate=rate;if(!this.seg||!run)return;
+   if(document.hidden&&phone()||run.speaking&&!run.over||Date.now()<this.quietUntil&&!(this.seg.speaking&&this.seg.startedOver)){this.seg.reset();return;}
+   if(this.seg.over!==run.speaking)this.seg.over=run.speaking;
    for(const piece of this.seg.push(new Float32Array(data),rate))this.onPiece?.(piece,rate);},
   /* Hearing again after the phone took it (the app left, a call, its own voice): a track the phone mutes is given
      back by itself, so it is waited for a moment; one that ended or stays muted is asked for again (at most 4 s);
@@ -112,74 +124,114 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
     not written at all. While the owner answers only the code word matters (premise 7): Whisper writes the
     last few seconds before the pause, and pieces heard while it is busy are joined first. */
  const tailSamples=()=>Math.round(16000*Math.max(3.5,...codes().map(c=>1.5+0.6*K().voiceWords(c).length)));
- function heardPiece(audio,rate){if(!run)return;const r=run,step=r.step,look=r.early;r.early=null;
+ function heardPiece(audio,rate){if(!run)return;const r=run,step=r.step,look=r.early,over=!!Mic.seg?.startedOver;r.early=null;
   /* The sound an early look already took: its words are these, written once (premise 11). */
   if(look&&look.step===step&&look.len===audio.length){r.pending.push({step,look});pump(r);return;}
   const a16=K().voiceResample(audio,rate,16000);
   if(r.stage==='answer'){const last=r.pending.at(-1),prev=last?.tail&&last.step===step?r.pending.pop().audio:null;
    let a=a16;if(prev){a=new Float32Array(prev.length+a16.length);a.set(prev);a.set(a16,prev.length);}
    const n=tailSamples();r.pending.push({step,tail:true,audio:a.length>n?a.slice(a.length-n):a});}
-  else r.pending.push({step,audio:a16});
+  /* Over the answer, only the last thing said is worth a look: the loudspeaker may have started several. */
+  else{if(over)r.pending=[];r.pending.push({step,over,audio:a16});}
   pump(r);}
  /* The early look (premise 11): the speaker has been quiet for 200 ms, so what they said is written now, if Whisper
     is free and the piece is short (done, a rating, "read again"; thinking aloud waits for its pause as before). What
     it writes is acted on at once only when it is what the step waits for; anything else waits for the pause to end,
     and is then these same words, not written twice. */
- const WAITS={answer:2.2,rate:2.5,image:2.5};
- function early(audio,rate){const r=run;if(!r||r.speaking||r.asked||r.pending.length||!WAITS[r.stage]||audio.length>WAITS[r.stage]*rate)return;
+ const WAITS={answer:2.2,tell:2,rate:2.5,confirm:2.5,image:2.5};
+ function early(audio,rate){const r=run;if(!r||r.speaking&&!r.over||r.asked||r.pending.length||!WAITS[r.stage]||audio.length>WAITS[r.stage]*rate)return;
   const look={step:r.step,stage:r.stage,len:audio.length,used:false};r.early=look;
-  look.text=write(r,K().voiceResample(audio,rate,16000)).then(text=>{
-   if(run===r&&r.step===look.step&&text&&wanted(look.stage,text)){look.used=true;deliver({kind:'piece',text});}
-   return text;});}
+  look.heard=hear(r,K().voiceResample(audio,rate,16000),!!Mic.seg?.startedOver).then(h=>{
+   if(run===r&&r.step===look.step&&h.act){look.used=true;took(r,h);}
+   return h;});}
  Mic.onEarly=(a,rate)=>early(a,rate);
- /* What each step waits for: the code word or "read again"; a rating or a command; Stop. */
- const wanted=(stage,text)=>stage==='answer'?heardCode(text)||K().voiceReadAgain(text):stage==='rate'?!!K().voiceCommand(text,['rate','repeat','more','previous','stop']):!!K().voiceCommand(text,['stop']);
+ /* Something heard, for whoever waits. Over the answer, only a word to act on counts, and it stops the reading. */
+ function took(r,h){if(r.speaking){if(!h.act)return;cut();}deliver({kind:'piece',...h});}
+ /* What a step makes of words: what to do (act), or a word it was close to (ask), or neither. A step waits for: the
+    code word or "read again"; a rating or a command; yes or no, or the word again; Stop. */
+ const RATES=['again','hard','good','easy'],COMMANDS=['rate','repeat','more','previous','stop'];
+ const ofWord=(w,stage)=>w==='yes'||w==='no'?{kind:w}:codes().includes(w)?{kind:'done'}:K().voiceCommand(w,stage==='image'?['stop']:COMMANDS);
+ function ofText(text,stage){const k=K();
+  if(stage==='answer')return heardCode(text)?{act:{kind:'done'}}:k.voiceReadAgain(text)?{act:{kind:'repeat'}}:{ask:k.voiceNearly(text,[settings().code])};
+  if(stage==='confirm'){const w=k.voiceWords(text),yes=/^(yes|yeah|yep|yup|yea|sure|correct|right)$/,no=/^(no|nope|nah)$/;
+   if(w.length&&w.length<4){if(yes.test(w[0])||yes.test(w.at(-1)))return {act:{kind:'yes'}};if(no.test(w[0])||no.test(w.at(-1)))return {act:{kind:'no'}};}
+   if(run?.asking==='answer')return heardCode(text)?{act:{kind:'done'}}:{};}
+  const act=k.voiceCommand(text,stage==='image'?['stop']:COMMANDS);if(act)return {act};
+  return stage==='image'?{}:{ask:k.voiceNearly(text,RATES)};}
+ /* Words that are others said nearly alike: this device's Whisper, which weighs the sound, was not sure of them. */
+ const OUTRIGHT=new Set([...RATES,'reread','repeat','more','previous','stop']);
+ const LIKE=new Set(['heart','hart','could','goods','for','what','sorry','pardon']);
+ /* What was said (premise 12): {text, act, ask}. No voice in it: nothing. Short, with Whisper on this device: scored
+    against the words of the step; what it writes freely is still read, for "I would say good" or "ribosome, done".
+    Else the words alone (a computer's Whisper gives no scores). */
+ function hear(r,audio,over=false){const stage=r.stage==='tell'?'rate':r.stage,d=D();
+  if(!K().voiceVoiced(audio,16000))return Promise.resolve({text:''});
+  const spot=hooks.spot||(!hooks.transcribe&&d?.spots?.()?d.spot:null);
+  if(!spot||audio.length>16000*(WAITS[stage]||2.5)+8000)return write(r,audio).then(t=>{const text=K().voiceSpoken(t);return text?own_(text,{text,...ofText(text,stage)},over):{text:''};});
+  return turn(r,async()=>{const out=await spot(audio,{words:K().voiceChoices(stage==='confirm'&&r.asking==='answer'?'code':stage,codes()),sure:K().VOICE_SURE,maxTokens:stage==='answer'?24:12}),v=K().voiceVerdict(out),text=K().voiceSpoken(out.text);
+   if(v.kind==='sure')return own_(v.word,{text:v.word,act:ofWord(v.word,stage)},over);
+   if(over)return {text:''};
+   const t=text?ofText(text,stage):{};if(t.act&&!(K().voiceWords(text).length===1&&LIKE.has(K().voiceWords(text)[0])))return {text,...t};
+   if(v.kind==='ask'){if(stage==='confirm'&&(v.word==='yes'||v.word==='no'))return {text:v.word,act:{kind:v.word}};if(stage!=='image')return {text,ask:v.word};}
+   return {text,ask:t.act?wordOf(t.act):null};},{text:''});}
+ const wordOf=act=>act.kind==='rate'?RATES[act.value-1]:act.kind==='repeat'?'read again':null;
+ /* On a loudspeaker the microphone hears the answer too: a word that is in it may be the answer's own (say it after). */
+ function own_(word,h,over){if(!over||!h.act||!run)return h;
+  /* Over the answer, only the words themselves, not those said nearly alike ("for", "heart"). */
+  if(!K().voiceWords(word).some(w=>OUTRIGHT.has(w)))return {text:''}; const said=new Set(K().voiceWords(run.reading||''));
+  return K().voiceWords(word).every(w=>said.has(w))?{text:''}:h;}
  /* Words from sound, one at a time (one model on one processor). Bounded in review (v0.9.155): Whisper writes at most
     a few words (a rating needs one; a loop of "Thank you." no longer takes seconds), and a computer that does not
     answer within 2.5 s is not waited for longer. */
- function write(r,audio){r.asked=(r.asked||0)+1;const go=async()=>{if(run!==r)return '';r.writing++;paint();
-   try{const out=await(hooks.transcribe?hooks.transcribe(audio):D().transcribe(audio,{ask:askWhisper,live:true,maxTokens:r.stage==='rate'?12:40,language:settings().language==='auto'?undefined:settings().language}));r.problem=r.problem.startsWith('Could not write')?'':r.problem;return (out?.text||'').trim();}
-   catch(e){r.problem='Could not write what you said: '+(e?.message||e)+'.';return '';}
+ const write=(r,audio)=>turn(r,async()=>{const out=await(hooks.transcribe?hooks.transcribe(audio):D().transcribe(audio,{ask:askWhisper,live:true,maxTokens:r.stage==='rate'?12:40,language:settings().language==='auto'?undefined:settings().language}));return (out?.text||'').trim();},'');
+ function turn(r,work,none){r.asked=(r.asked||0)+1;const go=async()=>{if(run!==r)return none;r.writing++;paint();
+   try{const out=await work();r.problem=r.problem.startsWith('Could not write')?'':r.problem;return out;}
+   catch(e){r.problem='Could not write what you said: '+(e?.message||e)+'.';return none;}
    finally{r.writing--;r.asked--;if(run===r)paint();}};
   const p=(r.chain||Promise.resolve()).then(go,go);r.chain=p.catch(()=>{});return p;}
  async function pump(r){if(r.pumping)return;r.pumping=true;
   try{while(run===r&&r.pending.length){const p=r.pending.shift();if(p.step!==r.step)continue;
-   const text=p.look?await p.look.text:await write(r,p.audio);if(run!==r)return;paint();
+   const h=p.look?await p.look.heard:await hear(r,p.audio,p.over);if(run!==r)return;paint();
    if(r.step!==p.step||p.look?.used)continue;
-   if(text)deliver({kind:'piece',text});}}
+   if(h.text||h.act||h.ask)took(r,h);}}
   finally{r.pumping=false;}}
  function deliver(ev){if(!run)return;
   /* While a tap is awaited to open the sound, anything else that comes (the card changed, Stop) ends that wait. */
   if(run.woke&&ev.kind!=='piece'){const w=run.woke;run.woke=null;run.interrupt=ev;w(false);return;}
   const w=run.waiter;if(w){run.waiter=null;w(ev);}else if(ev.kind==='piece')run.inbox.push(ev);else run.interrupt=ev;}
  /* The next piece heard, or what interrupted (a tap changed the card, a button, Stop). */
- function next(){if(!run)return Promise.resolve({kind:'stopped'});
+ function next(ms=0){if(!run)return Promise.resolve({kind:'stopped'});
   if(run.interrupt){const e=run.interrupt;run.interrupt=null;return Promise.resolve(e);}
   if(run.inbox.length)return Promise.resolve(run.inbox.shift());
-  return new Promise(ok=>{run.waiter=ok;});}
+  return new Promise(ok=>{const r=run;r.waiter=ok;
+   /* Nothing within ms, and nothing being said or written: 'late'. */
+   const late=()=>{if(run!==r||r.waiter!==ok)return;if(r.asked||r.pending.length||Mic.seg?.speaking)return void setTimeout(late,200);r.waiter=null;ok({kind:'late'});};if(ms)setTimeout(late,ms);});}
  /* A new step: what was heard before it no longer counts. */
  /* How long a pause ends what is heard: a rating is one word (short); an answer ends with the code word, so its
     pieces can be cut sooner too; anything else as before. */
- const PAUSE={rate:450,answer:600,image:600};
- function step(name,status){if(!run)return;run.step++;run.stage=name;run.status=status||'';run.inbox=[];run.early=null;if(Mic.seg)Mic.seg.silenceMs=PAUSE[name]||800;paint();}
+ const PAUSE={rate:450,answer:600,image:600,tell:400,confirm:400};
+ /* on: the same step goes on (the rating after the answer): what was said over the answer still counts. */
+ function step(name,status,on=false){if(!run)return;run.stage=name;run.status=status||'';if(!on){run.step++;run.inbox=[];run.early=null;}if(Mic.seg)Mic.seg.silenceMs=PAUSE[name]||800;paint();}
 
  /* Speaking: what is kept, or Kokoro, or the device's own voice, through PersonalOSSpeech; the microphone deaf
     meanwhile. It ends early when cut() stops it. When the device cut the sound (premise 10), the sound is brought
     back and the text is said again from the sentence it was saying; if only a tap can bring it back, the strip asks
     for one. (Not the device's own voice: on an iPhone it can leave the microphone muted, WebKit bug 321436.) */
- async function say(text){
+ async function say(text,{over=false}={}){
   const r=run;if(!r||!text||!text.trim())return;
   if(r.back)await r.back;if(run!==r)return;
   if(r.asleep&&!(await asleep(r)))return;
   let from=0,auto=0;
   while(run===r){
-   r.speaking=true;paint();let out=null;
+   r.speaking=true;r.over=over&&!r.deaf;r.reading=text;paint();let out=null;
    const opts={live:true,from,pause:BREAKS[settings().breaks]||BREAKS.short,onState:(st,d)=>{if(st==='ask')ask(`The reading voice for this device (about ${d.mb} MB) downloads once, then reads offline.${S()?.stopNote?.()||''}`,'Download',"This device's voice").then(yes=>d.answer(yes));}};
    try{const sp=S();if(hooks.speak)out=await hooks.speak(text,opts);else if(sp?.enabled())out=await sp.speak(text,opts);else await sleep(400);}
    catch(e){out={end:'error',why:'',message:String(e?.message||e)};}
    if(run!==r)return;
-   r.speaking=false;Mic.quietUntil=Date.now()+250;
-   if(out?.end!=='error'){r.problem='';paint();return;}
+   r.speaking=r.over=false;Mic.quietUntil=Date.now()+250;
+   if(out?.end!=='error'){r.problem='';r.unread=false;paint();return;}
+   /* No recording yet (premise 14): the owner reads it; a prompt with none is only shown. */
+   if(out.why==='unmade'){if(r.stage==='ask'||r.stage==='tell'){r.unread=true;r.problem='No recording of this card yet: read it on the screen.';}paint();return;}
    if(out.why!=='cut'){r.problem='This could not be read aloud: '+(out.message||'no reason given').replace(/[.\s]*$/,'.');paint();return;}
    /* From the sentence it was saying; a reading that got further may bring the sound back by itself again. */
    if(out.at>from)auto=0;from=out.at??from;
@@ -237,7 +289,7 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
  const Tap={id:null,x:0,y:0,until:0};
  function tapMeans(t){const host=ui()?.host;if(!run||run.asleep||!host||!(t instanceof Element)||!host.contains(t)||t.closest('.vr-strip'))return null;
   const c=t.closest('button,a,input,select,textarea,label,summary,[role=button],[role=dialog],[contenteditable]:not([contenteditable=false])');
-  if(run.stage==='ask'||run.stage==='answer')return !c||c.classList.contains('ak-show')?'done':null;
+  if(run.stage==='ask'||run.stage==='answer'||run.stage==='confirm'&&run.asking==='answer')return !c||c.classList.contains('ak-show')?'done':null;
   return run.stage==='tell'&&run.speaking&&!c?'quiet':null;}
  addEventListener('pointerdown',e=>{Tap.until=0;Tap.id=e.isPrimary&&tapMeans(e.target)?e.pointerId:null;Tap.x=e.clientX;Tap.y=e.clientY;},true);
  addEventListener('pointercancel',e=>{if(e.pointerId===Tap.id)Tap.id=null;},true);
@@ -272,7 +324,7 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
     step('image','Image card: look, then tap.');if(run.looked!==card.id){run.looked=card.id;ahead();await say(say_().image);}
     for(;;){if(moved())break;const e=await next();if(!run)return;if(e.kind==='stopped'||e.kind==='stop'){end();return;}if(e.kind==='changed')break;
      if(e.kind==='repeat'){run.looked=null;break;}
-     if(e.kind==='piece'&&K().voiceCommand(e.text,['stop'])){end();return;}}
+     if(e.kind==='piece'&&meant(e,'image').act){end();return;}}
     continue;}
    const c=K().voiceCard(note.text||'',card.ord,note.extra||'');run.card=c;
    if(s.side==='front'){
@@ -286,56 +338,77 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
     if(got.kind==='done'&&A()?.Session?.active?.current?.id===card.id&&A().Session.active.side==='front')reveal();
     continue;}
    /* Turned, by the voice or by the thumb, even during the question: the answer is read once. */
-   if(run.told!==card.id){run.told=card.id;step('tell','Reading the answer…');ahead();await say(back(c));if(moved())continue;}
+   if(run.told!==card.id){run.told=card.id;step('tell','Reading the answer…');ahead();await say(back(c),{over:true});if(moved())continue;}
    /* The rating. */
    /* Not understood: said at once, each time (premise 11; before, only the first time on a card), so the owner knows
       to say it again. Nothing heard for five seconds: the choices said once (guard). */
-   step('rate','Again, hard, good or easy?');let missed=0;run.remindAt=Date.now()+(lab()?.remindMs??REMIND_MS);run.reminded=false;
+   const listen=on=>{step('rate','Again, hard, good or easy?',on);run.remindAt=run.unread?Infinity:Date.now()+(lab()?.remindMs??REMIND_MS);};
+   listen(run.stage==='tell');let missed=0,no=new Set();run.reminded=false;
    for(;;){
-    if(moved())break;const e=await next();if(!run)return;
+    if(moved())break;let e=await next();if(!run)return;
+    /* Close to a rating (premise 12): "Good?". */
+    let h=e.kind==='piece'?meant(e,'rate'):null;
+    if(h&&!h.act&&h.ask&&!no.has(h.ask)){const a=await confirm(h.ask,'rate');if(!run)return;
+     if(a?.event){e=a.event;h=null;}else if(a?.act)h={act:a.act};else{no.add(h.ask);listen();continue;}}
     if(e.kind==='stopped'||e.kind==='stop'){end();return;}
     if(e.kind==='changed')break;
     if(e.kind==='repeat'){run.told=null;break;}
     if(e.kind==='remind'){await say(say_().rateAgain);if(run)run.remindAt=Infinity;continue;}
     if(e.kind==='micLost'){await say(say_().micLost);continue;}
     if(e.kind!=='piece')continue;
-    run.said=e.text;paint();
-    const cmd=K().voiceCommand(e.text,['rate','repeat','more','previous','stop']);
+    if(e.text){run.said=e.text;paint();}
+    const cmd=h.act;
     /* "Um" before the word (a short pause now cuts it apart) is not a wrong word. */
     if(!cmd){if(K().voiceWords(e.text).some(w=>!FILLERS.has(w))&&Date.now()-missed>2500){missed=Date.now();await say(say_().missed);if(run)run.reminded=true;}continue;}
     if(cmd.kind==='stop'){end();return;}
     if(cmd.kind==='rate'){rate(cmd.value);break;}
     if(cmd.kind==='previous'){own(()=>{if(A().Session.undo())ui()?.render();});break;}
     if(cmd.kind==='repeat'){run.told=null;break;}
-    if(cmd.kind==='more')await say(c.extra||say_().noExtra);}}}
+    if(cmd.kind==='more')await say(c.extra||say_().noExtra,{over:true});}}}
+ const meant=(e,stage)=>e.act||e.ask?e:ofText(e.text||'',stage);
+ /* "Good?" (premise 12). The answer: {act} (yes is that word; or another word said outright), {event} (a tap, Stop, the
+    card changed), or null: no, or nothing said for four seconds. */
+ async function confirm(word,from){
+  const r=run;run.asking=from;
+  for(let n=0;;n++){const q=say_().ask[word]||word+'?';
+   step('confirm',`${q} Say yes or no.`);await say(q);if(run!==r)return null;
+   let other=null;
+   while(!other){const e=await next(lab()?.confirmMs??4000);if(run!==r)return null;
+    if(e.kind==='late'||e.kind==='micLost')return null;if(e.kind==='remind')continue;
+    if(e.kind!=='piece')return {event:e};
+    const h=meant(e,'confirm');if(e.text){run.said=e.text;paint();}
+    if(h.act)return h.act.kind==='yes'?{act:ofWord(word,from)}:h.act.kind==='no'?null:{act:h.act};
+    if(h.ask&&h.ask!==word&&n<1)other=h.ask;else if(h.ask===word)return {act:ofWord(word,from)};}
+   word=other;}}
  const REMIND_MS=5000;
  const FILLERS=new Set(['um','uh','umm','uhm','hmm','hm','mm','er','erm','ah','so','okay','ok','well','let','me','see','think','i']);
  /* The owner thinks, for as long as they like (v0.9.140): the answer ends with the code word, a tap on the
     screen (Tap), or the card turned to its answer (Show answer, Space). "Read again" reads the question once more
     (v0.9.150); nothing else said counts. */
- async function answer(cardId){
+ async function answer(cardId){let asked=false;
   for(;;){
-   const e=await next();if(!run)return {kind:'stopped'};
+   let e=await next(),h=e.kind==='piece'?meant(e,'answer'):null;if(!run)return {kind:'stopped'};
+   /* Close to the code word (premise 12): "Done?"; no, or nothing: go on thinking, and not asked again on this card. */
+   if(h&&!h.act&&h.ask&&!asked){asked=true;const a=await confirm(h.ask,'answer');if(!run)return {kind:'stopped'};
+    if(a?.event)e=a.event;else if(a?.act)return {kind:a.act.kind==='repeat'?'repeat':'done'};else{step('answer',`Say “${settings().code}” or tap`);continue;}}
    if(e.kind==='done'||e.kind==='stopped'||e.kind==='repeat')return e;
    if(e.kind==='changed'){const s=A()?.Session?.active;return s?.current?.id===cardId&&s.side==='back'?{kind:'done'}:e;}
    if(e.kind==='micLost'){await say(say_().micLost);continue;}
    if(e.kind!=='piece')continue;
-   run.said=e.text;paint();
-   if(heardCode(e.text))return {kind:'done'};
-   if(K().voiceReadAgain(e.text))return {kind:'repeat'};}}
+   if(e.text){run.said=e.text;paint();}
+   if(h?.act)return {kind:h.act.kind};}}
 
  /* Start, in the tap on 🎧 Voice (a phone opens the microphone and plays sound only after a tap). */
  async function start(){
   if(run||!A()?.Session?.active)return;
-  run={step:0,stage:'start',status:'Starting…',key:keyNow(),inbox:[],waiter:null,interrupt:null,speaking:false,writing:0,said:'',problem:'',question:null,pending:[],pumping:false,own:false,left:false,back:null,asleep:false,woke:null,waking:false,early:null,chain:null,asked:0,offAt:0,remindAt:Infinity,reminded:false,micOff:false,micSaid:false,deaf:false,told:null,looked:null};
+  run={step:0,stage:'start',status:'Starting…',key:keyNow(),inbox:[],waiter:null,interrupt:null,speaking:false,writing:0,said:'',problem:'',question:null,pending:[],pumping:false,own:false,left:false,back:null,asleep:false,woke:null,waking:false,early:null,chain:null,asked:0,offAt:0,remindAt:Infinity,reminded:false,micOff:false,micSaid:false,deaf:false,told:null,looked:null,over:false,reading:'',asking:null,unread:false};
   try{typeof stage2AudioContext==='function'&&stage2AudioContext();}catch{}
   const r=run;
-  /* The phone's own voice, for cards with no speech here: an iPhone allows it later only if it was used in a tap. Not
-     touched when every card is ready. */
-  try{if(phone()){const c=Prep.counts;if(!c||c.today.ready<c.today.total)S()?.unlock?.();S()?.rest?.();}}catch{}
+  /* The reading voice's model gives its memory to Whisper. */
+  try{if(phone())S()?.rest?.();}catch{}
   paint();own(()=>ui()?.render());try{PersonalOSWriting.speaking(true);}catch{}
   /* Meanwhile: this card in memory, and Whisper ready for the first "done". */
-  ready(textsOf(A().Session.active.current));try{D()?.prewarm?.().catch?.(()=>{});}catch{}
+  ready(textsOf(A().Session.active.current));try{D()?.prewarm?.({words:true}).catch?.(()=>{});}catch{}
   /* Without the microphone the cards are still read, and the thumb answers and rates (v0.9.150). */
   try{await Mic.open(heardPiece);}catch(e){if(run!==r)return;r.deaf=true;r.note=(e?.name==='NotAllowedError'?'The microphone is not allowed for this page':'The microphone could not start: '+(e?.message||e))+'. Tap to answer and rate.';}
   if(run!==r){Mic.close();return;}
@@ -391,9 +464,9 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
   P.main.hidden=!run;
   if(!run){P.asked=null;P.more.replaceChildren(...(last?[el('span',{class:'vr-status',role:'status',text:last}),el('button',{type:'button',class:'vr-btn',onclick:()=>{last=null;paint();ui()?.render();},text:'Close'})]:[]));strip.hidden=!last;return;}
   strip.hidden=false;P.dot.dataset.state=run.asleep?'asleep':run.speaking?'speaking':run.writing?'writing':run.stage;
-  put(P.status,run.asleep?'Sound paused. Tap anywhere to go on.':run.speaking?(run.stage==='tell'?'Reading the answer…':run.stage==='ask'?'Reading the question…':'Speaking…'):run.status);
+  put(P.status,run.asleep?'Sound paused. Tap anywhere to go on.':run.speaking?(run.stage==='tell'?'Reading the answer… (you can rate it now)':run.stage==='confirm'?run.status:run.stage==='ask'?'Reading the question…':'Speaking…'):run.status);
   put(P.heard,run.said&&!run.asleep?'“'+run.said+'”':'');
-  P.again.hidden=run.asleep||run.stage==='done'||run.stage==='start';
+  P.again.hidden=run.asleep||run.stage==='confirm'||run.stage==='done'||run.stage==='start';
   const q=run.question,note=run.problem||run.note||'',sig=q?'q'+q.message:'n'+note;if(P.asked===sig&&P.q===q)return;P.asked=sig;P.q=q;
   P.more.replaceChildren(...(q?[el('span',{class:'vr-question',text:q.message}),el('button',{type:'button',class:'vr-btn vr-go',onclick:()=>q.answer(true),text:q.yes}),el('button',{type:'button',class:'vr-btn',onclick:()=>q.no==='Stop'?end():q.answer(false),text:q.no})]:note?[el('span',{class:'vr-problem',text:note})]:[]));}
  /* The Anki screen puts the strip above the answer buttons, near the thumb (it renders its body again on every
@@ -401,8 +474,8 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
  function stripNode(){if(!run&&!last)return null;paint();return strip;}
 
  /* ---- The small dot at the card's corner (v0.9.150): is this card's voice here? ----
-    Filled: its question and answer are kept on this device and play at once. Hollow: not (a phone then reads it
-    with its own voice, a computer makes it while it is read). Pulsing: being fetched. Drawing it also brings the
+    Filled: its question and answer are kept on this device and play at once. Hollow: not (a phone then
+    shows it to be read by eye, a computer makes it while it is read). Pulsing: being fetched. Drawing it also brings the
     card into memory, and asks the server for what is missing. An image card has no voice, so no dot. */
  const DOT={ready:'Voice ready',getting:'Getting this card’s voice…',none:'No recording of this card here yet'};
  const Mark={node:null,texts:null,at:0,
@@ -427,7 +500,9 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
  if('paused' in settings())save({paused:undefined,pausedOn:undefined});
  const Prep={job:null,state:null,counts:null,last:null,timer:0,line:null,
   /* What every session may say, kept for good. */
-  fixed(){const p=say_();return [p.intro,p.image,p.done,p.rateAgain,p.noExtra,p.missed,p.micLost];},
+  fixed(){const p=say_();return [p.intro,p.image,p.done,p.rateAgain,p.noExtra,p.missed,p.micLost,...Object.values(p.ask)];},
+  /* Everything any card says, due or not: what the server keeps (v0.9.156). Nothing when the cards are not here. */
+  every(){const m=A()?.model?.();return m?.cards?.length?[...this.fixed(),...m.cards.flatMap(c=>textsOf(c))]:null;},
   plan(){const m=A()?.model?.();if(!m?.meta||!m.cards?.length)return null;
    return K().voicePlan({cards:m.cards,decks:m.decks,presets:m.presets,notes:m.notes,meta:m.meta,nowMs:Date.now(),readBack:settings().readBack,learnAhead:m.meta.learnAhead||1200});},
   /* Cards whose every word is kept, today, tomorrow and the day after. */
@@ -436,9 +511,9 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
    for(const c of plan.cards){let ok=true;for(const _ of c.texts)ok=k[i++]&&ok;out[c.day].total++;if(ok)out[c.day].ready++;}return out;},
   /* Kokoro is the reading voice, and review by voice has been used here, or the voice is on this device, or another
      device's speech came here: then the line shows and speech may be made here. */
-  usable(){const sp=S();return !!sp&&!lab()?.noPrep&&sp.settings().engine==='kokoro'&&(settings().introduced||!!sp.modelReady||this.share?.got>0||this.share?.matched>0);},
+  usable(){const sp=S();return !!sp&&!lab()?.noPrep&&sp.settings().engine!=='off'&&(settings().introduced||!!sp.modelReady||this.share?.got>0||this.share?.matched>0);},
   /* A phone takes what the computer prepared whenever it is signed in (that is what the owner prepared it for). */
-  takes(){const sp=S();return this.usable()||phone()&&!!sp&&!lab()?.noPrep&&sp.settings().engine==='kokoro'&&!!sp.signedIn;},
+  takes(){const sp=S();return this.usable()||phone()&&!!sp&&!lab()?.noPrep&&sp.settings().engine!=='off'&&!!sp.signedIn;},
   onAnki(){const h=A()?.ui?.host;return !!h&&h.isConnected&&h.offsetParent!==null;},
   /* Paused by the owner: nothing runs here on its own for an hour, a reload included, then it goes on by itself
      (v0.9.151). Before, a Pause held until Start: one pressed on 2026-12-11 was forgotten, and the cards due since
@@ -506,8 +581,9 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
      if(!r.stopped)for(;;){const before=made;r=await S().prepare(texts,{...opts,batch:lab()?.prepBatch??20,onProgress:p=>opts.onProgress({...p,made:before+p.made})});made+=r.made;if(r.stopped!=='batch')break;await send();}
      stopped=r.stopped==='cancelled'?null:r.stopped;}
     const u=await send();if(u){
-     /* Once a day: pieces no longer planned, older than two days, deleted from the server. */
-     const day=new Date().toDateString();if(!u.stopped&&localStorage.getItem('pos:voice-share:pruned')!==day){await S().sharePrune(texts);try{localStorage.setItem('pos:voice-share:pruned',day);}catch{}}}
+     /* Once a day: what no card says any more (changed or deleted), older than two days, deleted from the server. What
+        is recorded for a card stays, due or not (v0.9.156, the owner's rule: "until they are updated or deleted"). */
+     const day=new Date().toDateString(),every=this.every();if(every&&(!u.stopped||u.stopped==='refused')&&localStorage.getItem('pos:voice-share:pruned')!==day){await S().sharePrune(every,u.stopped==='refused'?{room:texts}:{});try{localStorage.setItem('pos:voice-share:pruned',day);}catch{}}}
     this.last={at:Date.now(),made,stopped};}
    catch(e){this.last={at:Date.now(),made,stopped:String(e?.message||e)};}
    finally{if(this.job===job)this.job=null;this.state=null;finished();}
@@ -556,7 +632,7 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
     if(this.last?.stopped)kids.push(el('span',{class:'vr-ready-doing',text:/not on this device/.test(this.last.stopped)?'The voice is not on this device yet.':'Stopped: '+this.last.stopped+'.'}));
     if(this.missing()){acts.append(go());if(auto)acts.append(hold());}}
    if(acts.firstChild)kids.push(acts);
-   l.replaceChildren(...kids);}};
+   if(!pressed)l.replaceChildren(...kids);}};
  /* A computer prepares whenever the OS is open: the first look a minute after it starts. A phone looks soon after
     it opens and whenever it shows again, to take what the computer prepared (it makes only on the Anki tab). */
  setTimeout(()=>Prep.soon(0),lab()?.prepFirst??(phone()?8e3:60e3));Prep.resumeLater();
@@ -564,7 +640,12 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
  /* The owner starts or stops using the OS (v0.9.138): the line says so; a minute after they stop, a look at once
     (a run that waits goes on by itself; this starts one when none is running, counting afresh, since cards may
     have changed meanwhile), not at the next ten minutes. */
- addEventListener('pos-busy',e=>{Prep.paint();
+ /* Not between a press on the line and its release (v0.9.156): the press itself starts "using the OS", and the button
+    made anew under the finger lost it, so the first Start or Pause after a minute away did nothing. A second at most. */
+ let pressed=null;const release=()=>{if(!pressed)return;clearTimeout(pressed);pressed=null;Prep.paint();};
+ addEventListener('pointerdown',e=>{if(e.target.closest?.('.vr-ready')){clearTimeout(pressed);pressed=setTimeout(release,1000);}},{capture:true,passive:true});
+ for(const k of ['pointerup','pointercancel'])addEventListener(k,()=>setTimeout(release,30),{capture:true,passive:true});
+ addEventListener('pos-busy',e=>{setTimeout(()=>Prep.paint());
   if(!e.detail?.busy&&!Prep.job&&!Prep.paused&&settings().prep==='auto'&&(!phone()||Prep.onAnki()))Prep.soon(lab()?.prepAfterBusy??1500);});
 
  /* Spirit › Settings › Review by voice. */
@@ -576,7 +657,7 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
   const breaks=el('select',{onchange:e=>save({breaks:e.target.value})},[['shorter','Almost none'],['short','Short'],['long','Longer']].map(([v,t])=>el('option',{value:v,text:t})));breaks.value=BREAKS[s.breaks]?s.breaks:'short';
   const prep=el('select',{onchange:e=>{save({prep:e.target.value});if(e.target.value==='auto')Prep.soon();else Prep.stop();}},[['auto','Automatically'],['manual','Only when I press Start']].map(([v,t])=>el('option',{value:v,text:t})));prep.value=s.prep;
   return el('section',{class:'sp-card','data-pos-voice-review-settings':''},el('h4',{text:'Review by voice'}),
-   el('p',{class:'sp-muted',text:'In the Anki tab, study a deck and press 🎧 Voice (or V). The question is read; think for as long as you like, then say the code word or tap the screen; the answer is read; then say again, hard, good, or easy, or press it: the voice stops and goes on to the next card at once. A rating it did not catch, it says so: say it again. Leave the app and come back: it goes on from where it was. Say “read again”, or press ↻ Read again (or R), to hear it once more. Nothing checks your answer: you know whether you knew it. The small dot at the card’s corner is filled when the card’s voice is ready on this device. Whisper listens for the code word and the rating (your computer first), Kokoro reads; nothing leaves your devices.'}),
+   el('p',{class:'sp-muted',text:'In the Anki tab, study a deck and press 🎧 Voice (or V). The question is read; think for as long as you like, then say the code word or tap the screen; the answer is read; then say again, hard, good, or easy, or press it, even while the answer is being read: the voice stops and goes on to the next card at once. When it is not sure, it asks (“Good?”): say yes, no, or the word again. A rating it did not catch, it says so. Leave the app and come back: it goes on from where it was. Say “read again”, or press ↻ Read again (or R), to hear it once more. Nothing checks your answer: you know whether you knew it. The small dot at the card’s corner is filled when the card’s voice is ready on this device. Whisper listens for the code word and the rating (on this device when it is there, else your computer), Kokoro reads, always (a card with no recording yet is shown for you to read); nothing leaves your devices.'}),
    label('Code word that ends your answer',code,'Heard when it is the last thing you say (“it’s done by the ribosome” goes on thinking; “ribosome, done” ends it). Pauses never end it; a tap on the screen does. “Final answer” also works.'),
    label('After your answer, read',readBack),label('Pause between sentences and lines',breaks),label('You speak in',lang,'English is surer for the code word and the ratings; detection can mistake a short phrase for another language.'),
    label('Prepare the cards due today and in the next two days',prep,'Each card is said once and kept on the device, so it plays at once. A computer prepares by itself while the OS is open, in front or behind other windows, and you are not using it: it waits at your first key, click or tap, and goes on a minute after your last. Chrome can put a tab behind others to sleep: pin the OS’s tab (right-click, Pin) to keep it going. A phone takes what the computer made. Start (now, even while you work) and Pause (for an hour) are under the decks.'));}

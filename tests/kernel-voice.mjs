@@ -1,6 +1,6 @@
 // Review by voice, the pure parts (src/kernel/voice.js): what is said for a card, the check, the ratings and
 // commands, the code word, and where speech starts and stops.
-import {voicePlain,voiceCard,voiceWords,voiceAlike,voiceMatch,voiceCommand,voiceEnd,voiceCodeHeard,voiceSegmenter,voiceResample,voiceBack,voicePhrases,voicePlan,VOICE_VERDICTS,voiceClipPack,voiceClipUnpack, voiceReadAgain, voiceBounds, voiceClipInfo } from '../src/kernel/voice.js';
+import {voicePlain,voiceCard,voiceWords,voiceAlike,voiceMatch,voiceCommand,voiceEnd,voiceCodeHeard,voiceSegmenter,voiceResample,voiceBack,voicePhrases,voicePlan,VOICE_VERDICTS,voiceClipPack,voiceClipUnpack, voiceReadAgain, voiceBounds, voiceClipInfo, voiceVoiced, voiceChoices, voiceVerdict, voiceNearly, voiceSpoken } from '../src/kernel/voice.js';
 import {ankiTiming} from '../src/kernel/anki.js';
 const results=[];const check=(name,ok,detail='')=>{results.push(!!ok);if(!ok||process.env.VERBOSE)console.log((ok?'PASS ':'FAIL ')+name+(ok?'':'\n  '+detail));};
 const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b),show=x=>JSON.stringify(x);
@@ -158,5 +158,18 @@ check('a picture alone asks to look; words, or a hint, are said',eq(['{{c1::donk
  const clip=voiceClipPack(Int16Array.from(a,x=>Math.round(x*32767)),R);check('a clip says its rate and length without being unpacked',eq(voiceClipInfo(clip),{rate:R,samples:a.length})&&voiceClipInfo(clip.slice(0,50))===null);}
 
 const failed=results.filter(x=>!x).length;
+// Listening for a few words (v0.9.156): a word said over the reading rises above it; the reading's own level does not.
+{const R=16000,w=ms=>Math.round(R*ms/1000),mix=(n,f)=>Float32Array.from({length:n},(_,i)=>f(i)),room=()=>(Math.random()-.5)*.002;
+ const word=(i,at,a=.2)=>i>w(at)&&i<w(at+400)?a*Math.sin(2*Math.PI*180*i/R):0,run=(f,ms=3000)=>{const s=voiceSegmenter();s.silenceMs=400;s.over=true;const x=mix(w(ms),f),out=[];for(let i=0;i<x.length;i+=1365)out.push(...s.push(x.slice(i,i+1365),R));return out.length;};
+ check('over the reading, with earphones: the word is heard',run(i=>room()+word(i,1200))===1);
+ const echo=i=>.02*Math.sin(2*Math.PI*150*i/R)*(1+.4*Math.sin(i/900));
+ check('over the reading, on a loudspeaker: its own sound starts nothing, a word above it does',eq([run(echo),run(i=>echo(i)+word(i,1200))],[0,1]));
+ check('over the reading: four seconds of sound is no word',run(i=>room()+(i>w(800)&&i<w(4800)?.2*Math.sin(i/14):0),6000)===0);
+ check('a voice repeats itself, a breath does not',eq([voiceVoiced(mix(w(900),i=>room()+word(i,200)),R),voiceVoiced(mix(w(900),()=>(Math.random()-.5)*.3),R),voiceVoiced(new Float32Array(w(900)),R)],[true,false,false]));}
+check('what each step waits for',eq([voiceChoices('answer',['done','final answer']),voiceChoices('rate'),voiceChoices('code',['done'])].map(x=>Object.keys(x).join()),['done,final answer,read again','again,hard,good,easy,read again,more,previous,stop','done,yes,no'])&&eq(voiceChoices('rate').good,[' Good.',' Good',' good']));
+check('sure, asked back, or nothing',eq([{word:'good',score:-.5},{word:'good',score:-3,free:-2,silence:.1},{word:'good',score:-6.5,free:-3,silence:.1},{word:'good',score:-6.5,free:-3,silence:.8},{word:'good',score:-20,free:-3,silence:.1},{word:'good',score:-3},{word:null,score:-Infinity}].map(x=>voiceVerdict(x).kind),['sure','sure','ask','none','none','none','none']));
+check('close to a word, from words alone',eq(['Goot.','Um, gord','Card','Dome','Bad','a good question about it','good'].map(x=>voiceNearly(x,['again','hard','good','easy','done'])),['good','good','hard','done',null,null,null]));
+check('sounds Whisper describes are not words',eq(['(air whooshing)','[BLANK_AUDIO]','Good. (sighs)','*clicks* done','Good.'].map(voiceSpoken),['','','Good.','done','Good.']));
+
 console.log(failed?`FAIL kernel-voice: ${failed} of ${results.length}`:`PASS kernel-voice: ${results.length} checks (card text, the check, ratings and commands, the code word, pauses, what to make ahead, clips between devices, read again, pictures, the silence around a piece)`);
 process.exit(failed?1:0);

@@ -59,7 +59,9 @@ export const VOICE_VERDICTS = { right: 'Right.', close: 'Close.', wrong: 'Not qu
 export function voicePhrases(code = 'done') {
   return { intro: `Review by voice. After each question, say “${code}”, or tap the screen, and I will read the answer. Then rate it: again, hard, good, or easy. Say “read again” to hear it once more.`,
     image: 'Image card. Look at the screen.', done: 'Done for now.', rateAgain: 'Again, hard, good, or easy?', noExtra: 'This card has no extra.',
-    missed: 'Didn’t catch that.', micLost: 'The microphone stopped. Tap the screen to answer.' };
+    missed: 'Didn’t catch that.', micLost: 'The microphone stopped. Tap the screen to answer.',
+    // Something close to a word waited for (v0.9.156): asked back, answered yes or no.
+    ask: { again: 'Again?', hard: 'Hard?', good: 'Good?', easy: 'Easy?', 'read again': 'Read it again?', [code]: `${code[0].toUpperCase()}${code.slice(1)}?` } };
 }
 
 // What review by voice will say, to make ahead (v0.9.133): for each card due today, tomorrow and the day after
@@ -304,7 +306,11 @@ export function voiceBounds(samples, rate, { leadMs = 20, tailMs = 70 } = {}) {
 // An early look (v0.9.155): `onEarly(piece)` is called once a speaker has been quiet for 200 ms, with the piece as it
 // would end if they stay quiet (a piece keeps 200 ms of its pause), so a word can be written before the pause is
 // over; if they stay quiet, the piece that ends is the same sound, sample for sample.
-export function voiceSegmenter({ minRms = 0.01, ratio = 3, startMs = 80, silenceMs = 800, preMs = 300, maxMs = 25000, onEarly = null } = {}) {
+// Over the reading (v0.9.156, `over` true): what the microphone hears of the reading itself (nothing with earphones, what
+// the echo canceller leaves on a loudspeaker) is the level to rise above: 1.8 times the loudest tenth of the last 2.5 s
+// (but the last 200 ms, which may be the word itself), known after half a second. A piece longer than 2.5 s is not one word and is dropped.
+export function voiceSegmenter({ minRms = 0.006, ratio = 2.6, startMs = 80, silenceMs = 800, preMs = 300, maxMs = 25000, onEarly = null } = {}) {
+  let over = false, past = [], heard = [], startThr = 0;
   let silence = silenceMs, floor = null, speaking = false, loud = 0, quiet = 0, looked = false, pre = [], cur = [], curMs = 0, carry = new Float32Array(0);
   const KEEP = 200;
   const join = chunks => { const n = chunks.reduce((a, c) => a + c.length, 0), out = new Float32Array(n); let o = 0; for (const c of chunks) { out.set(c, o); o += c.length; } return out; };
@@ -313,23 +319,30 @@ export function voiceSegmenter({ minRms = 0.01, ratio = 3, startMs = 80, silence
     // How long a pause ends a piece; changed between steps (a rating is one word, so it can be short).
     get silenceMs() { return silence; }, set silenceMs(ms) { silence = ms; },
     onEarly,
+    get over() { return over; }, set over(on) { if (on && !over) past = []; over = !!on; },
     reset() { speaking = false; loud = 0; quiet = 0; looked = false; pre = []; cur = []; curMs = 0; carry = new Float32Array(0); },
     push(samples, rate) {
       const win = Math.max(1, Math.round(rate * 0.02)), out = [];
       let data = carry.length ? join([carry, samples]) : samples, at = 0;
       for (; at + win <= data.length; at += win) {
         const w = data.slice(at, at + win); let sum = 0; for (let i = 0; i < w.length; i++) sum += w[i] * w[i];
-        const rms = Math.sqrt(sum / w.length), thr = Math.max(minRms, (floor ?? rms) * ratio);
+        const rms = Math.sqrt(sum / w.length); let thr = Math.max(minRms, (floor ?? rms) * ratio);
+        if (over) {
+          if (!speaking) { past.push(rms); if (past.length > 125) past.shift(); }
+          const old = speaking ? null : past.slice(0, -10);
+          thr = speaking ? startThr : old.length < 15 ? Infinity : Math.max(minRms, old.sort((a, b) => a - b)[Math.floor(old.length * 0.9)] * 1.8);
+        }
         if (!speaking) {
-          floor = floor == null ? rms : rms < floor ? floor * 0.8 + rms * 0.2 : floor * 0.995 + rms * 0.005;
+          if (!over) floor = floor == null ? rms : rms < floor ? floor * 0.8 + rms * 0.2 : floor * 0.995 + rms * 0.005;
           pre.push(w); if (pre.length * 20 > preMs + startMs) pre.shift();
-          if (rms > thr) { loud += 20; if (loud >= startMs) { speaking = true; cur = pre; pre = []; curMs = cur.length * 20; quiet = 0; } } else loud = 0;
+          if (rms > thr) { loud += 20; if (loud >= startMs) { speaking = true; startThr = thr; heard = []; self.startedOver = over; cur = pre; pre = []; curMs = cur.length * 20; quiet = 0; } } else loud = 0;
         } else {
-          cur.push(w); curMs += 20;
+          cur.push(w); curMs += 20; if (self.startedOver) heard.push(rms);
           if (rms < thr * 0.6) quiet += 20; else { quiet = 0; looked = false; }
-          if (quiet >= silence || curMs >= maxMs) {
+          if (quiet >= silence || curMs >= (self.startedOver ? 2500 + preMs : maxMs)) {
             const keep = Math.max(1, cur.length - Math.floor(Math.max(0, quiet - KEEP) / 20));
-            out.push(join(cur.slice(0, keep))); speaking = false; loud = 0; quiet = 0; looked = false; cur = []; curMs = 0;
+            if (!self.startedOver || quiet >= silence) out.push(join(cur.slice(0, keep))); else past = heard; // the reading itself: its level now
+            speaking = false; loud = 0; quiet = 0; looked = false; cur = []; curMs = 0;
           } else if (quiet >= KEEP && !looked && self.onEarly) { looked = true; self.onEarly(join(cur)); }
         }
       }
@@ -350,3 +363,64 @@ export function voiceResample(a, from, to = 16000) {
   }
   return out;
 }
+
+// ---- Listening for a few words (v0.9.156) ----
+// Whisper asked "what was said?" writes anything: "Dungs" for "done", "Pardon." for "hard", "(air whooshing)" for a
+// breath. Each step waits for a handful of words, so it is asked instead "which of these, and how surely?": the words
+// are scored as Whisper would write them, and the best is held against what it would write freely.
+
+// Is there a voice in it? A voiced sound repeats itself 70 to 400 times a second; a breath, a rustle or a click does
+// not, and every word waited for has a voiced vowel. Three steady frames (10 ms apart) are enough.
+export function voiceVoiced(samples, rate, { least = 0.6, frames = 3 } = {}) {
+  const step = Math.max(1, Math.floor(rate / 8000)), r = rate / step, n = Math.floor(samples.length / step), a = new Float32Array(n);
+  for (let i = 0; i < n; i++) { let s = 0; for (let k = 0; k < step; k++) s += samples[i * step + k]; a[i] = s / step; }
+  const win = Math.round(r * 0.032), hop = Math.round(r * 0.01), lo = Math.floor(r / 400), hi = Math.ceil(r / 70);
+  const power = []; let peak = 0;
+  for (let at = 0; at + win + hi <= n; at += hop) { let e = 0; for (let i = at; i < at + win; i++) e += a[i] * a[i]; power.push(e); if (e > peak) peak = e; }
+  let row = 0;
+  for (let f = 0; f < power.length; f++) {
+    if (power[f] < peak * 0.02 || !power[f]) { row = 0; continue; }
+    const at = f * hop; let best = 0, e2 = 0;
+    for (let i = at + lo; i < at + lo + win; i++) e2 += a[i] * a[i];
+    for (let lag = lo; lag <= hi; lag++) {
+      let s = 0; for (let i = at; i < at + win; i++) s += a[i] * a[i + lag];
+      const c = s / Math.sqrt(power[f] * e2 + 1e-12); if (c > best) best = c;
+      e2 += a[at + lag + win] ** 2 - a[at + lag] ** 2;
+    }
+    if (best >= least) { if (++row >= frames) return true; } else row = 0;
+  }
+  return false;
+}
+
+// The words of a step, each with the ways Whisper writes it. While the owner thinks: the code word, "read again".
+// For the rating: the four, and the commands. For "Good?": yes or no, or the rating said again.
+const VOICE_SETS = { answer: ['read again'], rate: ['again', 'hard', 'good', 'easy', 'read again', 'more', 'previous', 'stop'], confirm: ['yes', 'no', 'again', 'hard', 'good', 'easy', 'stop'], image: ['stop'] };
+export function voiceChoices(stage, codes = ['done']) {
+  const ways = w => { const c = w[0].toUpperCase() + w.slice(1); return [` ${c}.`, ` ${c}`, ` ${w}`]; };
+  const out = {};
+  for (const w of [...(stage === 'answer' || stage === 'code' ? codes : []), ...(stage === 'code' ? ['yes', 'no'] : VOICE_SETS[stage] || [])]) out[w] = w === 'yes' ? [' Yes.', ' Yes', ' Yeah.'] : ways(w);
+  return out;
+}
+// What the scores say. sure: act on it. ask: "Good?". none: not one of them. (Natural logs: `score` is the best word
+// written whole, `free` what Whisper would write freely, null when not needed; `silence` its own sign that nobody
+// speaks. The limits come from 340 words in 34 voices, quiet and noisy ones too, against 40 breaths and 80 other
+// phrases: "done" and "read again" 68 of 68, ratings 198 of 204, no breath taken for a word.)
+export const VOICE_SURE = -1.2;
+export function voiceVerdict({ word, score, free = null, silence = 0 }) {
+  if (!word || !Number.isFinite(score)) return { kind: 'none', word: null };
+  if (score > VOICE_SURE) return { kind: 'sure', word };
+  if (silence > 0.6 && score < -3 || free == null) return { kind: 'none', word: null };
+  const fit = score - free;
+  if (fit > -2 && score > -6) return { kind: 'sure', word };
+  return silence < 0.6 && fit > -4.5 && score > -10 ? { kind: 'ask', word } : { kind: 'none', word: null };
+}
+// The same from words alone (a computer's Whisper, which gives no scores): the word itself, or something close to it.
+export function voiceNearly(heard, words) {
+  const w = voiceWords(heard); while (w.length > 1 && VOICE_LEAD.has(w[0])) w.shift();
+  if (!w.length || w.length > 3) return null;
+  let best = null;
+  for (const x of words) { const c = voiceWords(x); if (c.length !== w.length || x.length < 4) continue; const s = Math.min(...c.map((y, i) => voiceAlike(w[i], y))); if (s >= 0.6 && s < 1 && (!best || s > best.s)) best = { word: x, s }; }
+  return best?.word || null;
+}
+// Whisper's notes about sounds, "(air whooshing)" or "[MUSIC]", are not words the owner said.
+export const voiceSpoken = text => String(text || '').replace(/\[[^\]]*\]|\([^)]*\)|\*[^*]*\*|♪[^♪]*♪?/g, ' ').replace(/\s+/g, ' ').trim();
