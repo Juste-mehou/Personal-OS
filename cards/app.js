@@ -4,10 +4,23 @@ const CARDS_CONNECTION=@@CONNECTION@@,CARDS_MAX=30000,CARDS_WIPE='cards:remove',
 const cardsWhy=e=>{const m=String(e?.message||e);
  return /not enabled for this account/.test(m)?'This account is not set up for cards yet. Ask the person who gave it to you.':
   /full Personal OS/.test(m)?'This account uses the full Personal OS. Open it there instead.':
-  /invalid login credentials/i.test(m)?'That email and password do not match.':m;};
+  /invalid login credentials/i.test(m)?'That email and password do not match.':
+  /already (been )?registered|user_already_exists/i.test(m)?'There is already an account with this email. Sign in instead.':
+  /signups? (are )?(not allowed|disabled)/i.test(m)?'New accounts are closed for now. Ask the person who runs this page.':
+  /rate limit|too many requests/i.test(m)?'Too many tries for now. Wait a few minutes, then try again.':m;};
 class CardsTransport extends SupabaseTransport{
  /* The server refuses an owner's account to this page (migration 050): it knows only cards, and must never sync a whole OS. */
  rpc(body){return super.rpc({...body,client:'cards'});}
+ /* A new login. By itself it opens nothing: the owner lets the account in (migration 051). */
+ async signUp(email,password,name){
+  const r=await this.request('/auth/v1/signup',{email,password,data:{name,cards_own_password:true}});
+  if(!r.access_token||!r.refresh_token||!r.user?.id)throw Error('The account was made, but the server wants the email confirmed first. Open the message it sent, then sign in here. If none came, tell the person who runs this page.');
+  await this.saveSession({...r,expires_at:Math.floor(Date.now()/1000)+r.expires_in});}
+ /* Where this account stands, and the owner's answers. null: the server is older than migration 051. */
+ async account(action,more={}){
+  if(this.session.expires_at<Date.now()/1000+45)await this.refresh();
+  const send=()=>this.request('/rest/v1/rpc/pos_cards_account_v1',{p_request:{protocolVersion:1,action,...more}},this.session.access_token);
+  try{return await send();}catch(e){if(e.status===404)return null;if(e.status!==401)throw e;await this.refresh();return send();}}
  /* A new password: the current one is checked first, which also gives the fresh session some projects ask for. */
  async changePassword(current,next){
   await this.signIn(this.session.user.email,current);
@@ -84,10 +97,51 @@ const Cards=(()=>{
    form([email,password],'Sign in',async()=>{const t=transport();await t.signIn(email.input.value.trim(),password.input.value);password.input.value='';
     if(state&&state.userId!==t.session.user.id){await t.signOut();throw Error(`This device still holds the cards of ${who?.email||'someone else'}. Sign in as them, or remove those cards first.`);}
     await repo().put('auth',{key:'who',email:t.session.user.email});
-    try{await connect();}catch(e){if(e.status===403){await t.signOut();}throw e;}
-    location.reload();}),
-   state?el('p',{class:'cards-quiet'},`The cards of ${who?.email||'an earlier account'} are still on this device. `,el('button',{type:'button',text:'Remove them',onclick:()=>{if(confirm('Remove these cards, with their images and voice, from this device? What had synced stays in the account.'))remove();}})):el('p',{class:'cards-quiet',text:'Your account was made for you. Forgot the password? Ask the person who gave it to you.'})));
+    if(state)return location.reload();await enter();}),
+   state?null:el('p',{class:'cards-quiet'},'No account yet? ',el('button',{type:'button',text:'Create an account',onclick:signUpScreen})),
+   state?el('p',{class:'cards-quiet'},`The cards of ${who?.email||'an earlier account'} are still on this device. `,el('button',{type:'button',text:'Remove them',onclick:()=>{if(confirm('Remove these cards, with their images and voice, from this device? What had synced stays in the account.'))remove();}})):el('p',{class:'cards-quiet',text:'Forgot the password? Ask the person who runs this page for a new one.'})));
   (email.input.value?password:email).input.focus();}
+ /* A new account: a login, then a request the owner answers. */
+ function signUpScreen(){$('cards-status').textContent='Signed out';
+  const name=field('Your name','text','name'),email=field('Email','email','username'),password=field('Password','password','new-password'),twice=field('Password again','password','new-password');password.input.minLength=10;name.input.maxLength=80;
+  $('cards-main').replaceChildren(el('div',{class:'cards-signin'},el('h1',{text:'Create an account'}),
+   el('p',{text:'Learn with Anki cards on your phone and computer. The person who runs this page lets each new account in, so it opens once they say yes.'}),
+   form([name,email,password,twice],'Ask for an account',async()=>{if(!name.input.value.trim())throw Error('Write your name, so they know who is asking.');if(password.input.value!==twice.input.value)throw Error('The two passwords are not the same.');
+    await transport().signUp(email.input.value.trim(),password.input.value,name.input.value.trim());password.input.value=twice.input.value='';
+    await repo().put('auth',{key:'who',email:transport().session.user.email});await enter();}),
+   el('p',{class:'cards-quiet',text:'At least 10 characters. Check the email for typing mistakes: nothing is sent to it. Your cards sync through a server run by the same person, who could read them there.'}),
+   el('p',{class:'cards-quiet'},'Have one already? ',el('button',{type:'button',text:'Sign in',onclick:()=>signInScreen()}))));name.input.focus();}
+ /* Signed in, with no cards on this device yet: where does this account stand? */
+ async function enter(){clearTimeout(looking);const t=transport();let a=await t.account('status');
+  if(a?.access==='none')a=await t.account('ask',{name:t.session.user.user_metadata?.name||t.session.user.email.split('@')[0]});
+  if(a?.access==='full')return people();
+  if(a?.access==='waiting'||a?.access==='declined')return waitingScreen(a.access);
+  try{await connect();}catch(e){if(e.status===403)await t.signOut();throw e;}
+  location.reload();}
+ /* Looks again by itself while the page is open, and at once when it comes back in front. */
+ let looking=null;
+ function waitingScreen(access){const t=transport(),email=t.session.user.email,message=el('p',{class:'cards-message',role:'alert'}),declined=access==='declined';$('cards-status').textContent=declined?'Not open':'Waiting';$('cards-settings').hidden=true;
+  const look=async e=>{message.textContent='';try{await enter();}catch(error){if(e)message.textContent=cardsWhy(error);if(!t.session)return signInScreen(cardsWhy(error));if(!declined)again();}},again=()=>{clearTimeout(looking);looking=setTimeout(()=>document.visibilityState==='visible'?look():again(),30000);};
+  $('cards-main').replaceChildren(el('div',{class:'cards-signin',id:'cards-waiting'},el('h1',{text:declined?'This account is not open':'Almost there'}),
+   el('p',{text:declined?'The person who runs this page has not let this account in, or has closed it. If that seems wrong, ask them.':'Your account is made. The person who runs this page has to let you in. They get no message about it, so tell them you asked.'}),el('p',{class:'cards-quiet',text:'Signed in as '+email}),message,
+   el('div',{class:'cards-actions'},el('button',{type:'button',class:'cards-primary',text:'Check again',onclick:look}),el('button',{type:'button',text:'Sign out',onclick:async()=>{clearTimeout(looking);await t.signOut();signInScreen();}}))));
+  if(!declined)again();}
+ document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&$('cards-waiting')&&transport()?.session)enter().catch(()=>{});});
+ /* The owner's account has no cards here (its Anki is in the OS). It answers the requests instead. */
+ async function people(known){const t=transport();$('cards-settings').hidden=true;$('cards-status').textContent='People';
+  const box=el('div',{class:'cards-people'}),message=el('p',{class:'cards-message',role:'alert'}),day=v=>new Date(v).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'});
+  const answer=(action,p,question)=>async e=>{if(question&&!confirm(question))return;e.currentTarget.disabled=true;message.textContent='';try{draw(await t.account(action,{userId:p.id}));}catch(error){message.textContent=cardsWhy(error);draw(await t.account('people').catch(()=>last));}};
+  const person=(title,line,...buttons)=>el('div',{class:'cards-row'},el('div',{},el('strong',{text:title}),el('small',{text:line})),...buttons);
+  const group=(title,rows,empty)=>rows.length||empty?el('section',{'aria-label':title},el('h2',{text:title}),...(rows.length?rows:[el('p',{class:'cards-quiet',text:empty})])):null;let last;
+  function draw(data){last=data;const waiting=data.requests.filter(r=>r.state==='waiting'),declined=data.requests.filter(r=>r.state==='declined');
+   box.replaceChildren(...[
+    group('Waiting for you',waiting.map(p=>person(p.name,`${p.email} · asked ${day(p.at)}`,el('button',{type:'button',class:'cards-primary',text:'Approve','aria-label':'Approve '+p.email,onclick:answer('approve',p)}),el('button',{type:'button',text:'Decline','aria-label':'Decline '+p.email,onclick:answer('decline',p)}))),'Nobody is waiting.'),
+    waiting.length?el('p',{class:'cards-quiet',text:'Nobody has checked these emails. Approve someone only if they told you they asked.'}):null,
+    group('Have cards',data.members.map(p=>person(p.email,`${p.records.toLocaleString()} record${p.records===1?'':'s'} · ${p.lastChangeAt?'last change '+day(p.lastChangeAt):'not used yet'}`,el('button',{type:'button',text:'Remove','aria-label':'Remove '+p.email,onclick:answer('remove',p,`Remove ${p.email}? Their page stops syncing at once. Their cards stay on the server, and approving them again brings everything back.`)}))),'Nobody yet.'),
+    group('Declined or removed',declined.map(p=>person(p.name,p.email,el('button',{type:'button',text:'Approve','aria-label':'Approve '+p.email,onclick:answer('approve',p)}))))].filter(Boolean));}
+  $('cards-main').replaceChildren(el('div',{class:'cards-owner'},el('h1',{text:'Who has cards'}),el('p',{class:'cards-quiet',text:'Your own cards are in Personal OS. Here you decide who else gets the Cards page. Nobody listed here can reach your data or your paid AI.'}),message,box,
+   el('div',{class:'cards-actions'},el('button',{type:'button',text:'Refresh',onclick:async()=>{message.textContent='';try{draw(await t.account('people'));}catch(e){message.textContent=cardsWhy(e);}}}),el('button',{type:'button',text:'Sign out',onclick:async()=>{await t.signOut();signInScreen();}}))));
+  draw(known||await t.account('people'));}
  /* This account's workspace on this device: the one in the cloud, or a first empty one. */
  async function connect(){
   const listed=await stage2Sync.list();
@@ -136,7 +190,7 @@ const Cards=(()=>{
   stage2Sync=new CardsSync(repo(),t);
   if(repo().active)await repo().upgradeGraph();
   if(!t.session)return await signInScreen();
-  if(!(await linked())?.remoteWorkspaceId){try{await connect();location.reload();return;}catch(e){return await signInScreen(cardsWhy(e));}}
+  if(!(await linked())?.remoteWorkspaceId){$('cards-status').textContent='Signing in…';try{return await enter();}catch(e){return await signInScreen(cardsWhy(e));}}
   stage2Workspaces=cardsPlace;repo().subscribe(status);stage2Sync.subscribe(status);stage2InstallAudioGestures();
   addEventListener('beforeunload',e=>{if(repo().pending){e.preventDefault();e.returnValue='';}});
   PersonalOSAnki.open('decks');$('cards-settings').hidden=false;$('cards-settings').onclick=settings;

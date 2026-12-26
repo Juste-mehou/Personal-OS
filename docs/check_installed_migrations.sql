@@ -49,6 +49,7 @@ from (values
   ('046 Anki sync',               exists(select 1 from fn where proname = 'validate_row' and def like '%anki-v1%')),
   ('047 follow workspace',        exists(select 1 from information_schema.columns where table_schema = 'pos_private' and table_name = 'workspaces' and column_name = 'last_change_at')),
   ('049 voice clips',             exists(select 1 from storage.buckets where id = 'pos-voice-clips') and exists(select 1 from fn where proname = 'voice_clip_access')),
-  ('050 cards accounts',          exists(select 1 from fn where proname = 'voice_clip_room') and exists(select 1 from fn where proname = 'pos_sync_v1' and def like '%cards_only%'))
+  ('050 cards accounts',          exists(select 1 from fn where proname = 'voice_clip_room') and exists(select 1 from fn where proname = 'pos_sync_v1' and def like '%cards_only%')),
+  ('051 cards sign-up',           exists(select 1 from fn where proname = 'pos_cards_account_v1'))
 ) as m(migration, installed)
 order by m.migration;

@@ -19,6 +19,9 @@ form{display:grid;gap:14px}form label{display:grid;gap:5px;font-weight:500}form 
 .cards-dialog-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}.cards-dialog h2{font-size:18px;margin:0}
 .cards-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 0;border-top:1px solid var(--border)}.cards-row>div{flex:1 1 220px}.cards-row strong,.cards-row small,.cards-choice small{display:block}.cards-row small,.cards-choice small{color:var(--text2);font-size:12.5px}
 .cards-choice{margin:14px 0}.cards-choice button{width:100%}.cards-choice small{margin-top:4px}
+#cards-main{overflow:auto}.cards-actions{display:flex;gap:8px;flex-wrap:wrap}.cards-signin form+.cards-quiet{margin-top:20px}.cards-signin{padding-bottom:32px}#cards-waiting .cards-actions{margin-top:16px}
+.cards-owner{width:min(680px,100% - 40px);margin:36px auto;box-sizing:border-box}.cards-owner h1{font-size:22px;margin:0}.cards-owner h2{font-size:15px;margin:28px 0 6px}.cards-owner>.cards-actions{margin-top:28px}.cards-owner .cards-row small{overflow-wrap:anywhere}
+.cards-owner button{padding:7px 12px;min-height:36px;border:1px solid var(--border2);border-radius:var(--rad);background:var(--bg);color:var(--text);cursor:pointer}.cards-owner .cards-primary{background:#1d6b54;border-color:#1d6b54;color:#fff;font-weight:600}
 /* The two voice cards of the OS's settings. */
 .sp-card{border-top:1px solid var(--border);padding:14px 0}.sp-card h4{margin:0 0 8px;font-size:14px}.sp-card p{margin:0 0 8px}.sp-muted{color:var(--text2);font-size:12.5px}
 .sp-field{display:grid;gap:5px;margin:12px 0;font-weight:500}.sp-field small{font-weight:400}.sp-field input,.sp-field select{width:100%;box-sizing:border-box;padding:8px;border:1px solid var(--border2);border-radius:var(--rad);background:var(--bg);color:var(--text)}

@@ -1318,7 +1318,7 @@ Not measured: the iPhone itself (whether it gives the clock back by itself, how 
 
 ### 11.56 Cards: the Anki part for someone else (migration 050; the OS unchanged)
 
-A person with their own login gets a page with only Anki, at its own address, from the same source files. The server decides what an account may do: a second list, `pos_private.cards_access`, beside the owner's; every function that asks for the owner's list goes on refusing these accounts, and only sync (one workspace, Anki records only) and the voice clips bucket (own folder, capped) know the new one. Premises, setup and limits: [CARDS.md](CARDS.md).
+A person with their own login gets a page with only Anki, at its own address, from the same source files. The server decides what an account may do: a second list, `pos_private.cards_access`, beside the owner's; every function that asks for the owner's list goes on refusing these accounts, and only sync (one workspace, Anki records only) and the voice clips bucket (own folder, capped) know the new one. Since migration 051 anyone may create an account there and wait; the owner, signed in on that page, approves, declines or removes (`pos_cards_account_v1`). Premises, setup and limits: [CARDS.md](CARDS.md).
 
 ## 12. Interface
 
