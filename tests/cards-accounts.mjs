@@ -38,7 +38,7 @@ r=await send(friend,theirs,'apply',[anki('note:4')]);check('past it, refused who
 // Every other function open to a signed-in account refuses it, whatever is asked: read from the database, so a new one is covered too.
 const open=(await db.query(`select p.oid::regprocedure::text f,p.proname n,p.pronargs a from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in('public','pos_private','pos_companion') and has_function_privilege('authenticated',p.oid,'execute') and has_schema_privilege('authenticated',n.nspname,'usage') order by 1`)).rows;
 check('the functions open to a signed-in account were found',open.length>=6,JSON.stringify(open));
-for(const {n,a} of open.filter(x=>!['pos_sync_v1','pos_cards_account_v1'].includes(x.n)&&!/^(voice_clip_|can_access_file)/.test(x.n))){
+for(const {n,a} of open.filter(x=>!['pos_sync_v1','pos_cards_account_v1','pos_voice_work_v1'].includes(x.n)&&!/^(voice_clip_|can_access_file)/.test(x.n))){
  r=await as(friend,a?`select public.${n}('{"protocolVersion":"1","action":"list","companionId":"${id(9)}"}'::jsonb) r`:`select public.${n}() r`);
  check(`${n} refuses it`,typeof r==='string'?/not enabled/i.test(r):r[0].r===false,JSON.stringify(r));}
 for(const t of ['pos_private.records','pos_private.cards_access','pos_private.owner_access','pos_companion.records']){r=await as(friend,'select * from '+t);check('no direct read of '+t,typeof r==='string'&&/permission denied/.test(r),JSON.stringify(r));}

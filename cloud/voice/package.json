@@ -1,0 +1,9 @@
+{
+  "name": "personal-os-cloud-voice",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "onnxruntime-node": "1.31.1",
+    "phonemizer": "1.2.1"
+  }
+}

@@ -13,7 +13,7 @@ const app='file://'+path.resolve(__dirname,'../dist/test.html');
 const URL_='https://fixture.supabase.co',OWNER='11111111-1111-4111-8111-111111111111';
 const DECK=['#separator:tab','#notetype:Cloze','#deck:Bio','The {{c1::mitochondria}} makes ATP.\tPowerhouse of the cell','Blood is pumped by the {{c1::heart}}.'].join('\n');
 /* Storage, stood in: objects by name, with when each was added. */
-const server={objects:new Map(),requests:[],bucket:true};
+const server={objects:new Map(),requests:[],bucket:true,cloud:null,hellos:[]};
 async function storage(route){
  const req=route.request(),u=new URL(req.url()),p=decodeURIComponent(u.pathname),auth=req.headers()['authorization'];
  server.requests.push({method:req.method(),path:p,auth});
@@ -36,7 +36,7 @@ async function storage(route){
  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--disable-gpu','--autoplay-policy=no-user-gesture-required']});
  async function open(opts,{kokoro,signedIn=true,lab={}}){
   const ctx=await browser.newContext({...opts,timezoneId:'America/New_York'}),page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await ctx.route(URL_+'/storage/v1/**',storage);await ctx.route(URL_+'/rest/v1/**',r=>r.fulfill({status:503,body:'{}'}));await ctx.route(URL_+'/auth/v1/**',r=>r.fulfill({status:503,body:'{}'}));
+  await ctx.route(URL_+'/storage/v1/**',storage);await ctx.route(URL_+'/rest/v1/**',r=>r.fulfill({status:503,body:'{}'}));await ctx.route(URL_+'/rest/v1/rpc/pos_voice_work_v1',r=>{server.hellos.push(JSON.parse(r.request().postData()).p_request);return server.cloud?r.fulfill({status:200,contentType:'application/json',body:JSON.stringify(server.cloud)}):r.fulfill({status:404,contentType:'application/json',body:'{"message":"no function"}'});});await ctx.route(URL_+'/auth/v1/**',r=>r.fulfill({status:503,body:'{}'}));
   await ctx.addInitScript(lab=>{localStorage.setItem('pos:voice-review:lab',JSON.stringify({noMic:true,prepFirst:300000,prepAfter:300,...lab}));localStorage.setItem('pos:busy:lab',JSON.stringify({holdMs:200}));},lab);
   await page.goto(app);await page.waitForFunction(()=>window.PersonalOSAnki&&window.PersonalOSVoiceReview&&stage2Test.sync&&document.querySelector('.ak-launcher')&&!document.getElementById('pos-workspace-chrome').dataset.opening);
   await page.evaluate(async({deck,kokoro,signedIn,url,owner})=>{
@@ -146,5 +146,16 @@ async function storage(route){
   await c.page.getByRole('button',{name:'Anki',exact:true}).click();await c.until(/Chrome had put this tab to sleep.*pin the tab: right-click it, then Pin\./);
   assert.deepEqual(c.errors,[]);await c.ctx.close();
   console.log(`PASS computer: what is made is sent as it goes (${half} pieces there while the rest was still to be made); a tab Chrome had put to sleep says how to keep it awake`);
+
+  /* (9) The cloud makes it (v0.9.157): a computer leaves the rest to it while it looks every hour, unless told to Start. */
+  server.objects.clear();server.hellos.length=0;server.cloud={lookedAt:new Date(Date.now()-20*60e3).toISOString(),doneAt:null,stopped:null};
+  c=await open(laptop,{kokoro:true});await c.page.getByRole('button',{name:'Anki',exact:true}).click();
+  await c.until(/today 0 of 2 cards.*The rest is being made in the cloud, which looks every hour \(last at \d+:\d\d [AP]M\)/);assert.equal(await c.page.evaluate(()=>__made.length),0,'nothing made here');
+  assert.deepEqual(server.hellos[0],{protocolVersion:'1',action:'hello',prefs:{voice:'af_heart',speed:'1',timeZone:'America/New_York',readBack:'sentence',code:'done'}},'it is told what this account uses');
+  await c.page.waitForFunction(()=>!PersonalOSVoiceReview.prep.job);await c.line.getByRole('button',{name:'▶ Start'}).click();await c.until(/today 2 of 2 cards/);
+  assert.deepEqual(c.errors,[]);await c.ctx.close();
+  server.objects.clear();server.cloud.lookedAt=new Date(Date.now()-5*3600e3).toISOString();c=await open(laptop,{kokoro:true});await c.page.getByRole('button',{name:'Anki',exact:true}).click();await c.until(/today 2 of 2 cards/);
+  assert.deepEqual(c.errors,[]);await c.ctx.close();
+  console.log('PASS the cloud makes it: a computer leaves the rest to it and says so, Start makes it here now; not heard from for five hours, the computer makes it again');
  }finally{await browser.close();}
 })().catch(e=>{console.error('FAIL voice-share:',e.message);process.exit(1);});

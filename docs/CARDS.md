@@ -60,6 +60,8 @@ update auth.users set encrypted_password=extensions.crypt('NEW_PASSWORD',extensi
 ```
 **Stop access** (their cards stay on the server; put them back on the list to resume): `delete from pos_private.cards_access where user_id=(select id from auth.users where lower(email)=lower('THEIR_EMAIL'));`
 
+**Their speech** is made in the cloud once `docs/CLOUD_VOICE.md` is set up; until then, by a computer with the page open.
+
 ## Code
 
 `cards/` (the frame, its style, its manifest), `scripts/assemble-cards.mjs` (which shared files go in, and the few words that differ), built by `npm run build` into `dist/cards/`. Tests: `tests/cards-accounts.mjs` (what each kind of account may do, function by function, read from the database), `tests/cards-browser.cjs` (the page, on a laptop and a phone, against the real migrations).

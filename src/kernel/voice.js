@@ -64,6 +64,9 @@ export function voicePhrases(code = 'done') {
     ask: { again: 'Again?', hard: 'Hard?', good: 'Good?', easy: 'Easy?', 'read again': 'Read it again?', [code]: `${code[0].toUpperCase()}${code.slice(1)}?` } };
 }
 
+// The phrases any session may say, kept for good on every device.
+export const voiceFixed = code => { const p = voicePhrases(code); return [p.intro, p.image, p.done, p.rateAgain, p.noExtra, p.missed, p.micLost, ...Object.values(p.ask)]; };
+
 // What review by voice will say, to make ahead (v0.9.133): for each card due today, tomorrow and the day after
 // (v0.9.151), its question and what is read after its answer. Every top-level deck is planned with its own
 // limits, as its review would be: today's cards in the order they will come, then each next day's as if the
