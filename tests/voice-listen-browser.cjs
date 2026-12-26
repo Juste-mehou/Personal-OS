@@ -41,10 +41,11 @@ const DECK=['#separator:tab','#notetype:Cloze','#deck:Bio','The {{c1::mitochondr
   const done=n=>page.waitForFunction(n=>PersonalOSAnki.Session.active.done===n,n,{timeout:8000}),last=()=>page.evaluate(()=>PersonalOSAnki.Session.active.undo.at(-1).rating??PersonalOSAnki.Session.active.undo.at(-1).review?.rating);
   return {over,reading,done,last,ctx,page,tab,errors,st,said,stage,speak,card};}
  try{
-  let t=await open(undefined,{lab:{confirmMs:1200}});const {page,tab}=t;await page.evaluate(()=>PersonalOSVoiceReview.save({introduced:true}));
+  let t=await open(undefined,{lab:{confirmMs:1200}});const {page,tab}=t;/* Long answers from the start: the first is made ahead while the owner thinks. */
+  await page.evaluate(()=>{PersonalOSVoiceReview.save({introduced:true});window.__long=true;});
   await tab.getByRole('button',{name:'🎧 Voice'}).click();await t.stage('answer');
   /* (1) Over the answer. */
-  await page.evaluate(()=>{window.__long=true;});await t.speak('Done.');await t.reading();
+  await page.waitForTimeout(400);await t.speak('Done.');await t.reading();
   assert.match(await tab.locator('.vr-status').textContent(),/Reading the answer… \(you can rate it now\)/);
   await t.over('hmm the thing');await page.waitForTimeout(300);assert.ok(await page.evaluate(()=>PersonalOSVoiceReview.state.speaking&&PersonalOSVoiceReview.state.stage==='tell'),'other words do not stop the reading');
   await t.over('Goodish');await page.waitForTimeout(300);assert.ok(await page.evaluate(()=>PersonalOSVoiceReview.state.speaking),'nor something close: nothing is asked over the answer');
