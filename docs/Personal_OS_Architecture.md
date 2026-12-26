@@ -1316,6 +1316,10 @@ Premises:
 
 Not measured: the iPhone itself (whether it gives the clock back by itself, how soon it unmutes the microphone, whether a new context starts there without a tap while it records), and Whisper's time on the phone for one word, which stays the largest part of the wait for done and a rating; the next step there is still a model whose work follows the length of the sound (§11.50).
 
+### 11.56 Cards: the Anki part for someone else (migration 050; the OS unchanged)
+
+A person with their own login gets a page with only Anki, at its own address, from the same source files. The server decides what an account may do: a second list, `pos_private.cards_access`, beside the owner's; every function that asks for the owner's list goes on refusing these accounts, and only sync (one workspace, Anki records only) and the voice clips bucket (own folder, capped) know the new one. Premises, setup and limits: [CARDS.md](CARDS.md).
+
 ## 12. Interface
 
 ### 12.1 Design system

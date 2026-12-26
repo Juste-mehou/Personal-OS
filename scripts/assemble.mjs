@@ -31,12 +31,12 @@ function pyJson(v) {
 
 const TEST_HOOK = 'globalThis.stage2Test={Kernel:PersonalOSKernel,get repository(){return stage2Repository},get session(){return stage2Session},get updateBackups(){return stage2UpdateBackups},CompanionLife,CompanionPlan,DocumentReader,ExpenseItems,PersonalOSSchedule,unzip:It,decodeText:kt,hooks:stage2Hooks,Store:Stage2BStore,Codec:GraphCodec,Coordinator:SyncCoordinator,Transport:SupabaseTransport,Review:PeriodReview,ActivityNotes,RelationshipEntryNotes,reviewSafeHTML,CompanionClient,get sync(){return stage2Sync},app:()=>ne(),parse:Yt,export:Jt,plan:qt,canonical:Gt,validate:Xt,migration:()=>new Stage2Migration(stage2Repository)};';
 
-export function kernelSource(root = ROOT) {
+export function kernelSource(root = ROOT, files = KERNEL) {
   const exported = [];
-  const body = KERNEL.map(file => {
+  const body = files.map(file => {
     let text = read(root, 'src/kernel/' + file);
     for (const m of text.matchAll(/^import \{([^}]*)\} from '\.\/([a-z-]+\.js)';$/gm)) {
-      if (!KERNEL.slice(0, KERNEL.indexOf(file)).includes(m[2])) throw new Error(`kernel/${file} imports ${m[2]}, which must come earlier in KERNEL.`);
+      if (!files.slice(0, files.indexOf(file)).includes(m[2])) throw new Error(`kernel/${file} imports ${m[2]}, which must come earlier in KERNEL.`);
       for (const name of m[1].split(',').map(n => n.trim()).filter(Boolean)) if (!exported.includes(name)) throw new Error(`kernel/${file} imports ${name}, which ${m[2]} does not export.`);
     }
     text = text.replace(/^import [^\n]*\n/gm, '').replace(/^export (async function|function|const) ([A-Za-z_$][\w$]*)/gm, (_, kind, name) => { exported.push(name); return kind + ' ' + name; });
