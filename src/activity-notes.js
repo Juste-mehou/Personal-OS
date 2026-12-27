@@ -30,8 +30,18 @@ class ActivityNotes {
     const same=safe===(previous?.html||'')&&text===(previous?.text||'');
     if(same&&!person)return previous;
     const now=new Date().toISOString(),next=same?previous:{html:safe,text,createdAt:previous?.createdAt||now,updatedAt:now};
-    rows[current.index]={...current.row,longNote:next,...person?.fields,updatedAt:now};
-    repository.commit({[current.key]:rows,...(person?{'node-notes':person.notes}:{})});return next;
+    const fields={longNote:next,...person?.fields,updatedAt:now};
+    rows[current.index]={...current.row,...fields};
+    repository.commit({[current.key]:rows,...(person?{'node-notes':person.notes}:{})});
+    // Ctrl+Z in the day puts back a day as it was: what is written here must be in those copies too (v0.9.159).
+    // The person's log is kept whole by its own undo, which would take this note out of it: that one starts over.
+    window.dispatchEvent(new CustomEvent('pos:notes-saved',{detail:{id,fields}}));if(person)stage2ClearGlobalUndo();
+    return next;
+  }
+  // The day's undo and redo copies (one day's entries, or every day's) with an entry's notes as just saved.
+  static carry(stack,{id,fields}){
+    const rows=list=>Array.isArray(list)&&list.some(row=>row.id===id)?list.map(row=>row.id===id?{...row,...structuredClone(fields)}:row):list;
+    for(const step of stack){if(step.type==='entries')step.entries=rows(step.entries);else if(step.type==='entries-all')step.allEntries=Object.fromEntries(Object.entries(step.allEntries||{}).map(([day,list])=>[day,rows(list)]));}
   }
 }
 function reviewWritingToolbar(owner){
@@ -40,18 +50,16 @@ function reviewWritingToolbar(owner){
   const link=owner.button('Link',()=>{const url=prompt('Paste an https:// or http:// link');if(url){if(!/^https?:\/\//i.test(url))throw Error('Use a complete http:// or https:// link.');owner.exec('createLink',url);}});link.onmousedown=event=>event.preventDefault();toolbar.append(link);return toolbar;
 }
 class ActivityNoteEditor {
-  constructor(id){this.id=id;this.repository=stage2Repository;this.workspace=this.repository.info().id;this.dirty=false;this.closed=false;this.range=null;}
+  constructor(id,place=null){this.id=id;this.place=place;this.repository=stage2Repository;this.workspace=this.repository.info().id;this.dirty=false;this.closed=false;this.range=null;}
   button(label,action,attrs={}){return reviewElement('button',{type:'button',text:label,onClick:()=>this.attempt(action),...attrs});}
   attempt(action){try{const result=action();if(result?.catch)result.catch(error=>this.error(error));return result;}catch(error){this.error(error);}}
   error(error){this.notice.textContent=error.message||String(error);this.notice.dataset.error='true';this.status();}
   sameWorkspace(){if(this.repository.info().id!==this.workspace)throw Error('The workspace changed. Download this draft before closing.');}
   open(){
     this.sameWorkspace();const current=ActivityNotes.locate(this.repository,this.id),{key,row}=current;this.key=key;this.expected=structuredClone(row.longNote||null);
-    window.dispatchEvent(new CustomEvent('pos:remote-applied'));
-    const node=PeriodReview.taxonomy({taxonomy:this.repository.read('taxonomy')}).map.get(row.activityId),label=node?.path.join(' › ')||row.activityId;
-    this.person=node?.bucket==='rel'?node:null;
     this.dialog=reviewElement('dialog',{class:'period-review activity-note-editor','aria-label':'Activity notes editor'});
-    const header=reviewElement('div',{class:'pr-title'},reviewElement('div',{},reviewElement('h2',{text:'Activity notes'}),reviewElement('p',{text:label+' · '+key.slice(4)+(row.startTime?' · '+row.startTime:'')}),this.person?reviewElement('p',{class:'an-person',text:'Kept with this entry and in '+this.person.label+'’s dated notes.'}):''),reviewElement('div',{class:'an-head-actions'},this.notesButton=this.button('Notes',()=>this.toggleNotes(),{'aria-expanded':'false',title:'Search your notes beside this writing'}),this.button('Close',()=>this.close(),{'aria-label':'Close activity editor'})));
+    const header=reviewElement('div',{class:'pr-title'},reviewElement('div',{},reviewElement('h2',{text:'Activity notes'}),this.about=reviewElement('p'),this.personLine=reviewElement('p',{class:'an-person'})),reviewElement('div',{class:'an-head-actions'},this.notesButton=this.button('Notes',()=>this.toggleNotes(),{'aria-expanded':'false',title:'Search your notes beside this writing'}),this.button('Close',()=>this.close(),{'aria-label':'Close activity editor'})));
+    this.heading(current);
     this.notice=reviewElement('p',{class:'pr-notice',role:'status'});this.saveState=reviewElement('span',{class:'pr-save',role:'status'});
     this.retry=this.button('Retry local save',async()=>{await this.repository.retry();this.save();await this.repository.flush();this.notice.textContent='';this.status();},{hidden:true});
     this.loadSaved=this.button('Load saved version',()=>{if(this.dirty&&!confirm('Replace this editor draft with the saved long notes? Download the draft first if you want to keep it.'))return;this.sameWorkspace();this.load(ActivityNotes.locate(this.repository,this.id).row.longNote||null);this.notice.textContent='';},{hidden:true});
@@ -64,13 +72,24 @@ class ActivityNoteEditor {
     this.load(this.expected);PersonalOSTodoBoxes.attach(this.editor,()=>this.changed());this.editor.oninput=()=>this.changed();this.editor.onblur=()=>{if(this.dirty)this.attempt(()=>this.save());};
     this.editor.onpaste=event=>{event.preventDefault();const html=event.clipboardData?.getData('text/html'),text=event.clipboardData?.getData('text/plain')||'';this.exec('insertHTML',html?reviewSafeHTML(html):text.split(/\r?\n/).map(line=>'<p>'+reviewEscape(line||' ')+'</p>').join(''));};
     this.editor.onkeydown=event=>{if(event.key==='Tab'){event.preventDefault();this.exec(event.shiftKey?'outdent':'indent');}if((event.ctrlKey||event.metaKey)&&event.key==='s'){event.preventDefault();this.attempt(()=>this.save());}};
-    body.append(this.editor);this.dialog.append(header,this.notice,this.saveState,actions,reviewWritingToolbar(this),reviewElement('div',{class:'an-split'},body,this.notesPanel()));document.body.append(this.dialog);this.dialog.showModal();
+    body.append(this.editor);this.dialog.append(header,this.notice,this.saveState,actions,reviewWritingToolbar(this),reviewElement('div',{class:'an-split'},body,this.notesPanel()));document.body.append(this.dialog);
+    // Not modal (v0.9.159): the day behind stays usable; note-window.js moves and resizes it.
+    this.dialog.show();this.window=Stage2NoteWindow.attach(this.dialog,header,this.place);
     if(!matchMedia('(max-width:650px)').matches&&(()=>{try{return localStorage.getItem('pos:activity-notes-panel')==='1';}catch{return false;}})())this.toggleNotes(true,false);
-    this.dialog.oncancel=event=>{event.preventDefault();this.attempt(()=>this.close());};
+    // Escape in the window closes it, as when it was modal; Escape in the day is the day's.
+    this.dialog.addEventListener('keydown',event=>{if(event.key!=='Escape'||event.defaultPrevented||event.isComposing)return;event.preventDefault();event.stopPropagation();this.attempt(()=>this.close());});
     this.selectListener=()=>{const selection=window.getSelection();if(selection?.rangeCount&&this.editor.contains(selection.anchorNode)&&this.editor.contains(selection.focusNode))this.range=selection.getRangeAt(0).cloneRange();};document.addEventListener('selectionchange',this.selectListener);
     this.unloadListener=event=>{this.attempt(()=>this.save());if(this.dirty||this.repository.pending){event.preventDefault();event.returnValue='';}};window.addEventListener('beforeunload',this.unloadListener);
     this.visibilityListener=()=>{if(document.visibilityState==='hidden')this.attempt(()=>this.save());};document.addEventListener('visibilitychange',this.visibilityListener);
-    this.unsubscribe=this.repository.subscribe((store,change)=>this.status(!Array.isArray(change?.changed)||change.changed.includes(this.key)));this.unsubscribeSync=stage2Sync?.subscribe(()=>this.status(false));this.status();this.editor.focus();
+    this.unsubscribe=this.repository.subscribe((store,change)=>this.status(!Array.isArray(change?.changed)||change.changed.includes(this.key)));this.unsubscribeSync=stage2Sync?.subscribe(()=>this.status(false));this.status();this.editor.focus({preventScroll:true});Stage2NoteWindow.reveal(this.id);
+  }
+  // Which entry this is. The day can change it while the window is open: its activity, its time, its day.
+  heading({key,row}){
+    const node=PeriodReview.taxonomy({taxonomy:this.repository.read('taxonomy')}).map.get(row.activityId),label=node?.path.join(' › ')||row.activityId;
+    this.person=node?.bucket==='rel'?node:null;
+    this.about.textContent=label+' · '+key.slice(4)+(row.startTime?' · '+row.startTime:'');
+    this.personLine.hidden=!this.person;this.personLine.textContent=this.person?'Kept with this entry and in '+this.person.label+'’s dated notes.':'';
+    this.editor?.setAttribute('data-todo-place',key+'|#'+this.id+'/longNote');
   }
   // A calendar event's details (v0.9.153), above the notes and read-only, as the calendar last said them
   // (Spirit keeps them on the entry): where to join, where, who, and the invite's text. They are the
@@ -166,10 +185,13 @@ class ActivityNoteEditor {
     this.discard.hidden=!this.dirty&&!this.repository.error;
     if(this.saving||!check)return;
     if(this.repository.info().id===this.workspace&&this.checkedRef!==undefined&&this.repository.ref(this.key)===this.checkedRef&&this.checkedExpected===this.expected)return;
-    try{this.sameWorkspace();const current=ActivityNotes.locate(this.repository,this.id,this.key);this.key=current.key;this.checkedRef=this.repository.ref(this.key);this.checkedExpected=this.expected;const latest=current.row.longNote||null;if(!GraphCodec.equal(latest,this.expected)){
+    try{this.sameWorkspace();const current=ActivityNotes.locate(this.repository,this.id,this.key);this.key=current.key;this.checkedRef=this.repository.ref(this.key);this.checkedExpected=this.expected;this.heading(current);
+      // Removed in the day, then put back (Undo): the writing goes on, and what was not saved is saved.
+      if(this.lost){this.lost=false;this.notice.textContent='';delete this.notice.dataset.error;if(this.dirty)this.changed();}
+      const latest=current.row.longNote||null;if(!GraphCodec.equal(latest,this.expected)){
       if(this.dirty){this.notice.textContent='These long notes changed elsewhere. Your draft is still here. Download it, then load the saved version.';this.notice.dataset.error='true';this.loadSaved.hidden=false;}
       else{this.load(latest);this.notice.textContent='Loaded updated notes from this activity.';this.loadSaved.hidden=true;}
-    }else this.loadSaved.hidden=true;}catch(error){this.notice.textContent=error.message;this.notice.dataset.error='true';}
+    }else this.loadSaved.hidden=true;}catch(error){this.lost=true;this.notice.textContent=error.message;this.notice.dataset.error='true';}
   }
   exec(command,value=null){
     const scroller=this.editor.closest('.an-body'),scroll=scroller.scrollTop,target=this.range&&this.editor.contains(this.range.commonAncestorContainer)?this.range.cloneRange():null;
@@ -182,12 +204,22 @@ class ActivityNoteEditor {
     this.dispose();
   }
   dispose(){
-    this.closed=true;stage2Session?.set('activity',null);clearTimeout(this.timer);this.unsubscribe?.();this.unsubscribeSync?.();document.removeEventListener('selectionchange',this.selectListener);document.removeEventListener('visibilitychange',this.visibilityListener);window.removeEventListener('beforeunload',this.unloadListener);this.dialog.close();this.dialog.remove();activityNoteOpen=null;
-    window.dispatchEvent(new CustomEvent('pos:remote-applied'));if(periodReviewOpen)periodReviewOpen.renderSupport();setTimeout(()=>window.PersonalOSWriting?.check(),0);
+    this.closed=true;this.window?.detach();stage2Session?.set('activity',null);clearTimeout(this.timer);this.unsubscribe?.();this.unsubscribeSync?.();document.removeEventListener('selectionchange',this.selectListener);document.removeEventListener('visibilitychange',this.visibilityListener);window.removeEventListener('beforeunload',this.unloadListener);this.dialog.close();this.dialog.remove();activityNoteOpen=null;
+    if(periodReviewOpen)periodReviewOpen.renderSupport();setTimeout(()=>window.PersonalOSWriting?.check(),0);
   }
 }
 let activityNoteOpen=null;
-function stage2OpenActivityNotes(id){if(activityNoteOpen){activityNoteOpen.editor.focus();return;}const editor=new ActivityNoteEditor(id);try{editor.open();activityNoteOpen=editor;if(!stage2Session?.restoring)stage2Session?.rememberActivity(editor);}catch(error){editor.dialog?.remove();alert(error.message);}}
+/* One window (v0.9.159): another entry's ⤢ saves what is written and takes the window over, where it is. When the
+   save is refused, the writing stays and says why. */
+function stage2OpenActivityNotes(id){
+ let place=null;const open=activityNoteOpen;
+ if(open){
+  if(open.id===id){open.editor.focus();return;}
+  try{ActivityNotes.locate(stage2Repository,id);}catch(error){alert(error.message);return;}
+  open.attempt(()=>open.save());if(open.dirty){open.editor.focus();return;}
+  place=open.window?.place();open.dispose();
+ }
+ const editor=new ActivityNoteEditor(id,place);try{editor.open();activityNoteOpen=editor;if(!stage2Session?.restoring)stage2Session?.rememberActivity(editor);}catch(error){editor.window?.detach();editor.dialog?.remove();alert(error.message);}}
 /* On the row it is a small ⤢ at the end of the note line (v0.9.127), solid when long notes are written. On a
    person's row (Relationships) it is where the notes about them are written, and red until something is
    (v0.9.131, in place of the 📝 that said "Notes needed"); a note written with the 📝 before counts. */

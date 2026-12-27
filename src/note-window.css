@@ -1,0 +1,26 @@
+/* The long notes' window (note-window.js, v0.9.159): over the day and its header, under what the day opens
+   (popovers, the green line, Undo) and under Spirit's window. */
+.period-review.an-window{position:fixed;inset:0;z-index:11000;overscroll-behavior:auto}
+.an-window{box-shadow:0 0 0 1px var(--border2),0 18px 50px rgba(0,0,0,.28)}
+.an-window>.pr-title{cursor:move;user-select:none;-webkit-user-select:none;touch-action:none}
+.an-window[data-dragging]{user-select:none;-webkit-user-select:none}
+.an-grip{position:absolute;z-index:4;touch-action:none}
+.an-grip[data-edge=n],.an-grip[data-edge=s]{left:14px;right:14px;height:6px;cursor:ns-resize}
+.an-grip[data-edge=e],.an-grip[data-edge=w]{top:14px;bottom:14px;width:6px;cursor:ew-resize}
+.an-grip[data-edge*=n]{top:0}.an-grip[data-edge*=s]{bottom:0}.an-grip[data-edge*=e]{right:0}.an-grip[data-edge*=w]{left:0}
+.an-grip[data-edge=ne],.an-grip[data-edge=nw],.an-grip[data-edge=se],.an-grip[data-edge=sw]{width:16px;height:16px}
+.an-grip[data-edge=nw],.an-grip[data-edge=se]{cursor:nwse-resize}.an-grip[data-edge=ne],.an-grip[data-edge=sw]{cursor:nesw-resize}
+.an-grab{display:none}
+/* Small: one line of tools that scrolls sideways, and the Notes panel over the writing, so the writing keeps the room. */
+.an-window[data-narrow]>.pr-toolbar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:6px 10px}
+.an-window[data-narrow]>.pr-toolbar::-webkit-scrollbar{display:none}
+.an-window[data-narrow]>.pr-toolbar button{flex:none}
+.an-window[data-narrow] .an-body{padding:8px 14px 20px}
+.an-window[data-narrow] .an-notes{position:absolute;inset:0;border-left:0;background:var(--bg);padding:0 14px 20px}
+.an-window[data-mode=sheet]{border-radius:14px 14px 0 0;border-width:1px 0 0;box-shadow:0 -10px 30px rgba(0,0,0,.22)}
+.an-window[data-mode=sheet] .an-grip{display:none}
+.an-window[data-mode=sheet] .an-grab{display:block;flex:none;height:20px;touch-action:none;cursor:ns-resize}
+.an-window[data-mode=sheet] .an-grab::before{content:'';display:block;width:40px;height:5px;margin:8px auto 0;border-radius:3px;background:var(--border2)}
+.an-window[data-mode=sheet]>.pr-title{padding-top:2px;cursor:ns-resize}
+/* The day can be scrolled until its last line is above the sheet. */
+html[data-pos-note-sheet] #pos-panel-daily>#root{padding-bottom:calc(20px + var(--pos-note-sheet))}

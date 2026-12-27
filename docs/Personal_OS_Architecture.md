@@ -1356,6 +1356,22 @@ A device says which voice, speed, read-back, code word and time zone it uses and
 
 Tests: `tests/voice-cloud.mjs`, `tests/voice-share-browser.cjs`. The container itself is built by Google Cloud and has not been built in a test.
 
+### 11.59 The long notes in a window over the day (v0.9.159, no migration)
+
+The owner's ask of 2026-12-27: with an entry's text editor open, move it around, resize it, and create new entries.
+
+**Premises.**
+
+1. *Modality was the block, not size.* The editor was a modal dialog: the browser makes everything behind one inert. Smaller but modal, it would still have allowed nothing. It is now opened with `show()`, not `showModal()`.
+2. *An editor over a live day must survive the day.* Each save reads the entry afresh and changes only its notes, so edits of the day pass through. Undo does not: Ctrl+Z puts back a whole day as it was. The editor used to empty that history on opening and closing; it now writes each saved note into the copies (`pos:notes-saved`, `ActivityNotes.carry`), so the history lives and never takes writing away. A person's log has its own undo, which starts over when their note is saved.
+3. *What is hidden under the window is not a target.* A drag in the day finds no interstice under it, and an entry let go on it goes nowhere (a browser would drop its text into the writing).
+
+**The owner's choices.** The window itself moves and resizes; another entry's ⤢ saves and takes the same window over; it opens large each time, as before; on a phone, a sheet from the bottom.
+
+**Decided in building.** The header drags, edges and corners resize (340 by 240 px at least, the header always within reach). The place lasts from entry to entry and is forgotten on closing. Under 760 px wide the tools are one line that scrolls and the Notes panel covers the writing. The sheet opens at 60% of the screen, its top edge or header sets the height, the day scrolls clear of it, and while the keyboard is up for a field in the day it steps down to its title. The heading follows the entry's activity, time and day. An entry removed while written about keeps its writing in the window, saved if the entry is put back. Escape closes from inside the window only.
+
+`src/note-window.js`, `src/note-window.css`, `src/activity-notes.js`. Test: `tests/note-window-browser.cjs` (laptop and phone; the keyboard is simulated, no iPhone has been tried).
+
 ## 12. Interface
 
 ### 12.1 Design system

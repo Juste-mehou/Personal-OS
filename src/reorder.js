@@ -24,7 +24,7 @@ function Stage2ReorderHandle({entry,entries,onReorder,dateKey}) {
     if(gesture.current!==active)return;
     if(active.moved) {
       const pane=document.getElementById('pos-panel-daily'),bounds=pane?.getBoundingClientRect();
-      const top=bounds?.top||document.getElementById('stage2-status')?.getBoundingClientRect().bottom||0,bottom=bounds?.bottom||window.innerHeight;
+      const top=bounds?.top||document.getElementById('stage2-status')?.getBoundingClientRect().bottom||0,bottom=Stage2NoteWindow.floor(bounds?.bottom||window.innerHeight);
       const delta=active.y<top+45?-9:active.y>bottom-60?9:0;
       if(delta) {(pane||window).scrollBy(0,delta);targetAt(active);}
     }
