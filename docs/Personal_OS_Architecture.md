@@ -1337,6 +1337,8 @@ Dashes and parentheses are read as commas (`marks` in `src/speech.js`), the owne
 
 **Measured** on synthetic speech, 34 voices with several accents, clean, quiet and noisy, Whisper base (English): "done" and "read again" 56 of 68 before, 68 of 68 after (2 of them asked back); ratings 168 of 204 before, 198 after (9 asked back). None of 80 other phrases ended an answer; 5 of 80 were taken for a rating. The pitch check kept 459 of 459 words and none of 120 synthetic breaths. The app uses the multilingual Whisper base, and nobody's real voice or iPhone has been measured. Limits are in `voiceVerdict`.
 
+**Said twice** (v0.9.158): "Good, good." was written rightly and refused, since a rating had to be the word once, by the words and by the scores alike. A word repeated is that word (`voiceOnce`), over the answer too; two different ratings are still neither.
+
 Tests: `tests/voice-listen-browser.cjs` (also on the Cards page), `tests/kernel-voice.mjs`, `tests/voice-keep-browser.cjs`, `tests/voice-share-browser.cjs`.
 
 ### 11.58 The speech made in the cloud (v0.9.157, migration 052)

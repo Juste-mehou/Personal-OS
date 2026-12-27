@@ -53,7 +53,7 @@ const DECK=['#separator:tab','#notetype:Cloze','#deck:Bio','The {{c1::mitochondr
   assert.ok(!(await t.said()).some(x=>/catch that|Good\?/.test(x)),'nothing was said about the rest');
   await t.stage('answer');await t.speak('Done.');await t.reading();const n=(await t.said()).length;await t.over('Read again.');await page.waitForFunction(n=>__spoken.length>n,n);await t.reading();
   assert.equal((await t.said()).at(-1),(await t.said()).at(-2),'"read again" over the answer: from its start');assert.equal((await t.card()).done,1);
-  await t.over('Hard.');await t.done(2);
+  await t.over('Hard, hard.');await t.done(2);
   console.log(`PASS while the answer is read: "good" stops it and rates (${took} ms), "read again" starts it over, other words do nothing`);
 
   /* (2) A breath. */
@@ -67,6 +67,7 @@ const DECK=['#separator:tab','#notetype:Cloze','#deck:Bio','The {{c1::mitochondr
   await t.speak('Dome.');await t.stage('confirm');assert.equal((await t.said()).at(-1),'Done?');await t.speak('No.');await t.stage('answer');assert.equal((await t.card()).side,'front','no: go on thinking');
   await t.speak('Dome.');await page.waitForTimeout(500);assert.equal((await t.st()).stage,'answer','asked once on a card while thinking');
   await t.speak('Done.');await t.stage('rate');
+  await t.speak('Hard, good.');await page.waitForTimeout(500);assert.equal((await t.card()).done,2,'two different ratings are neither');
   await t.speak('Goot.');await t.stage('confirm');assert.equal((await t.said()).at(-1),'Good?');assert.equal(await tab.locator('.vr-status').textContent(),'Good? Say yes or no.');
   await t.speak('Yes.');await t.done(3);
   await t.stage('answer');await t.speak('Dome.');await t.stage('confirm');await t.speak('Yeah, done.');await t.stage('rate');assert.equal((await t.card()).side,'back');
@@ -87,7 +88,9 @@ const DECK=['#separator:tab','#notetype:Cloze','#deck:Bio','The {{c1::mitochondr
   await says({word:'yes',score:-.3,free:null,silence:.1,text:'yes'});await t.done(1);await t.stage('answer');
   await says({word:'done',score:-14,free:-2,silence:.1,text:'The ribosome, done.'});await t.stage('rate');
   await says({word:'again',score:-9,free:-4,silence:.95,text:'(sighs)'});await t.page.waitForTimeout(400);assert.equal((await t.st()).stage,'rate');assert.equal((await t.card()).done,1);
+  await says({word:'good',score:-9,free:-1,silence:.1,text:'Good, good.'});await t.done(2);
+  await t.stage('answer');await t.page.evaluate(()=>{window.__long=true;});await says({word:'done',score:-9,free:-1,silence:.1,text:'Done, done.'});await t.stage('rate',20000);
   assert.deepEqual(t.errors,[]);await t.ctx.close();
-  console.log('PASS with this device\'s Whisper: sure acts, close asks, a sentence ending in "done" still ends the answer, a sigh does nothing');
+  console.log('PASS with this device\'s Whisper: sure acts, close asks, a sentence ending in "done" still ends the answer, "Good, good" is good, a sigh does nothing');
  }finally{await browser.close();}
 })().catch(e=>{console.error('FAIL voice-listen:',e.message);process.exit(1);});

@@ -1,6 +1,6 @@
 // Review by voice, the pure parts (src/kernel/voice.js): what is said for a card, the check, the ratings and
 // commands, the code word, and where speech starts and stops.
-import {voicePlain,voiceCard,voiceWords,voiceAlike,voiceMatch,voiceCommand,voiceEnd,voiceCodeHeard,voiceSegmenter,voiceResample,voiceBack,voicePhrases,voicePlan,VOICE_VERDICTS,voiceClipPack,voiceClipUnpack, voiceReadAgain, voiceBounds, voiceClipInfo, voiceVoiced, voiceChoices, voiceVerdict, voiceNearly, voiceSpoken } from '../src/kernel/voice.js';
+import {voicePlain,voiceCard,voiceWords,voiceAlike,voiceMatch,voiceCommand,voiceEnd,voiceCodeHeard,voiceSegmenter,voiceResample,voiceBack,voicePhrases,voicePlan,VOICE_VERDICTS,voiceClipPack,voiceClipUnpack, voiceReadAgain, voiceBounds, voiceClipInfo, voiceVoiced, voiceChoices, voiceVerdict, voiceNearly, voiceSpoken, voiceOnce } from '../src/kernel/voice.js';
 import {ankiTiming} from '../src/kernel/anki.js';
 const results=[];const check=(name,ok,detail='')=>{results.push(!!ok);if(!ok||process.env.VERBOSE)console.log((ok?'PASS ':'FAIL ')+name+(ok?'':'\n  '+detail));};
 const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b),show=x=>JSON.stringify(x);
@@ -158,6 +158,8 @@ check('a picture alone asks to look; words, or a hint, are said',eq(['{{c1::donk
  const clip=voiceClipPack(Int16Array.from(a,x=>Math.round(x*32767)),R);check('a clip says its rate and length without being unpacked',eq(voiceClipInfo(clip),{rate:R,samples:a.length})&&voiceClipInfo(clip.slice(0,50))===null);}
 
 const failed=results.filter(x=>!x).length;
+// Said twice (v0.9.158): the word itself; two different ones are neither.
+check('a word said twice or more is that word',eq(['Good, good.','Good. Good. Good.','um, hard hard','Again, again.','Easy easy please','Good good good good good good','stop stop'].map(x=>voiceCommand(x)).map(c=>c&&(c.value||c.kind)),[3,3,2,1,4,3,'stop'])&&eq(['Hard, good.','Good, no, hard.','a good good question','good for good'].map(x=>voiceCommand(x)),[null,null,null,null])&&voiceNearly('Goot, goot.',['good'])==='good'&&eq(voiceOnce(['a','b','a','b']),['a','b']));
 // Listening for a few words (v0.9.156): a word said over the reading rises above it; the reading's own level does not.
 {const R=16000,w=ms=>Math.round(R*ms/1000),mix=(n,f)=>Float32Array.from({length:n},(_,i)=>f(i)),room=()=>(Math.random()-.5)*.002;
  const word=(i,at,a=.2)=>i>w(at)&&i<w(at+400)?a*Math.sin(2*Math.PI*180*i/R):0,run=(f,ms=3000)=>{const s=voiceSegmenter();s.silenceMs=400;s.over=true;const x=mix(w(ms),f),out=[];for(let i=0;i<x.length;i+=1365)out.push(...s.push(x.slice(i,i+1365),R));return out.length;};

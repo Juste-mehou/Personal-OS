@@ -153,7 +153,7 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
  const ofWord=(w,stage)=>w==='yes'||w==='no'?{kind:w}:codes().includes(w)?{kind:'done'}:K().voiceCommand(w,stage==='image'?['stop']:COMMANDS);
  function ofText(text,stage){const k=K();
   if(stage==='answer')return heardCode(text)?{act:{kind:'done'}}:k.voiceReadAgain(text)?{act:{kind:'repeat'}}:{ask:k.voiceNearly(text,[settings().code])};
-  if(stage==='confirm'){const w=k.voiceWords(text),yes=/^(yes|yeah|yep|yup|yea|sure|correct|right)$/,no=/^(no|nope|nah)$/;
+  if(stage==='confirm'){const w=k.voiceOnce(k.voiceWords(text)),yes=/^(yes|yeah|yep|yup|yea|sure|correct|right)$/,no=/^(no|nope|nah)$/;
    if(w.length&&w.length<4){if(yes.test(w[0])||yes.test(w.at(-1)))return {act:{kind:'yes'}};if(no.test(w[0])||no.test(w.at(-1)))return {act:{kind:'no'}};}
    if(run?.asking==='answer')return heardCode(text)?{act:{kind:'done'}}:{};}
   const act=k.voiceCommand(text,stage==='image'?['stop']:COMMANDS);if(act)return {act};
@@ -170,8 +170,11 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
   if(!spot||audio.length>16000*(WAITS[stage]||2.5)+8000)return write(r,audio).then(t=>{const text=K().voiceSpoken(t);return text?own_(text,{text,...ofText(text,stage)},over):{text:''};});
   return turn(r,async()=>{const out=await spot(audio,{words:K().voiceChoices(stage==='confirm'&&r.asking==='answer'?'code':stage,codes()),sure:K().VOICE_SURE,maxTokens:stage==='answer'?24:12}),v=K().voiceVerdict(out),text=K().voiceSpoken(out.text);
    if(v.kind==='sure')return own_(v.word,{text:v.word,act:ofWord(v.word,stage)},over);
-   if(over)return {text:''};
-   const t=text?ofText(text,stage):{};if(t.act&&!(K().voiceWords(text).length===1&&LIKE.has(K().voiceWords(text)[0])))return {text,...t};
+   /* "Good, good" (v0.9.158): the scores are for the word said once, what it writes shows it said twice. Over the
+      answer that counts too, and nothing else it writes does. */
+   const said=K().voiceWords(text),once=K().voiceOnce(said),t=text?ofText(text,stage):{};
+   if(over)return t.act&&once.length<said.length&&once.length===1?own_(once[0],{text,act:t.act},over):{text:''};
+   if(t.act&&!(once.length===1&&LIKE.has(once[0])))return {text,...t};
    if(v.kind==='ask'){if(stage==='confirm'&&(v.word==='yes'||v.word==='no'))return {text:v.word,act:{kind:v.word}};if(stage!=='image')return {text,ask:v.word};}
    return {text,ask:t.act?wordOf(t.act):null};},{text:''});}
  const wordOf=act=>act.kind==='rate'?RATES[act.value-1]:act.kind==='repeat'?'read again':null;
