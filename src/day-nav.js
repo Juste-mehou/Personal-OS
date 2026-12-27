@@ -10,7 +10,7 @@ const Stage2DayNav={
  key(event,go){if(event.defaultPrevented||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return false;
   if(event.key!=='ArrowLeft'&&event.key!=='ArrowRight')return false;
   if(this.busy(event.target)||this.busy(document.activeElement))return false;
-  if(document.querySelector('dialog[open],[aria-modal=true]'))return false;
+  if(document.querySelector('dialog[open]:not(.an-window),[aria-modal=true]'))return false;
   event.preventDefault();go(event.key==='ArrowRight'?1:-1);return true;},
  /* A swipe: mostly sideways, at least 60 px, within 1.2 s, one finger. Left is the next day, right the day before. */
  swipe(start,end){if(!start||!end)return 0;const dx=end.x-start.x,dy=end.y-start.y,dt=end.t-start.t;

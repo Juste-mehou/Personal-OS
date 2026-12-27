@@ -45,7 +45,7 @@ const Stage2Split=window.Stage2Split={
     in the 4 px between two rows, that one. {index: how many of the day's entries are above it, before: the id of the
     entry under it (null below the last), row and cls: the entry under it ('above') or the last ('below'), prev: the
     row over it (null above the first)}. Null on an empty day, or away from the list (beside it, or well above or below it). */
- gapAt(date,x,y){const ids=this.log(date).map(e=>e.id),rows=[];
+ gapAt(date,x,y){if(Stage2NoteWindow.covers(x,y))return null;const ids=this.log(date).map(e=>e.id),rows=[];
   for(const id of ids){const el=document.getElementById('entryrow-'+id);if(el)rows.push({id,el,r:el.getBoundingClientRect()});}
   if(!rows.length)return null;const first=rows[0].r,last=rows.at(-1).r;
   if(x<first.left-28||x>first.right+8||y<first.top-16||y>last.bottom+16)return null;
@@ -90,7 +90,7 @@ const Stage2Split=window.Stage2Split={
  listOver(ev,date,dragged){if(!dragged)return;ev.preventDefault();const row=ev.target.closest?.('[id^="entryrow-"]')||null;
   this.over({row,hostId:row?row.id.slice('entryrow-'.length):null,date,dragged,x:ev.clientX,y:ev.clientY});},
  /* dragleave also fires when crossing into a child element (with no related element in Chrome): only leave when the pointer is really outside the list. */
- listLeave(ev){const r=ev.currentTarget.getBoundingClientRect(),x=ev.clientX,y=ev.clientY;if(x<r.left||x>=r.right||y<r.top||y>=r.bottom)this.leave();},
+ listLeave(ev){const r=ev.currentTarget.getBoundingClientRect(),x=ev.clientX,y=ev.clientY;if(x<r.left||x>=r.right||y<r.top||y>=r.bottom||Stage2NoteWindow.covers(x,y))this.leave();},
  /* For what is dragged in from elsewhere (a Spirit suggestion, v0.9.110): where it would go inside the entry it is
     held on ({hostId, offset}), or null; take() also ends the hold, as drop() does, but applies nothing. */
  held(){const d=this.drag;return d.armed&&d.offset!=null?{hostId:d.hostId,offset:d.offset}:null;},

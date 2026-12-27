@@ -35,7 +35,7 @@ const SpiritDrop={
     (null: at the end), and line, where its line goes ({row, cls: 'above' or 'below'}; Stage2Split.gapAt, the
     interstice nearest the pointer, v0.9.142). Null: not over the day's list. */
  targetAt(a){const ids=(stage2Repository.read('log:'+a.date)||[]).map(e=>e.id),rows=ids.map(id=>document.getElementById('entryrow-'+id)).filter(Boolean);
-  const hit=document.elementFromPoint(a.x,a.y);if(!hit||hit.closest('section.sp-day'))return null;
+  const hit=document.elementFromPoint(a.x,a.y);if(!hit||hit.closest('section.sp-day,.an-window'))return null;
   const row=hit.closest('[id^="entryrow-"]'),on=row&&rows.includes(row)?row:null;
   if(!on){const pane=document.getElementById('pos-panel-daily')?.getBoundingClientRect(),inPane=!pane||a.x>=pane.left&&a.x<=pane.right&&a.y>=pane.top&&a.y<=pane.bottom;
    if(!inPane)return null;if(!rows.length)return ids.length?null:{kind:'end',row:null,before:null,line:null};
@@ -64,7 +64,7 @@ const SpiritDrop={
   if(a.ghost){a.ghost.dataset.state=state;a.line.textContent=text;}a.marked?.classList.toggle('is-refused',state==='no');},
  /* Every frame: scroll the day near the edges of its pane, and notice when holding on an entry starts the split. */
  tick(a){if(this.active!==a)return;
-  if(a.moved){const pane=document.getElementById('pos-panel-daily'),b=pane?.getBoundingClientRect(),top=Math.max(0,b?.top??0),bottom=Math.min(innerHeight,b?.bottom??innerHeight),edge=48;
+  if(a.moved){const pane=document.getElementById('pos-panel-daily'),b=pane?.getBoundingClientRect(),top=Math.max(0,b?.top??0),bottom=Stage2NoteWindow.floor(Math.min(innerHeight,b?.bottom??innerHeight)),edge=48;
    const d=a.y<top+edge?-Math.ceil((top+edge-a.y)/4):a.y>bottom-edge?Math.ceil((a.y-bottom+edge)/4):0;
    const before=pane?pane.scrollTop:scrollY;if(d)(pane||window).scrollBy(0,Math.max(-14,Math.min(14,d)));
    const d0=Stage2Split.drag,hk=d0.armed?d0.hostId+':'+d0.offset:'';
