@@ -171,6 +171,11 @@ const VOICE_PHRASES = [
 const VOICE_LEAD = new Set(['um', 'uh', 'er', 'erm', 'hmm', 'so', 'okay', 'ok', 'well', 'its', "it's", 'that', "that's", 'i', 'say', "i'd", 'its', 'like', 'oh', 'please']);
 // Which rating or command a piece of speech is, among those `allowed` (kinds: 'rate', 'repeat', 'more',
 // 'previous', 'stop', 'pass'), or null. Only short pieces count: a sentence is an answer, not a command.
+// A word said twice or more, "Good, good." (v0.9.158), is that word: Whisper writes both, and the rule wanted it once.
+export function voiceOnce(words) {
+  for (let n = 1; n <= words.length / 2; n++) if (words.length % n === 0 && words.every((x, i) => x === words[i % n])) return words.slice(0, n);
+  return words;
+}
 export function voiceCommand(heard, allowed = ['rate', 'repeat', 'more', 'previous', 'stop']) {
   if (allowed.includes('repeat') && voiceWords(heard).length <= 8 && voiceReadAgain(heard)) return { kind: 'repeat', value: 0 };
   const whole = voiceWords(heard).join(' ');
@@ -178,6 +183,7 @@ export function voiceCommand(heard, allowed = ['rate', 'repeat', 'more', 'previo
   let w = voiceWords(heard);
   while (w.length > 1 && VOICE_LEAD.has(w[0])) w = w.slice(1);
   while (w.length > 1 && ['please', 'thanks', 'thank'].includes(w[w.length - 1])) w = w.slice(0, -1);
+  w = voiceOnce(w);
   if (!w.length || w.length > 4) return null;
   const said = w.join(' ');
   for (const [kind, value, phrases] of VOICE_PHRASES) if (allowed.includes(kind) && phrases.some(p => voiceWords(p).join(' ') === said)) return { kind, value };
@@ -419,7 +425,7 @@ export function voiceVerdict({ word, score, free = null, silence = 0 }) {
 }
 // The same from words alone (a computer's Whisper, which gives no scores): the word itself, or something close to it.
 export function voiceNearly(heard, words) {
-  const w = voiceWords(heard); while (w.length > 1 && VOICE_LEAD.has(w[0])) w.shift();
+  let w = voiceWords(heard); while (w.length > 1 && VOICE_LEAD.has(w[0])) w.shift(); w = voiceOnce(w);
   if (!w.length || w.length > 3) return null;
   let best = null;
   for (const x of words) { const c = voiceWords(x); if (c.length !== w.length || x.length < 4) continue; const s = Math.min(...c.map((y, i) => voiceAlike(w[i], y))); if (s >= 0.6 && s < 1 && (!best || s > best.s)) best = { word: x, s }; }
