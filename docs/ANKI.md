@@ -97,7 +97,7 @@ file or pasted, in Anki's own text format, so the same file also imports in Anki
 - **Editor**: cloze text with a "[…] New cloze" button (Ctrl+Shift+C wraps the selection; Alt
   reuses the number), extra, deck, tags, a preview of every card's front; or an image with masks
   drawn by dragging. Pictures are pasted, dropped or chosen (camera or library on a phone) in both,
-  and show inside the text where they sit (v0.9.161). They are made small when added: at most
+  and show inside the text where they sit (v0.9.161); Text and Extra each have an image button (v0.9.163). They are made small when added: at most
   1600 px wide and 2400 tall, WebP (JPEG in Safari); Cancel keeps nothing. Enter is `<br>`; a text
   nobody changed is saved letter for letter. Saving makes a card for every deletion or mask that has none; cards whose
   deletion was removed are kept and show the whole text, as Anki keeps them.

@@ -98,3 +98,4 @@
 .ak-fields>.ak-occlusion{align-self:flex-start}
 .ak-preview-card img{max-width:100%;max-height:160px;height:auto}.ak-images:empty{display:none}
 @media(max-width:600px){.ak-rich{font-size:16px}.ak-kind small{display:none}}
+.ak-field-head{display:flex;align-items:center;justify-content:space-between;gap:8px}

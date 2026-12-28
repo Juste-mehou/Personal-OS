@@ -55,9 +55,11 @@ async function storage(route){
   await extra.click();await extra.evaluate(async el=>give(el,'paste',[await pic(600,300,false)],{'text/plain':'Copied from Word'}));
   assert.equal(await extra.textContent(),'Copied from Word');assert.equal(await extra.locator('img').count(),0,'a paste with words is words');
   await extra.evaluate(async el=>give(el,'drop',[await pic(600,300,false)]));await extra.locator('img').waitFor();
-  const [chooser]=await Promise.all([page.waitForEvent('filechooser'),d.getByRole('button',{name:'Add image'}).click()]);
+  const [chooser]=await Promise.all([page.waitForEvent('filechooser'),d.getByRole('button',{name:'Add image to Extra'}).click()]);
   const file=Buffer.from(await page.evaluate(async()=>[...new Uint8Array(await (await pic(900,1200,true,'image/jpeg')).arrayBuffer())]));
   await chooser.setFiles({name:'IMG_1.jpg',mimeType:'image/jpeg',buffer:file});await extra.locator('img').nth(1).waitFor();await c.shot('1-cloze');
+  { /* Text's own button puts it in the text, wherever the cursor was. */
+   const [t]=await Promise.all([page.waitForEvent('filechooser'),d.getByRole('button',{name:'Add image to Text'}).click()]);await t.setFiles({name:'IMG_2.jpg',mimeType:'image/jpeg',buffer:file});await text.locator('img').nth(1).waitFor();assert.equal(await extra.locator('img').count(),2);await text.focus();await page.keyboard.press('Control+z');assert.equal(await text.locator('img').count(),1);}
   await d.getByLabel('Text',{exact:true}).focus();await page.keyboard.press('Control+Enter');await d.waitFor({state:'detached'});
   let r=await c.records(),note=Object.values(r).find(x=>x.kind==='cloze'&&/organelle/.test(x.text||''));
   assert.match(note.text,/^This organelle <img src="os-[\w.-]+"> is the \{\{c1::mitochondria\}\}\.$/,note.text);assert.match(note.extra,/^Copied from Word<img src="os-[^"]+"><img src="os-[^"]+">$/,note.extra);
@@ -110,8 +112,9 @@ async function storage(route){
   await p.ctx.setOffline(false);await p.tab.getByRole('button',{name:'Back to decks'}).tap();const pd=await p.add();await pd.getByRole('radio',{name:'Image'}).check();await p.shot('6-phone-add');
   const [pc]=await Promise.all([p.page.waitForEvent('filechooser'),pd.getByRole('button',{name:'Choose image'}).tap()]);await pc.setFiles({name:'photo.jpg',mimeType:'image/jpeg',buffer:file});await pd.locator('.ak-occlusion-edit img').waitFor();
   await pd.locator('.ak-occlusion-edit').scrollIntoViewIfNeeded();await pd.locator('.ak-occlusion-edit').evaluate(el=>{const r=el.querySelector('img').getBoundingClientRect(),at=(x,y)=>new Touch({identifier:1,target:el,clientX:r.left+r.width*x,clientY:r.top+r.height*y});const go=(t,x,y)=>el.dispatchEvent(new TouchEvent(t,{touches:t==='touchend'?[]:[at(x,y)],changedTouches:[at(x,y)],bubbles:true,cancelable:true}));go('touchstart',.2,.2);go('touchmove',.6,.5);go('touchend',.6,.5);});
+  {const [x]=await Promise.all([p.page.waitForEvent('filechooser'),pd.getByRole('button',{name:'Add image to Extra'}).tap()]);await x.setFiles({name:'extra.jpg',mimeType:'image/jpeg',buffer:file});await pd.getByLabel('Extra',{exact:true}).locator('img').waitFor();}
   await p.shot('7-phone-mask');await pd.getByRole('button',{name:'Add',exact:true}).tap();await pd.waitFor({state:'detached'});
-  for(let i=0;i<50&&server.objects.size<5;i++)await p.page.waitForTimeout(100);assert.equal(server.objects.size,5,'the phone sends its own');
+  for(let i=0;i<50&&server.objects.size<6;i++)await p.page.waitForTimeout(100);assert.equal(server.objects.size,6,'the phone sends its own, the one in the extra too');
   console.log('PASS phone: a picture from the library, a part hidden by finger, sent for the laptop');
 
   /* (5) The card is here before its image: it says so, then the image takes its place. */
