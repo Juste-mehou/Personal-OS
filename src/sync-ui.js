@@ -31,7 +31,7 @@ function stage2OpenSync(){
    const label=field('Workspace name','text',stage2Repository.info().label);
    button('Enable cloud sync for this copy',async()=>{if(backupRevision!==stage2Repository.info().revision)throw Error('Download a current local backup before initializing the cloud.');await stage2Sync.seed(label.value.trim()||'Personal OS');});
    const result=await stage2Sync.list();
-   if(result.workspaces.length){paragraph('Available synced workspaces: opening one creates a separate local workspace and preserves the current one.');
+   result.workspaces=result.workspaces.filter(w=>!w.archivedAt);if(result.workspaces.length){paragraph('Available synced workspaces: opening one creates a separate local workspace and preserves the current one.');
     for(const w of result.workspaces){const p=paragraph(w.label);if(w.seeded)button('Open '+w.label,async()=>{await stage2Sync.join(w.id);window.location.reload();});}
    }
   }else{
@@ -47,10 +47,17 @@ function stage2OpenSync(){
    const pending=stage2Repository.differences(context.base).length;paragraph(pending+' local record changes pending.');
    if(pending>1000)paragraph('Automatic sync is paused because more than 1,000 records changed together. Downloading a backup preserves your data but does not clear this pause. To restore a trusted backup, open Data & migration → Upload backup. It opens a separate local copy; it does not overwrite this cloud workspace.');
    button('Sync now',()=>stage2Sync.sync());
-   const others=(await stage2Sync.list()).workspaces.filter(w=>w.seeded&&w.id!==context.state.remoteWorkspaceId);
+   const elsewhere=(await stage2Sync.list()).workspaces.filter(w=>w.seeded&&w.id!==context.state.remoteWorkspaceId),others=elsewhere.filter(w=>!w.archivedAt),backups=elsewhere.filter(w=>w.archivedAt);
+   /* Backups are for a computer: a phone neither opens nor lists them (v0.9.162). */
+   const phone=matchMedia('(pointer:coarse)').matches&&Math.min(screen.width,screen.height)<820;
+   const act=(parent,label,fn)=>{const b=document.createElement('button');b.textContent=label;b.onclick=async()=>{if(busy)return;busy=true;status.textContent='Working…';try{await fn();await render();}catch(error){status.textContent=error.message;}finally{busy=false;}};parent.append(b);};
+   if(backups.length&&!phone){const list=document.createElement('details'),summary=document.createElement('summary');summary.textContent='Backups ('+backups.length+')';list.append(summary);const note=document.createElement('p');note.textContent='Older copies. No device works in them. Download one to keep it on this computer; Data & migration can open the file.';list.append(note);content.append(list);
+    for(const w of backups){const p=document.createElement('p');p.textContent=w.label+(w.lastChangeAt?' · last change '+new Date(w.lastChangeAt).toLocaleString():'');list.append(p);
+     act(list,'Download '+w.label,async()=>Lr(await stage2Sync.backupFile(w.id),'personal-os-backup-'+w.label.replace(/[^\w.-]+/g,'_')+'.zip','application/zip'));act(list,'Use '+w.label+' again',()=>stage2Sync.setBackup(w.id,false));}}
    if(others.length){const list=document.createElement('details'),summary=document.createElement('summary');summary.textContent='Other cloud workspaces ('+others.length+')';list.append(summary);const note=document.createElement('p');note.textContent='Opening one switches this device to it; the current local copy is kept and can be opened again the same way.';list.append(note);content.append(list);
     for(const w of others.sort((a,b)=>String(b.lastChangeAt||'').localeCompare(String(a.lastChangeAt||'')))){const p=document.createElement('p');p.textContent=w.label+(w.lastChangeAt?' · last change '+new Date(w.lastChangeAt).toLocaleString():' · no change recorded yet');list.append(p);
-     const b=document.createElement('button');b.textContent='Open '+w.label;b.onclick=async()=>{if(busy)return;busy=true;status.textContent='Working…';try{if(await stage2Sync.open(w.id))window.location.reload();}catch(error){status.textContent=error.message;}finally{busy=false;}};list.append(b);}}
+     const b=document.createElement('button');b.textContent='Open '+w.label;b.onclick=async()=>{if(busy)return;busy=true;status.textContent='Working…';try{if(await stage2Sync.open(w.id))window.location.reload();}catch(error){status.textContent=error.message;}finally{busy=false;}};list.append(b);
+     if(!phone)act(list,'Make '+w.label+' a backup',async()=>{if(confirm('Make "'+w.label+'" a backup? Any device on it will move to the live workspace. Nothing is deleted.'))await stage2Sync.setBackup(w.id,true);});}}
    for(const savedConflict of context.conflicts){
     const conflict={...savedConflict,local:stage2Repository.accountRows().get(savedConflict.identity)||null};
     const section=document.createElement('section');section.className='sync-conflict';content.append(section);const heading=document.createElement('h3');heading.textContent=JSON.parse(conflict.identity)[0]+' · '+JSON.parse(conflict.identity)[1];section.append(heading);

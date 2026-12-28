@@ -1408,6 +1408,16 @@ The owner's ask of 2026-12-28: paste, copy and drag pictures into image cards an
 
 `src/anki-images.js`, `src/anki.js`. Tests: `tests/anki-images-browser.cjs` (laptop and phone size, storage stood in), `tests/anki-images-policy.mjs`. Not tried: a real iPhone, Safari, the real storage.
 
+### 11.62 A backup is not a place to work (v0.9.162, migration 054)
+
+The owner's report of 2026-12-28: the phone did not update. It had gone from the laptop's cloud workspace to the old one; Spirit's automatic entries there then made the old one look recently used.
+
+**Premises.** (1) "Changed last" does not mean "in use": opening a stale copy makes Spirit write in it, so follow mode (v0.9.102) can point backwards. (2) Which copy is live is a decision, so it is recorded (`workspaces.archived_at`), not guessed. (3) A backup must stay readable and must not be lost.
+
+**The rule.** A device on a backup sends what it had, then opens the live workspace by itself, whatever its settings. A backup is never offered to another device. A computer lists backups under Cloud sync, to download as a file that Data & migration imports, or to use again; a phone does not list them. An app older than this still gets pointed at the live workspace, since the server decides. The last live workspace cannot become a backup.
+
+Test: `tests/backup-workspace-browser.cjs`.
+
 ## 12. Interface
 
 ### 12.1 Design system

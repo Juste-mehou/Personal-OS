@@ -101,6 +101,17 @@ class SyncCoordinator{
  async followIfAsked(){const target=this.elsewhere;if(!target||this.stopped||!(await this.following()))return;this.followed??=new Set();if(this.followed.has(target.id))return;this.followed.add(target.id);
   this.status='Following '+target.label;this.emit();
   setTimeout(async()=>{try{if(await this.open(target.id))window.location.reload();}catch(error){this.error=error;this.status='Could not follow';this.emit();}},0);}
+ /* On a backup (migration 054) no device stays: once what it had is sent (or cannot be), it goes to the live
+    workspace, whatever its follow setting. The local copy is kept. */
+ leaveBackup(){const target=this.archived&&this.elsewhere;if(!target||this.stopped||this.leaving)return false;this.leaving=true;this.status='Opening '+target.label;this.emit();
+  setTimeout(async()=>{try{if(await this.open(target.id))window.location.reload();}catch(error){this.leaving=false;this.error=error;this.status='Could not open '+target.label;this.emit();}},0);return true;}
+ /* A cloud workspace as a file that Data & migration can import, without this device joining it. */
+ async backupFile(remoteWorkspaceId){
+  const registration=await this.rpc('register',{remoteWorkspaceId},{deviceLabel:'Personal OS browser'}),snapshot=await this.rpc('snapshot',{remoteWorkspaceId,epoch:registration.epoch});
+  if(await SyncCoordinator.hash(snapshot.recordsJson)!==snapshot.checksum)throw Error('The backup arrived damaged. Try again.');
+  const rows=new Map(JSON.parse(snapshot.recordsJson).filter(e=>!e.deleted).map(e=>{const row=GraphCodec.local(e.row,remoteWorkspaceId);return[row.key,row];}));
+  return (await Jt(GraphCodec.decode(rows),remoteWorkspaceId,false)).bytes;}
+ async setBackup(remoteWorkspaceId,on){return this.rpc(on?'archive':'unarchive',{remoteWorkspaceId});}
  blocked(context){const blocked=new Set(context.conflicts.map(c=>c.identity));if(!blocked.size)return blocked;let changed=true;while(changed){changed=false;for(const [identity,row] of this.store.accountRows())if(!blocked.has(identity)&&GraphCodec.links(row).some(id=>blocked.has(id))){blocked.add(identity);changed=true;}}return blocked;}
  async download(state,target){
   let cursor=state.cursor;do{
@@ -120,7 +131,7 @@ class SyncCoordinator{
   // Unknown-response retry comes BEFORE pulls or derivation of another command.
   if(context.operation){const receipt=await this.send(context.operation,state);await this.consume(receipt,state,context.operation);context=await this.store.context();state=context.state;}
   const status=await this.rpc('status',state);if(status.epoch!==state.epoch)throw new SyncProblem('The server history changed. Pending local work is retained; export and reconnect.',{fatal:true});
-  this.elsewhere=status.elsewhere||null;this.lastChangeAt=status.lastChangeAt||null;
+  this.elsewhere=status.elsewhere||null;this.lastChangeAt=status.lastChangeAt||null;this.archived=!!status.archived;
   if(status.protocolVersion!==1)throw new SyncProblem('A compatible app update is required to sync.',{fatal:true});
   if(!status.seeded)throw new SyncProblem('Cloud workspace needs initial setup.',{fatal:true});
   state=await this.download(state,status.head);
@@ -144,7 +155,7 @@ class SyncCoordinator{
   await this.store.flush();context=await this.store.context();const pending=this.store.differences(context.base);
   if(!pending.length&&!context.conflicts.length&&!context.operation){await this.store.touch({...context.state,lastCheck:new Date().toISOString()},{clearJournals:true});this.status='Up to date';this.lastCheck=new Date().toISOString();}
   else this.status=context.conflicts.length?'Conflicts need review':'Changes pending';
-  if(this.status==='Up to date'&&this.elsewhere)await this.followIfAsked();
+  if(!this.leaveBackup()&&this.status==='Up to date'&&this.elsewhere)await this.followIfAsked();
   this.attempt=0;this.emit();
  }
  async consume(receipt,state,record){
@@ -160,7 +171,7 @@ class SyncCoordinator{
  async expectBulk(count,reason){await this.store.put('meta',{key:'bulk-allowance',count:Math.max(0,Math.round(count)),reason:String(reason||''),at:new Date().toISOString()});}
  static parts(mutations,{maxCount=1000,maxBytes=1900000}={}){const out=[];let part=[],bytes=0;for(const m of mutations){const size=JSON.stringify(m).length;if(part.length&&(part.length>=maxCount||bytes+size>maxBytes)){out.push(part);part=[];bytes=0;}part.push(m);bytes+=size;}if(part.length)out.push(part);return out;}
  next(){return this.running?this.running.catch(()=>{}).then(()=>this.sync()):this.sync();}
- sync(){if(this.running)return this.running;clearTimeout(this.timer);this.running=this.pass().catch(error=>{this.error=error.localEdit?null:error;this.status=error.localEdit?'Changes pending':error.status===401?'Sign in required':error.fatal?'Sync paused':'Offline or server unavailable';this.emit();if(!error.fatal&&!this.stopped){const delay=error.delay||Math.min(300000,2000*2**this.attempt++)*(0.75+Math.random()/2);this.timer=setTimeout(()=>this.sync(),delay);}throw error;}).finally(()=>{this.running=null;});return this.running;}
+ sync(){if(this.running)return this.running;clearTimeout(this.timer);this.running=this.pass().catch(error=>{if(this.leaveBackup())return;this.error=error.localEdit?null:error;this.status=error.localEdit?'Changes pending':error.status===401?'Sign in required':error.fatal?'Sync paused':'Offline or server unavailable';this.emit();if(!error.fatal&&!this.stopped){const delay=error.delay||Math.min(300000,2000*2**this.attempt++)*(0.75+Math.random()/2);this.timer=setTimeout(()=>this.sync(),delay);}throw error;}).finally(()=>{this.running=null;});return this.running;}
  /* Automatic passes (after a save, every minute, on resume) wait for a quiet moment: nothing typed,
     tapped or scrolled for 1.5 s, and idle time when the browser offers it. Input keeps a pass away for
     at most 10 s, then it runs anyway so continuous typing does not stop syncing. A pass asked for by
