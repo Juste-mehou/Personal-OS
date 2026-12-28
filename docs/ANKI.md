@@ -27,8 +27,10 @@ these records yet; its lookups come later, on top of the same records.
    possible. Migration 046 lets the server accept them (`ankiRecord`, up to 400 KB each).
 5. **Media are bytes, not records.** Images and sounds live in this device's IndexedDB
    (`personal-os-anki-media`) under their Anki file names, filled by the import (only files the
-   notes reference). A device without them shows the text and says the image is not on this
-   device; importing the media export there fills them. A shared bucket is a later step.
+   notes reference) and by the editor. Since v0.9.161 images also travel between the owner's devices
+   through a private bucket (`pos-anki-media`, migration 053, `src/anki-images.js`): one object per
+   image, named by a hash of its name, sent once and taken once, never deleted by itself. Sounds do
+   not travel. A device that lacks an image says so on the card until it comes.
 6. **Nothing is lost on a second import.** Histories unite by review id; the side with the latest
    review keeps the card's state; a note is replaced when Anki's copy is newer.
 
@@ -94,7 +96,10 @@ file or pasted, in Anki's own text format, so the same file also imports in Anki
   up to 20 minutes early when nothing else is left (Anki's learn-ahead).
 - **Editor**: cloze text with a "[…] New cloze" button (Ctrl+Shift+C wraps the selection; Alt
   reuses the number), extra, deck, tags, a preview of every card's front; or an image with masks
-  drawn by dragging. Saving makes a card for every deletion or mask that has none; cards whose
+  drawn by dragging. Pictures are pasted, dropped or chosen (camera or library on a phone) in both,
+  and show inside the text where they sit (v0.9.161). They are made small when added: at most
+  1600 px wide and 2400 tall, WebP (JPEG in Safari); Cancel keeps nothing. Enter is `<br>`; a text
+  nobody changed is saved letter for letter. Saving makes a card for every deletion or mask that has none; cards whose
   deletion was removed are kept and show the whole text, as Anki keeps them.
 - **Deck actions** (⚙ beside each deck, as in Anki): *Rename* (subdecks follow; `::` moves a deck
   under another), *Options* (the preset the deck uses, shared with the decks that use it: limits,
@@ -147,4 +152,4 @@ screen sees the change before the commit lands. Measured: 14 ms per answer on th
 ## Not in this release
 
 Suspend, bury, flags, custom study, statistics, filtered decks, FSRS, MathJax rendering (two
-notes use it; the markup shows as text), typing the answer, cloud sync of media, per-deck options editing beyond the Options dialog, export of the whole collection at once (export is per deck).
+notes use it; the markup shows as text), typing the answer, sync of sounds, per-deck options editing beyond the Options dialog, export of the whole collection at once (export is per deck).

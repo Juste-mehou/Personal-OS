@@ -161,7 +161,7 @@ const Cards=(()=>{
   const d=dialog('Settings',
    row('Account',user?.email||'Signed out',el('button',{type:'button',text:'Change password',disabled:!user,onclick:()=>{d.close();password();}}),el('button',{type:'button',text:'Sign out',onclick:()=>{d.close();signOut();}})),
    row('On your phone','Open this page in Safari, tap Share, then Add to Home Screen. It opens like an app, and the iPhone is less likely to clear what it keeps.'),
-   row('Images and sounds','They stay on the device that imported them. On your other devices, import the same Anki file once: nothing is counted twice.'),
+   row('Images and sounds','They stay on the device where they were added or imported. To have them on another device, export the deck here (⚙ beside it) and import that file there: nothing is counted twice.'),
    row('Who can see your cards','Your cards and the voice made for them sync through a server run by the person who gave you this account, who could read them there. Nobody else can.'),
    PersonalOSVoiceReview.settingsCard(),PersonalOSSpeech.settingsCard(),PersonalOSDictation.settingsCard(),el('p',{class:'cards-quiet',text:'Cards '+document.querySelector('meta[name=cards-build]').content}));}
  function password(){const now=field('Current password','password','current-password'),next=field('New password','password','new-password'),twice=field('New password again','password','new-password');next.input.minLength=10;

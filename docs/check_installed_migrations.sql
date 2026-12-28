@@ -51,6 +51,7 @@ from (values
   ('049 voice clips',             exists(select 1 from storage.buckets where id = 'pos-voice-clips') and exists(select 1 from fn where proname = 'voice_clip_access')),
   ('050 cards accounts',          exists(select 1 from fn where proname = 'voice_clip_room') and exists(select 1 from fn where proname = 'pos_sync_v1' and def like '%cards_only%')),
   ('051 cards sign-up',           exists(select 1 from fn where proname = 'pos_cards_account_v1')),
-  ('052 cloud voice',             exists(select 1 from fn where proname = 'pos_voice_work_v1') and exists(select 1 from fn where proname = 'voice_clip_maker_room'))
+  ('052 cloud voice',             exists(select 1 from fn where proname = 'pos_voice_work_v1') and exists(select 1 from fn where proname = 'voice_clip_maker_room')),
+  ('053 card images',            exists(select 1 from storage.buckets where id = 'pos-anki-media') and exists(select 1 from fn where proname = 'anki_media_access'))
 ) as m(migration, installed)
 order by m.migration;

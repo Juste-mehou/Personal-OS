@@ -1390,6 +1390,24 @@ The owner's report of 2026-12-27: "I said again, or so again, and it didn't regi
 
 Tests: `tests/kernel-voice.mjs` (2,200 phrasings built from small talk and the four ratings), `tests/voice-listen-browser.cjs`. Not measured: the owner's voice and iPhone. The rule starts from what Whisper writes; a word it writes wrongly is another matter (§11.57, the scores).
 
+### 11.61 Images in cards, on every device (v0.9.161, migration 053)
+
+The owner's ask of 2026-12-28: paste, copy and drag pictures into image cards and cloze cards, see them on the phone, and make them smaller so they take little room.
+
+**Premises.**
+
+1. *A note holds an image's name, not its bytes.* Records stay small and sync as before; the bytes need a place every device reaches: a private bucket, as for kept speech (§11.34).
+2. *A name's bytes never change.* Each image added gets a new name, so it is sent once and taken once, and what is missing is a comparison of names. An import that brings another picture under a name already sent is not noticed.
+3. *What cannot be made again is not deleted by itself.* Speech is swept because it can be made again; images never are, even when their note is deleted.
+4. *Shrinking cannot be undone*, so it stops where small labels stay readable.
+5. *The note's text stays Anki's HTML as written.* The box shows `<img>` as pictures and `<br>` as line breaks and gives everything else back letter for letter. It is not a full rich editor: that would rewrite the HTML of every note it opens.
+
+**The owner's choices.** Up to 1600 px wide, about 200 KB; pictures inside the text; on the Cards page images can be added but do not travel.
+
+**Decided in building.** WebP, JPEG where the browser cannot write WebP; a drawing already smaller than its copy stays as it is; photos are always written anew, which drops where they were taken. A paste with words is words (Word adds a picture of the text). Images of old imports over 500 KB travel as a small copy; the device keeps its own. Images due soon go first. Sending stops at 700 MB, to leave room for speech in the free gigabyte. The line under the decks says what is on its way or missing.
+
+`src/anki-images.js`, `src/anki.js`. Tests: `tests/anki-images-browser.cjs` (laptop and phone size, storage stood in), `tests/anki-images-policy.mjs`. Not tried: a real iPhone, Safari, the real storage.
+
 ## 12. Interface
 
 ### 12.1 Design system
