@@ -1,6 +1,6 @@
 // Review by voice, the pure parts (src/kernel/voice.js): what is said for a card, the check, the ratings and
 // commands, the code word, and where speech starts and stops.
-import {voicePlain,voiceCard,voiceWords,voiceAlike,voiceMatch,voiceCommand,voiceEnd,voiceCodeHeard,voiceSegmenter,voiceResample,voiceBack,voicePhrases,voicePlan,VOICE_VERDICTS,voiceClipPack,voiceClipUnpack, voiceReadAgain, voiceBounds, voiceClipInfo, voiceVoiced, voiceChoices, voiceVerdict, voiceNearly, voiceSpoken, voiceOnce } from '../src/kernel/voice.js';
+import {voicePlain,voiceCard,voiceWords,voiceAlike,voiceMatch,voiceCommand,voiceEnd,voiceCodeHeard,voiceSegmenter,voiceResample,voiceBack,voicePhrases,voicePlan,VOICE_VERDICTS,voiceClipPack,voiceClipUnpack, voiceReadAgain, voiceBounds, voiceClipInfo, voiceVoiced, voiceChoices, voiceVerdict, voiceNearly, voiceSpoken, voiceOnce, voiceNamed } from '../src/kernel/voice.js';
 import {ankiTiming} from '../src/kernel/anki.js';
 const results=[];const check=(name,ok,detail='')=>{results.push(!!ok);if(!ok||process.env.VERBOSE)console.log((ok?'PASS ':'FAIL ')+name+(ok?'':'\n  '+detail));};
 const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b),show=x=>JSON.stringify(x);
@@ -159,7 +159,7 @@ check('a picture alone asks to look; words, or a hint, are said',eq(['{{c1::donk
 
 const failed=results.filter(x=>!x).length;
 // Said twice (v0.9.158): the word itself; two different ones are neither.
-check('a word said twice or more is that word',eq(['Good, good.','Good. Good. Good.','um, hard hard','Again, again.','Easy easy please','Good good good good good good','stop stop'].map(x=>voiceCommand(x)).map(c=>c&&(c.value||c.kind)),[3,3,2,1,4,3,'stop'])&&eq(['Hard, good.','Good, no, hard.','a good good question','good for good'].map(x=>voiceCommand(x)),[null,null,null,null])&&voiceNearly('Goot, goot.',['good'])==='good'&&eq(voiceOnce(['a','b','a','b']),['a','b']));
+check('a word said twice or more is that word',eq(['Good, good.','Good. Good. Good.','um, hard hard','Again, again.','Easy easy please','Good good good good good good','stop stop'].map(x=>voiceCommand(x)).map(c=>c&&(c.value||c.kind)),[3,3,2,1,4,3,'stop'])&&eq(['Hard, good.','Good, no, hard.','a good good question'].map(x=>voiceCommand(x)),[null,null,null])&&voiceNearly('Goot, goot.',['good'])==='good'&&eq(voiceOnce(['a','b','a','b']),['a','b']));
 // Listening for a few words (v0.9.156): a word said over the reading rises above it; the reading's own level does not.
 {const R=16000,w=ms=>Math.round(R*ms/1000),mix=(n,f)=>Float32Array.from({length:n},(_,i)=>f(i)),room=()=>(Math.random()-.5)*.002;
  const word=(i,at,a=.2)=>i>w(at)&&i<w(at+400)?a*Math.sin(2*Math.PI*180*i/R):0,run=(f,ms=3000)=>{const s=voiceSegmenter();s.silenceMs=400;s.over=true;const x=mix(w(ms),f),out=[];for(let i=0;i<x.length;i+=1365)out.push(...s.push(x.slice(i,i+1365),R));return out.length;};
@@ -170,7 +170,19 @@ check('a word said twice or more is that word',eq(['Good, good.','Good. Good. Go
  check('a voice repeats itself, a breath does not',eq([voiceVoiced(mix(w(900),i=>room()+word(i,200)),R),voiceVoiced(mix(w(900),()=>(Math.random()-.5)*.3),R),voiceVoiced(new Float32Array(w(900)),R)],[true,false,false]));}
 check('what each step waits for',eq([voiceChoices('answer',['done','final answer']),voiceChoices('rate'),voiceChoices('code',['done'])].map(x=>Object.keys(x).join()),['done,final answer,read again','again,hard,good,easy,read again,more,previous,stop','done,yes,no'])&&eq(voiceChoices('rate').good,[' Good.',' Good',' good']));
 check('sure, asked back, or nothing',eq([{word:'good',score:-.5},{word:'good',score:-3,free:-2,silence:.1},{word:'good',score:-6.5,free:-3,silence:.1},{word:'good',score:-6.5,free:-3,silence:.8},{word:'good',score:-20,free:-3,silence:.1},{word:'good',score:-3},{word:null,score:-Infinity}].map(x=>voiceVerdict(x).kind),['sure','sure','ask','none','none','none','none']));
-check('close to a word, from words alone',eq(['Goot.','Um, gord','Card','Dome','Bad','a good question about it','good'].map(x=>voiceNearly(x,['again','hard','good','easy','done'])),['good','good','hard','done',null,null,null]));
+check('close to a word, from words alone',eq(['Goot.','Um, gord','Card','Dome','Bad','good'].map(x=>voiceNearly(x,['again','hard','good','easy','done'])),['good','good','hard','done',null,null]));
+// 14. One rule for a rating (v0.9.160): which one was named, not the sentence around it. Every small word before and
+// after every rating, alone and in pairs, so a way of saying it is not what decides.
+{const r=x=>{const c=voiceCommand(x);return c?.kind==='rate'?c.value:c?.kind||null;},ask=x=>r(x)?null:voiceNearly(x,['again','hard','good','easy']);
+ const N={again:1,hard:2,good:3,easy:4},pre=['so','and','then','oh','um, so','yeah','okay','well,','I said','I would say',"I'd say","let's say","that's",'that was','it was','this one is','I think','just','maybe','actually','oh man,','I mean'],post=['','please','thank you','I think','I guess','for me','this time',', yeah'];
+ const bad=[];for(const [w,v] of Object.entries(N))for(const a of ['',...pre])for(const b of post){for(const s of [`${a} ${w} ${b}`,`${w}, ${a} ${w} ${b}`,`${a} ${w}, ${w}`]){if(a==='I said'&&w==='again'&&b==='please')continue;if(r(s)!==v)bad.push(s.trim()+' -> '+r(s));}}
+ check('a rating is heard in any small talk ('+4*(pre.length+1)*post.length*3+' ways)',!bad.length,bad.slice(0,12).join(' | '));
+ check('the ways it was refused',eq(['Again, so again.','So, again.','I said again.','No, again.','Pretty good.','That was hard.','Too easy.','Again and again.'].map(r),[1,1,1,1,3,2,4,1]));
+ check('in doubt it is asked, never taken',eq(['Hard, good.','Good, no, hard.','A good question.','No good.','Do it again.'].map(x=>[r(x),ask(x)]),[[null,'good'],[null,'hard'],[null,'good'],[null,'good'],[null,'again']]));
+ check('denied is not named',eq(['Not good.','Not very good.',"It wasn't that hard.",'Not good, hard.','Not easy, but good.'].map(r),[null,null,null,2,3]));
+ check('reading it again is still that',eq(['Read again.','So, read it again.','Say that again.','Can you repeat that?','Say again.'].map(x=>r(x)),['repeat','repeat','repeat',r('Can you repeat that?'),'repeat']));
+ check('nothing named, nothing taken',eq(['So.','Um, well.','The ribosome.','Could be.','For the cell.','This one.','I think so.','What a goodbye.'].map(x=>[r(x),voiceNamed(x)]),Array(8).fill([null,null])));
+ check('"not done" goes on thinking',!voiceCodeHeard("I'm not done")&&!voiceCodeHeard('Not quite done.')&&voiceCodeHeard('So, done.')&&voiceCodeHeard('Not the ribosome, done.'));}
 check('sounds Whisper describes are not words',eq(['(air whooshing)','[BLANK_AUDIO]','Good. (sighs)','*clicks* done','Good.'].map(voiceSpoken),['','','Good.','done','Good.']));
 
 console.log(failed?`FAIL kernel-voice: ${failed} of ${results.length}`:`PASS kernel-voice: ${results.length} checks (card text, the check, ratings and commands, the code word, pauses, what to make ahead, clips between devices, read again, pictures, the silence around a piece)`);

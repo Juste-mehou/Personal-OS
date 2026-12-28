@@ -176,6 +176,35 @@ export function voiceOnce(words) {
   for (let n = 1; n <= words.length / 2; n++) if (words.length % n === 0 && words.every((x, i) => x === words[i % n])) return words.slice(0, n);
   return words;
 }
+// The one rule for a rating (v0.9.160), for every step and however the words come: what counts is which rating was
+// named, not the sentence around it. Before, a phrase had to be on a list, so each new way of saying it was refused
+// ("Again, so again", "yeah, good", "that was hard").
+//   One rating named, and only small talk around it: that rating (sure).
+//   One named among other words, or two different ones: asked back, the last one named ("Good?").
+//   None named, or only denied ("not good"): nothing.
+// Small talk is listed, ratings are four words: a word missing from the list costs a question, never a wrong rating
+// and never silence. Only the rating's own word counts here: "could", "for", "two" mean one only when said alone.
+const VOICE_NAMES = { again: 'again', hard: 'hard', harder: 'hard', difficult: 'hard', good: 'good', easy: 'easy', easily: 'easy' };
+const VOICE_SMALL = new Set(`a an the it its it's this that that's these i i'm i'd i'll me my we let let's lets us you is are was were be been am will would
+  um uh umm uhm er erm hmm hm mm mhm ah oh eh ha huh so okay ok well like yeah yes yep yup no nope nah right alright and or but then now just still once 1 one more time
+  too very really pretty quite fairly super kind kinda sort sorta of bit little somewhat rather actually definitely probably maybe basically honestly simply
+  say said saying rate rated rating mark marked call give put choose pick go going gonna goes want need think thought guess mean meant feel felt had have got get to for as at on with
+  please thanks thank sorry wait man god gosh card number`.split(/\s+/));
+const VOICE_NOT = new Set(['not', 'never', "wasn't", "isn't", "don't", "didn't", "won't", "wouldn't", 'without']);
+const voiceSmall = (w, i, all) => VOICE_SMALL.has(w) && !(w === 'no' && VOICE_NAMES[all[i + 1]] === 'good'); // "no good" is not good
+export function voiceNamed(heard) {
+  const w = voiceWords(String(heard || '').replace(/\ba gain\b/gi, 'again'));
+  if (!w.length || w.length > 14) return null;
+  const names = []; let other = 0;
+  for (let i = 0; i < w.length; i++) {
+    // Denied, up to two small words on ("not very good", "wasn't that hard"): not named, and nothing else either.
+    if (VOICE_NOT.has(w[i])) { let j = i + 1; while (j < w.length && j <= i + 2 && !VOICE_NAMES[w[j]] && voiceSmall(w[j], j, w)) j++; if (VOICE_NAMES[w[j]]) i = j; else other++; continue; }
+    if (Object.hasOwn(VOICE_NAMES, w[i])) names.push(VOICE_NAMES[w[i]]); else if (!voiceSmall(w[i], i, w)) other++;
+  }
+  if (!names.length) return null;
+  return { word: names.at(-1), sure: !other && new Set(names).size === 1 };
+}
+const VOICE_RATES = { again: 1, hard: 2, good: 3, easy: 4 };
 export function voiceCommand(heard, allowed = ['rate', 'repeat', 'more', 'previous', 'stop']) {
   if (allowed.includes('repeat') && voiceWords(heard).length <= 8 && voiceReadAgain(heard)) return { kind: 'repeat', value: 0 };
   const whole = voiceWords(heard).join(' ');
@@ -184,6 +213,8 @@ export function voiceCommand(heard, allowed = ['rate', 'repeat', 'more', 'previo
   while (w.length > 1 && VOICE_LEAD.has(w[0])) w = w.slice(1);
   while (w.length > 1 && ['please', 'thanks', 'thank'].includes(w[w.length - 1])) w = w.slice(0, -1);
   w = voiceOnce(w);
+  const named = allowed.includes('rate') ? voiceNamed(heard) : null;
+  if (named?.sure) return { kind: 'rate', value: VOICE_RATES[named.word] };
   if (!w.length || w.length > 4) return null;
   const said = w.join(' ');
   for (const [kind, value, phrases] of VOICE_PHRASES) if (allowed.includes(kind) && phrases.some(p => voiceWords(p).join(' ') === said)) return { kind, value };
@@ -208,7 +239,9 @@ export function voiceReadAgain(said) {
   const w = voiceWords(String(said || '').replace(/\bre-read\b/gi, 'reread').replace(/\ba gain\b/gi, 'again'));
   while (w.length && VOICE_AFTER.has(w[w.length - 1])) w.pop();
   if (!w.length) return false;
-  const last = w[w.length - 1], before = w.slice(-4, -1);
+  // "I said again", "I'd say again" is the rating, said once more: not a request to say it again (v0.9.160).
+  const told = i => /^(say|said)$/.test(w[i]) && /^(i|i'd|i'll|would|let's|lets)$/.test(w[i - 1] || '');
+  const last = w[w.length - 1], before = w.slice(-4, -1).filter((x, i) => !told(Math.max(0, w.length - 4) + i));
   if (last === 'repeat' || last === 'reread') return w.length === 1 || before.at(-1) === 'please';
   if (/^(that|it|this|question|answer)$/.test(last) && ['repeat', 'reread'].some(x => before.includes(x))) return true;
   return last === 'again' && before.some(x => VOICE_READ.has(x));
@@ -242,7 +275,8 @@ export function voiceCodeHeard(said, code = 'done') {
   if (!c.length) return false;
   const same = (h, x) => x.length <= 4 ? h === x || (VOICE_CODE_SOUNDS[x] || []).includes(h) : voiceAlike(h, x) >= 0.75;
   for (;;) {
-    if (w.length >= c.length && c.every((x, j) => same(w[w.length - c.length + j], x))) return true;
+    // "Not done", "I'm not quite done" is the opposite (v0.9.160).
+    if (w.length >= c.length && c.every((x, j) => same(w[w.length - c.length + j], x))) return !w.slice(0, w.length - c.length).slice(-2).some(x => VOICE_NOT.has(x));
     if (w.length >= 2 && w[w.length - 2] === 'for' && w[w.length - 1] === 'watching') { w.length -= 2; continue; }
     if (!w.length || !VOICE_CODE_AFTER.has(w[w.length - 1])) return false;
     w.pop();
@@ -425,6 +459,7 @@ export function voiceVerdict({ word, score, free = null, silence = 0 }) {
 }
 // The same from words alone (a computer's Whisper, which gives no scores): the word itself, or something close to it.
 export function voiceNearly(heard, words) {
+  const named = voiceReadAgain(heard) ? null : voiceNamed(heard); if (named && !named.sure && words.includes(named.word)) return named.word;
   let w = voiceWords(heard); while (w.length > 1 && VOICE_LEAD.has(w[0])) w.shift(); w = voiceOnce(w);
   if (!w.length || w.length > 3) return null;
   let best = null;
