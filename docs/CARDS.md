@@ -18,7 +18,7 @@ A page of its own with only the Anki part of Personal OS, for a person who has t
 | Not | Schedule, goals, Spirit, companions (so none of the owner's paid AI), calendars, files |
 | Who can read it | The person, and whoever administers the Supabase project. Settings says so |
 
-Images and sounds stay on the device that imported them; import the same Anki file once on each. The scheduler is SM-2, as in the OS: a collection that used FSRS keeps its dates and history, but new intervals are SM-2's. The page must be online to open; once open it works offline.
+Images and sounds stay on the device where they were added or imported (images can be pasted, dropped or chosen since v0.9.161; only the owner's travel between devices, migration 053); to have them on another device, export the deck and import it there. The scheduler is SM-2, as in the OS: a collection that used FSRS keeps its dates and history, but new intervals are SM-2's. The page must be online to open; once open it works offline.
 
 ## What comes over from the OS's Anki, and what does not
 

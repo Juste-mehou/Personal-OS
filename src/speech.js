@@ -627,6 +627,8 @@ const PersonalOSSpeech=window.PersonalOSSpeech=(()=>{
   get reading(){return !!current;},
   /* The last reading: which voice, how many pieces, and for Kokoro how long until the first sound. */
   get last(){return last;},
-  warm,webkit,stopNote,prepare,readyCount,kept,load,planned:texts=>Clips.plan(keysOf(texts).keys()),compact:opts=>Clips.compact(opts),shareDown,shareUp,sharePrune,cloud,get signedIn(){return !!Share.auth();},get modelReady(){return Engine.ready()||!!settings().modelReady;},clipStats:()=>Clips.stats(),sweep:cap=>Clips.sweep(cap),
+  warm,webkit,stopNote,prepare,readyCount,kept,load,planned:texts=>Clips.plan(keysOf(texts).keys()),compact:opts=>Clips.compact(opts),shareDown,shareUp,sharePrune,cloud,get signedIn(){return !!Share.auth();},
+  /* The owner's storage, asked as the signed-in owner; the images of cards use it too (src/anki-images.js, v0.9.161). */
+  server:{auth:()=>Share.auth(),call:(path,init)=>Share.call(path,init),fail:r=>Share.fail(r)},get modelReady(){return Engine.ready()||!!settings().modelReady;},clipStats:()=>Clips.stats(),sweep:cap=>Clips.sweep(cap),
   _test:{Clips,prepared_:prepared,soundOf,clipKey,Share,core,Engine,speakable,sentences,cut,systemVoice,plan,Store,fromCaret,get prepared(){return [...prepared.values()].pop()||null;}}});
 })();
