@@ -53,7 +53,11 @@
       it changes premise 3 for the answer only). Only a sure word counts then, nothing is asked, and a word that
       is in the answer itself does not count (a loudspeaker says it too).
    14. The voice is always Kokoro's (v0.9.156): a card with no recording yet is read on the screen, by eye, and
-      answered and rated as any other. */
+      answered and rated as any other.
+   15. One rule for a rating, in every step (v0.9.160, the owner's ask of 2026-12-27, "draw a rule that you can apply
+      to the whole thing"): what counts is which rating was named, not the sentence around it (voiceNamed). One
+      named: it is taken. Doubt: asked back. The rule is in the kernel and every step asks it; no step has its own
+      list of phrases. */
 const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
  const KEY='pos:voice-review:v1',LAB='pos:voice-review:lab';
  const DEFAULTS={code:'done',readBack:'sentence',language:'en',introduced:false,prep:'auto',breaks:'short'};
@@ -153,8 +157,10 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
  const ofWord=(w,stage)=>w==='yes'||w==='no'?{kind:w}:codes().includes(w)?{kind:'done'}:K().voiceCommand(w,stage==='image'?['stop']:COMMANDS);
  function ofText(text,stage){const k=K();
   if(stage==='answer')return heardCode(text)?{act:{kind:'done'}}:k.voiceReadAgain(text)?{act:{kind:'repeat'}}:{ask:k.voiceNearly(text,[settings().code])};
-  if(stage==='confirm'){const w=k.voiceOnce(k.voiceWords(text)),yes=/^(yes|yeah|yep|yup|yea|sure|correct|right)$/,no=/^(no|nope|nah)$/;
-   if(w.length&&w.length<4){if(yes.test(w[0])||yes.test(w.at(-1)))return {act:{kind:'yes'}};if(no.test(w[0])||no.test(w.at(-1)))return {act:{kind:'no'}};}
+  /* "No, hard" after "Good?" names another rating; "not good" is a no. */
+  if(stage==='confirm'){const n=run?.asking==='answer'?null:k.voiceNamed(text);if(n?.sure)return {act:k.voiceCommand(text,['rate'])};
+   const w=k.voiceOnce(k.voiceWords(text)),yes=/^(yes|yeah|yep|yup|yea|sure|correct|right)$/,no=/^(no|nope|nah)$/;
+   if(w.length&&w.length<4){if(yes.test(w[0])||yes.test(w.at(-1)))return {act:{kind:'yes'}};if(no.test(w[0])||no.test(w.at(-1))||w[0]==='not')return {act:{kind:'no'}};}
    if(run?.asking==='answer')return heardCode(text)?{act:{kind:'done'}}:{};}
   const act=k.voiceCommand(text,stage==='image'?['stop']:COMMANDS);if(act)return {act};
   return stage==='image'?{}:{ask:k.voiceNearly(text,RATES)};}
@@ -167,14 +173,21 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
  function hear(r,audio,over=false){const stage=r.stage==='tell'?'rate':r.stage,d=D();
   if(!K().voiceVoiced(audio,16000))return Promise.resolve({text:''});
   const spot=hooks.spot||(!hooks.transcribe&&d?.spots?.()?d.spot:null);
-  if(!spot||audio.length>16000*(WAITS[stage]||2.5)+8000)return write(r,audio).then(t=>{const text=K().voiceSpoken(t);return text?own_(text,{text,...ofText(text,stage)},over):{text:''};});
+  if(!spot||audio.length>16000*(WAITS[stage]||2.5)+8000)return write(r,audio).then(t=>{const text=K().voiceSpoken(t);const h=ofText(text,stage),n=h.act?.kind==='rate'?K().voiceNamed(text):null;return text?own_(n?.sure?n.word:text,{text,...h},over):{text:''};});
   return turn(r,async()=>{const out=await spot(audio,{words:K().voiceChoices(stage==='confirm'&&r.asking==='answer'?'code':stage,codes()),sure:K().VOICE_SURE,maxTokens:stage==='answer'?24:12}),v=K().voiceVerdict(out),text=K().voiceSpoken(out.text);
-   if(v.kind==='sure')return own_(v.word,{text:v.word,act:ofWord(v.word,stage)},over);
-   /* "Good, good" (v0.9.158): the scores are for the word said once, what it writes shows it said twice. Over the
-      answer that counts too, and nothing else it writes does. */
+   const named=text&&stage!=='answer'?K().voiceNamed(text):null;
+   /* The scores say "good", the words written say "not good" or "so easy": the words are the whole of it. */
+   const other=out.free!=null&&RATES.includes(v.word)&&K().voiceWords(text).length>1&&(named?named.word!==v.word:K().voiceWords(text).includes(v.word));
+   if(v.kind==='sure'&&!other)return own_(v.word,{text:v.word,act:ofWord(v.word,stage)},over);
+   /* The scores are for the word said alone; what it writes shows it in a phrase ("Good, good", "so, again"). Over the
+      answer the same rule holds (premise 15), and nothing in doubt counts. */
    const said=K().voiceWords(text),once=K().voiceOnce(said),t=text?ofText(text,stage):{};
-   if(over)return t.act&&once.length<said.length&&once.length===1?own_(once[0],{text,act:t.act},over):{text:''};
+   if(over){
+    return t.act?.kind==='rate'&&named?.sure?own_(named.word,{text,act:t.act},over):t.act?.kind==='repeat'&&K().voiceReadAgain(text)?own_('read again',{text,act:t.act},over):
+     t.act&&once.length<said.length&&once.length===1?own_(once[0],{text,act:t.act},over):{text:''};}
    if(t.act&&!(once.length===1&&LIKE.has(once[0])))return {text,...t};
+   if(named&&!named.sure&&stage!=='image'&&r.asking!=='answer')return {text,ask:named.word};
+   if(other)return {text};
    if(v.kind==='ask'){if(stage==='confirm'&&(v.word==='yes'||v.word==='no'))return {text:v.word,act:{kind:v.word}};if(stage!=='image')return {text,ask:v.word};}
    return {text,ask:t.act?wordOf(t.act):null};},{text:''});}
  const wordOf=act=>act.kind==='rate'?RATES[act.value-1]:act.kind==='repeat'?'read again':null;
@@ -362,7 +375,7 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
     if(e.text){run.said=e.text;paint();}
     const cmd=h.act;
     /* "Um" before the word (a short pause now cuts it apart) is not a wrong word. */
-    if(!cmd){if(K().voiceWords(e.text).some(w=>!FILLERS.has(w))&&Date.now()-missed>2500){missed=Date.now();await say(say_().missed);if(run)run.reminded=true;}continue;}
+    if(!cmd){if(K().voiceWords(e.text).some(w=>!FILLERS.has(w))&&Date.now()-missed>2500){missed=Date.now();/* Said again over these words, it counts: this is when the owner repeats it (v0.9.160). */await say(say_().missed,{over:true});if(run)run.reminded=true;}continue;}
     if(cmd.kind==='stop'){end();return;}
     if(cmd.kind==='rate'){rate(cmd.value);break;}
     if(cmd.kind==='previous'){own(()=>{if(A().Session.undo())ui()?.render();});break;}

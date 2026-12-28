@@ -1372,6 +1372,24 @@ The owner's ask of 2026-12-27: with an entry's text editor open, move it around,
 
 `src/note-window.js`, `src/note-window.css`, `src/activity-notes.js`. Test: `tests/note-window-browser.cjs` (laptop and phone; the keyboard is simulated, no iPhone has been tried).
 
+### 11.60 One rule for a spoken rating (v0.9.160, no migration)
+
+The owner's report of 2026-12-27: "I said again, or so again, and it didn't register"; and the ask: "draw a rule that you can apply to the whole thing so that I don't have to update this again."
+
+**What was wrong.** A rating had to match a list of phrases, and each fix added one (§11.57 "said twice"). Run through v0.9.159's code: "Again, so again", "and again", "no, again", "yeah, good", "pretty good", "that was hard" were all refused, and "I said again" read the card again. Over the answer the list was shorter still: even "so again" was dropped there, without a word.
+
+**Premises.**
+
+1. *Ratings are a closed set, ways of saying them are open.* Listing the open side never ends. So the four words are what is looked for, and the sentence around them only decides how sure it is.
+2. *The cost of a gap must be small.* Small talk is still a list (`VOICE_SMALL`), but a word missing from it costs a question ("Good?"), not silence and not a wrong rating. After the answer something not understood was already said aloud ("Didn't catch that."), so the question costs nothing more.
+3. *One place.* `voiceNamed` in the kernel; the rating step, "Good?" and the reading of the answer all ask it.
+
+**The rule.** One rating named, with only small talk around it: taken. One among other words, or two different ones: the last is asked back. Denied ("not good", "wasn't that hard"): not named. Over the answer: only the first case counts, still never a word that is in the answer. Words that only sound like a rating ("could", "for", "two") count when said alone, as before.
+
+**Also.** "I said again" and "I'd say again" rate; "say that again" and "read it again" still repeat. "Not done" does not end the answer. When the words written deny or name another rating than the one the scores favour, the words win. "Didn't catch that." can be spoken over: the microphone was deaf during it, which is just when the owner says the word again. This replaces §11.57's "two different ratings are still neither": they are now asked about.
+
+Tests: `tests/kernel-voice.mjs` (2,200 phrasings built from small talk and the four ratings), `tests/voice-listen-browser.cjs`. Not measured: the owner's voice and iPhone. The rule starts from what Whisper writes; a word it writes wrongly is another matter (§11.57, the scores).
+
 ## 12. Interface
 
 ### 12.1 Design system
