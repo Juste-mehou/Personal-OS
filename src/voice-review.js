@@ -1,8 +1,8 @@
 /* Review by voice (v0.9.125; simpler since v0.9.140). In a deck's review, 🎧 Voice turns the review into a
    conversation: the OS reads the card's front (the deletion said as "blank"), waits while the owner thinks,
    for as long as they like, until they say the code word ("done" unless changed, v0.9.155) or tap the screen,
-   reads the answer, then listens for the rating: again, hard, good or easy. Image occlusion cards are said
-   to be image cards and wait for a tap. Taps and keys keep working throughout; the voice follows them.
+   reads the answer, then listens for the rating: again, hard, good or easy. An image card goes the same way
+   (v0.9.164): it is said to be one, and the owner looks instead of listening. Taps and keys keep working throughout; the voice follows them.
 
    Premises (the owner's choices of 2026-12-04, 2026-12-05 and 2026-12-07; docs/Personal_OS_Architecture.md
    §11.25 and §11.40):
@@ -142,7 +142,7 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
     is free and the piece is short (done, a rating, "read again"; thinking aloud waits for its pause as before). What
     it writes is acted on at once only when it is what the step waits for; anything else waits for the pause to end,
     and is then these same words, not written twice. */
- const WAITS={answer:2.2,tell:2,rate:2.5,confirm:2.5,image:2.5};
+ const WAITS={answer:2.2,tell:2,rate:2.5,confirm:2.5};
  function early(audio,rate){const r=run;if(!r||r.speaking&&!r.over||r.asked||r.pending.length||!WAITS[r.stage]||audio.length>WAITS[r.stage]*rate)return;
   const look={step:r.step,stage:r.stage,len:audio.length,used:false};r.early=look;
   look.heard=hear(r,K().voiceResample(audio,rate,16000),!!Mic.seg?.startedOver).then(h=>{
@@ -154,7 +154,7 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
  /* What a step makes of words: what to do (act), or a word it was close to (ask), or neither. A step waits for: the
     code word or "read again"; a rating or a command; yes or no, or the word again; Stop. */
  const RATES=['again','hard','good','easy'],COMMANDS=['rate','repeat','more','previous','stop'];
- const ofWord=(w,stage)=>w==='yes'||w==='no'?{kind:w}:codes().includes(w)?{kind:'done'}:K().voiceCommand(w,stage==='image'?['stop']:COMMANDS);
+ const ofWord=w=>w==='yes'||w==='no'?{kind:w}:codes().includes(w)?{kind:'done'}:K().voiceCommand(w,COMMANDS);
  function ofText(text,stage){const k=K();
   if(stage==='answer')return heardCode(text)?{act:{kind:'done'}}:k.voiceReadAgain(text)?{act:{kind:'repeat'}}:{ask:k.voiceNearly(text,[settings().code])};
   /* "No, hard" after "Good?" names another rating; "not good" is a no. */
@@ -162,8 +162,8 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
    const w=k.voiceOnce(k.voiceWords(text)),yes=/^(yes|yeah|yep|yup|yea|sure|correct|right)$/,no=/^(no|nope|nah)$/;
    if(w.length&&w.length<4){if(yes.test(w[0])||yes.test(w.at(-1)))return {act:{kind:'yes'}};if(no.test(w[0])||no.test(w.at(-1))||w[0]==='not')return {act:{kind:'no'}};}
    if(run?.asking==='answer')return heardCode(text)?{act:{kind:'done'}}:{};}
-  const act=k.voiceCommand(text,stage==='image'?['stop']:COMMANDS);if(act)return {act};
-  return stage==='image'?{}:{ask:k.voiceNearly(text,RATES)};}
+  const act=k.voiceCommand(text,COMMANDS);if(act)return {act};
+  return {ask:k.voiceNearly(text,RATES)};}
  /* Words that are others said nearly alike: this device's Whisper, which weighs the sound, was not sure of them. */
  const OUTRIGHT=new Set([...RATES,'reread','repeat','more','previous','stop']);
  const LIKE=new Set(['heart','hart','could','goods','for','what','sorry','pardon']);
@@ -186,9 +186,9 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
     return t.act?.kind==='rate'&&named?.sure?own_(named.word,{text,act:t.act},over):t.act?.kind==='repeat'&&K().voiceReadAgain(text)?own_('read again',{text,act:t.act},over):
      t.act&&once.length<said.length&&once.length===1?own_(once[0],{text,act:t.act},over):{text:''};}
    if(t.act&&!(once.length===1&&LIKE.has(once[0])))return {text,...t};
-   if(named&&!named.sure&&stage!=='image'&&r.asking!=='answer')return {text,ask:named.word};
+   if(named&&!named.sure&&r.asking!=='answer')return {text,ask:named.word};
    if(other)return {text};
-   if(v.kind==='ask'){if(stage==='confirm'&&(v.word==='yes'||v.word==='no'))return {text:v.word,act:{kind:v.word}};if(stage!=='image')return {text,ask:v.word};}
+   if(v.kind==='ask'){if(stage==='confirm'&&(v.word==='yes'||v.word==='no'))return {text:v.word,act:{kind:v.word}};return {text,ask:v.word};}
    return {text,ask:t.act?wordOf(t.act):null};},{text:''});}
  const wordOf=act=>act.kind==='rate'?RATES[act.value-1]:act.kind==='repeat'?'read again':null;
  /* On a loudspeaker the microphone hears the answer too: a word that is in it may be the answer's own (say it after). */
@@ -225,7 +225,7 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
  /* A new step: what was heard before it no longer counts. */
  /* How long a pause ends what is heard: a rating is one word (short); an answer ends with the code word, so its
     pieces can be cut sooner too; anything else as before. */
- const PAUSE={rate:450,answer:600,image:600,tell:400,confirm:400};
+ const PAUSE={rate:450,answer:600,tell:400,confirm:400};
  /* on: the same step goes on (the rating after the answer): what was said over the answer still counts. */
  function step(name,status,on=false){if(!run)return;run.stage=name;run.status=status||'';if(!on){run.step++;run.inbox=[];run.early=null;}if(Mic.seg)Mic.seg.silenceMs=PAUSE[name]||800;paint();}
 
@@ -292,7 +292,6 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
  function watch(){if(!run||run.own)return;const k=keyNow();if(k!==run.key){run.key=k;cut();deliver({kind:'changed'});}}
  function own(fn){if(run)run.own=true;try{return fn();}finally{if(run){run.own=false;run.key=keyNow();}}}
  const ui=()=>A()?.ui;
- const isImage=note=>note.kind==='occlusion'||!!note.masks?.length;
  function reveal(){own(()=>ui()?.reveal());}
  /* Read again (v0.9.150): the button, R, or the words: the question, or the answer once it has been turned. */
  function again(){if(!run)return;cut();deliver({kind:'repeat'});}
@@ -313,10 +312,10 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
   if(!kind||Math.hypot(e.clientX-Tap.x,e.clientY-Tap.y)>12)return;if(kind==='done')Tap.until=Date.now()+500;cut();deliver({kind});},true);
  addEventListener('click',e=>{if(Date.now()<Tap.until&&Math.hypot(e.clientX-Tap.x,e.clientY-Tap.y)<=12){Tap.until=0;e.preventDefault();e.stopImmediatePropagation();}},true);
  function rate(n){own(()=>ui()?.answer(n));}
- /* What is said for a card: its question and what is read after its answer (nothing for an image card, which the
-    owner looks at; its question is then the phrase that says so). */
- function textsOf(card){const m=A()?.model?.(),note=card&&m?.notes.get(card.noteId);if(!note||isImage(note))return [];
-  const c=K().voiceCard(note.text||'',card.ord,note.extra||'');return [c.look?'':c.front,back(c)].filter(t=>t&&t.trim());}
+ /* What is said for a card: its question and what is read after its answer (for an image card only its
+    extra, when that is read; its question is the phrase that says to look). */
+ function textsOf(card){const m=A()?.model?.(),note=card&&m?.notes.get(card.noteId);if(!note)return [];
+  const c=K().voiceNote(note,card.ord);return [c.look?'':c.front,back(c)].filter(t=>t&&t.trim());}
  /* The next cards, in the order they will come once this one is answered (an answer can bring one back sooner). */
  function upcoming(n){const out=[];try{const s=A().Session.active,ahead=A().model().meta?.learnAhead||1200,no=c=>x=>x.id!==c?.id;let {main,learning}=s.queue;
    main=main.filter(no(s.current));learning=learning.filter(no(s.current));
@@ -336,25 +335,19 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
    const card=s.current,expect=run.key=keyNow();run.interrupt=null;run.said='';const moved=()=>!run||keyNow()!==expect;
    if(!card){step('done','Done for now.');await say(say_().done);end();return;}
    const m=A().model(),note=m.notes.get(card.noteId);
-   if(!note||isImage(note)){
-    step('image','Image card: look, then tap.');if(run.looked!==card.id){run.looked=card.id;ahead();await say(say_().image);}
-    for(;;){if(moved())break;const e=await next();if(!run)return;if(e.kind==='stopped'||e.kind==='stop'){end();return;}if(e.kind==='changed')break;
-     if(e.kind==='repeat'){run.looked=null;break;}
-     if(e.kind==='piece'&&meant(e,'image').act){end();return;}}
-    continue;}
-   const c=K().voiceCard(note.text||'',card.ord,note.extra||'');run.card=c;
+   const c=K().voiceNote(note,card.ord);run.card=c;
    if(s.side==='front'){
-    run.told=null;ready([back(c)]);
+    run.told=null;ready([back(c)].filter(Boolean));
     step('ask','Reading the question…');await say(c.look?say_().image:c.front);if(moved())continue;
     /* While the owner thinks: this card's answer is made ahead (if it is not kept already), and the next cards. */
-    step('answer',`Say “${settings().code}” or tap`);ready([back(c)],true);ahead();
+    step('answer',`Say “${settings().code}” or tap`);ready([back(c)].filter(Boolean),true);ahead();
     const got=await answer(card.id);if(!run)return;
     if(got.kind==='stopped'){end();return;}
     /* Read again, or another card (a tap on Previous, an edit): start again from what the screen shows. */
     if(got.kind==='done'&&A()?.Session?.active?.current?.id===card.id&&A().Session.active.side==='front')reveal();
     continue;}
    /* Turned, by the voice or by the thumb, even during the question: the answer is read once. */
-   if(run.told!==card.id){run.told=card.id;step('tell','Reading the answer…');ahead();await say(back(c),{over:true});if(moved())continue;}
+   if(run.told!==card.id){run.told=card.id;ahead();const words=back(c);if(words){step('tell','Reading the answer…');await say(words,{over:true});if(moved())continue;}}
    /* The rating. */
    /* Not understood: said at once, each time (premise 11; before, only the first time on a card), so the owner knows
       to say it again. Nothing heard for five seconds: the choices said once (guard). */
@@ -417,7 +410,7 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
  /* Start, in the tap on 🎧 Voice (a phone opens the microphone and plays sound only after a tap). */
  async function start(){
   if(run||!A()?.Session?.active)return;
-  run={step:0,stage:'start',status:'Starting…',key:keyNow(),inbox:[],waiter:null,interrupt:null,speaking:false,writing:0,said:'',problem:'',question:null,pending:[],pumping:false,own:false,left:false,back:null,asleep:false,woke:null,waking:false,early:null,chain:null,asked:0,offAt:0,remindAt:Infinity,reminded:false,micOff:false,micSaid:false,deaf:false,told:null,looked:null,over:false,reading:'',asking:null,unread:false};
+  run={step:0,stage:'start',status:'Starting…',key:keyNow(),inbox:[],waiter:null,interrupt:null,speaking:false,writing:0,said:'',problem:'',question:null,pending:[],pumping:false,own:false,left:false,back:null,asleep:false,woke:null,waking:false,early:null,chain:null,asked:0,offAt:0,remindAt:Infinity,reminded:false,micOff:false,micSaid:false,deaf:false,told:null,over:false,reading:'',asking:null,unread:false};
   try{typeof stage2AudioContext==='function'&&stage2AudioContext();}catch{}
   const r=run;
   /* The reading voice's model gives its memory to Whisper. */
@@ -492,7 +485,7 @@ const PersonalOSVoiceReview=window.PersonalOSVoiceReview=(()=>{
  /* ---- The small dot at the card's corner (v0.9.150): is this card's voice here? ----
     Filled: its question and answer are kept on this device and play at once. Hollow: not (a phone then
     shows it to be read by eye, a computer makes it while it is read). Pulsing: being fetched. Drawing it also brings the
-    card into memory, and asks the server for what is missing. An image card has no voice, so no dot. */
+    card into memory, and asks the server for what is missing. An image card with nothing to read has no dot. */
  const DOT={ready:'Voice ready',getting:'Getting this card’s voice…',none:'No recording of this card here yet'};
  const Mark={node:null,texts:null,at:0,
   show(state){const n=this.node;if(!n||n.dataset.state===state)return;n.dataset.state=state;n.title=DOT[state];n.setAttribute('aria-label',DOT[state]);},

@@ -6,7 +6,7 @@
 // the deletion as "blank"; thinking aloud does not end the answer; the code word does; the sentence is read back
 // with no verdict; "good" rates the card as the Good button would. (2) A Basic note: a tap on the card ends the
 // answer and rates nothing; "again" rates Again; back from learning, a tap on Show answer reads the answer too.
-// Space on the mitochondria card reads its answer. An image card is said to be one and waits for taps. (3) Thinking
+// Space on the mitochondria card reads its answer. An image card is said to be one, then goes as the others: "done", the rating. (3) Thinking
 // aloud through five pauses while Whisper is slow: Whisper looks twice, the second time at the last 3.5 s only;
 // another code word. (4) Only the code word and "read again" count while answering; a word that is no
 // rating is asked about; Stop: microphone closed, iPhone audio session given back. (5) With Whisper not on the
@@ -79,13 +79,16 @@ const BASIC=['#separator:tab','#notetype:Basic','#deck:Bio','Capital of France\t
   const seen={card:false,show:false,space:false,image:false};let lastStep=-1;
   const before=async()=>(await page.evaluate(()=>PersonalOSAnki.Session.active.done));
   for(let i=0;i<8;i++){
-   await page.waitForFunction(s=>!PersonalOSVoiceReview.active||['answer','image'].includes(PersonalOSVoiceReview.state?.stage)&&!PersonalOSVoiceReview.state.speaking&&PersonalOSVoiceReview.state.step>s,lastStep,{timeout:20000}).catch(async e=>{console.log('stuck at '+i+': '+JSON.stringify(await page.evaluate(()=>({st:PersonalOSVoiceReview.state,spoken:__spoken.slice(-4),strip:document.querySelector('.vr-strip')?.textContent,done:PersonalOSAnki.Session.active?.done,side:PersonalOSAnki.Session.active?.side}))));throw e;});
+   await page.waitForFunction(s=>!PersonalOSVoiceReview.active||PersonalOSVoiceReview.state?.stage==='answer'&&!PersonalOSVoiceReview.state.speaking&&PersonalOSVoiceReview.state.step>s,lastStep,{timeout:20000}).catch(async e=>{console.log('stuck at '+i+': '+JSON.stringify(await page.evaluate(()=>({st:PersonalOSVoiceReview.state,spoken:__spoken.slice(-4),strip:document.querySelector('.vr-strip')?.textContent,done:PersonalOSAnki.Session.active?.done,side:PersonalOSAnki.Session.active?.side}))));throw e;});
    if(!(await page.evaluate(()=>PersonalOSVoiceReview.active)))break;
    lastStep=(await t.st()).step;const done=await before(),front=(await t.said()).at(-1),next=()=>page.waitForFunction(d=>PersonalOSAnki.Session.active?.done===d+1||!PersonalOSVoiceReview.active,done);
-   if((await t.st()).stage==='image'){
-    assert.equal(front,'Image card. Look at the screen.');assert.equal(await tab.locator('.vr-heard').textContent(),'','nothing heard yet on this card');
-    await t.speak('good');await page.waitForTimeout(600);assert.equal(await before(),done,'nothing said answers an image card');
-    await tab.getByRole('button',{name:'Show answer'}).click();await tab.locator('.ak-four button').nth(3).click();await next();seen.image=true;continue;}
+   if(front==='Image card. Look at the screen.'){
+    /* As any other card, hands free (v0.9.164): a rating before "done" is not one; "done" shows the answer, with
+       nothing to read; the rating is said. */
+    assert.match(await tab.locator('.vr-status').textContent(),/^Say “done” or tap$/);const words=(await t.said()).length;
+    await t.speak('good');await page.waitForTimeout(600);assert.equal(await before(),done,'a rating before the answer rates nothing');assert.equal((await t.st()).stage,'answer');
+    await t.speak('Done.');await t.stage('rate');await tab.locator('.ak-face-back').waitFor();assert.equal((await t.said()).length,words,'nothing is read: the picture is the answer');
+    await t.speak('easy');await next();assert.equal(await page.evaluate(()=>PersonalOSAnki.Session.active.undo.at(-1).after.queue),2,'Easy, said, rates it');seen.image=true;continue;}
    if(front==='Capital of France'&&!seen.card){
     /* A tap on the card itself, not on a button. */
     const box=await tab.locator('.ak-review').boundingBox();await page.mouse.click(box.x+12,box.y+12);await t.stage('rate');
@@ -104,7 +107,7 @@ const BASIC=['#separator:tab','#notetype:Basic','#deck:Bio','Capital of France\t
    assert.equal((await t.said()).at(-1),'The mitochondria makes ATP.','Space turns the card and the answer is read');seen.space=true;
    await t.speak('easy');await next();}
   assert.deepEqual(seen,{card:true,show:true,space:true,image:true},'every case was met');
-  console.log('PASS laptop: a tap on the card, Show answer or Space ends the answer, the answer is read and nothing is rated by it; "again" and "easy" rate; an image card is said to be one and answered by taps');
+  console.log('PASS laptop: a tap on the card, Show answer or Space ends the answer, the answer is read and nothing is rated by it; "again" and "easy" rate; an image card is said to be one, turned by "done" and rated by voice');
   await page.waitForFunction(()=>!PersonalOSVoiceReview.active,null,{timeout:20000});
   assert.ok((await t.said()).includes('Done for now.'),'the end of the deck is said');assert.equal(await page.evaluate(()=>PersonalOSWriting.active()),false,'Spirit no longer waits');
   assert.deepEqual(t.errors,[]);await t.ctx.close();
@@ -190,8 +193,8 @@ const BASIC=['#separator:tab','#notetype:Basic','#deck:Bio','Capital of France\t
   assert.match(await t.tab.locator('.vr-status').textContent(),/^Say “done” or tap$/);
   const quietOk=()=>t.page.waitForFunction(()=>Date.now()>(PersonalOSVoiceReview._test.Mic.quietUntil||0)&&!PersonalOSVoiceReview.state?.speaking);
   /* Past the image card, by the thumb, whatever order the deck gives. */
-  const toText=async()=>{await t.page.waitForFunction(()=>['answer','image'].includes(PersonalOSVoiceReview.state?.stage)&&!PersonalOSVoiceReview.state.speaking);
-   if((await t.st()).stage==='image'){await t.tab.getByRole('button',{name:'Show answer'}).click();await t.tab.locator('.ak-four button').nth(3).click();await t.stage('answer');}};
+  const toText=async()=>{await t.stage('answer');
+   if((await t.said()).at(-1)==='Image card. Look at the screen.'){await t.tab.getByRole('button',{name:'Show answer'}).click();await t.tab.locator('.ak-four button').nth(3).click();await t.stage('answer');}};
   /* Thinking aloud with "done" in it: not the last thing said, so it goes on. */
   await quietOk();await t.page.evaluate(()=>{__word('It is done in the mitochondria',0.9);});await t.page.waitForFunction(()=>PersonalOSVoiceReview.state.said==='It is done in the mitochondria');
   await t.page.waitForTimeout(300);assert.equal((await t.st()).stage,'answer','"done" said while thinking does not end the answer');

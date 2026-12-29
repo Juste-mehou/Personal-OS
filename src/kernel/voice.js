@@ -44,9 +44,18 @@ export function voiceCard(text, n, extra = '') {
   return { look, front: lines.join('\n') || 'blank', answers: answers.filter(Boolean), sentence: voicePlain(back(parts)), extra: voicePlain(extra) };
 }
 
+// The same for any note (v0.9.164): an image card's question is its picture (look), and it has no words of its own but
+// its extra. Every step of a review asks this, so an image card is answered and rated like the others.
+export function voiceNote(note, n) {
+  if (!note || note.kind === 'occlusion' || note.masks?.length) return { look: true, front: '', answers: [], sentence: '', extra: voicePlain(note?.extra) };
+  return voiceCard(note.text || '', n, note.extra || '');
+}
+
 // What is read after the answer, as the owner set it: the sentence filled in, the answer alone, or the
 // sentence then the extra.
 export function voiceBack(c, mode = 'sentence') {
+  // A picture is the whole answer: only the extra has words, read when the owner asked for it.
+  if (!c.sentence) return mode === 'extra' ? c.extra : '';
   const answer = (c.answers.join(' and ') || c.sentence).replace(/[\s.]*$/, '.');
   return mode === 'answer' ? answer : mode === 'extra' && c.extra ? c.sentence.replace(/[\s.]*$/, '.') + '\n' + c.extra : c.sentence;
 }
@@ -87,8 +96,7 @@ export function voicePlan({ cards, decks, presets, notes, meta = {}, nowMs, read
       for (const card of [...q.main, ...due]) {
         if (seen.has(card.id)) continue; seen.add(card.id); count[day]++;
         const note = notes.get(card.noteId);
-        if (!note || note.kind === 'occlusion' || note.masks?.length) { out.push({ id: card.id, day, texts: [] }); continue; }
-        const c = voiceCard(note.text || '', card.ord, note.extra || '');
+        const c = voiceNote(note, card.ord);
         out.push({ id: card.id, day, texts: [c.look ? '' : c.front, voiceBack(c, readBack)].filter(t => t && t.trim()) });
       }
     }
@@ -437,7 +445,7 @@ export function voiceVoiced(samples, rate, { least = 0.6, frames = 3 } = {}) {
 
 // The words of a step, each with the ways Whisper writes it. While the owner thinks: the code word, "read again".
 // For the rating: the four, and the commands. For "Good?": yes or no, or the rating said again.
-const VOICE_SETS = { answer: ['read again'], rate: ['again', 'hard', 'good', 'easy', 'read again', 'more', 'previous', 'stop'], confirm: ['yes', 'no', 'again', 'hard', 'good', 'easy', 'stop'], image: ['stop'] };
+const VOICE_SETS = { answer: ['read again'], rate: ['again', 'hard', 'good', 'easy', 'read again', 'more', 'previous', 'stop'], confirm: ['yes', 'no', 'again', 'hard', 'good', 'easy', 'stop'] };
 export function voiceChoices(stage, codes = ['done']) {
   const ways = w => { const c = w[0].toUpperCase() + w.slice(1); return [` ${c}.`, ` ${c}`, ` ${w}`]; };
   const out = {};

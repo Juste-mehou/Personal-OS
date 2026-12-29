@@ -69,8 +69,8 @@ const DECK=['#separator:tab','#notetype:Cloze','#deck:Bio','The {{c1::mitochondr
   await t.tab.getByRole('button',{name:'🎧 Voice'}).click();
   const stage=(want,timeout=15000)=>page.waitForFunction(w=>{const s=PersonalOSVoiceReview.state;return s&&!s.speaking&&s.stage===w;},want,{timeout});
   for(let i=0;i<3;i++){
-   await page.waitForFunction(()=>['answer','image'].includes(PersonalOSVoiceReview.state?.stage)&&!PersonalOSVoiceReview.state.speaking);
-   if((await page.evaluate(()=>PersonalOSVoiceReview.state.stage))==='image'){await t.tab.getByRole('button',{name:/Show answer/}).click();await t.tab.getByRole('button',{name:/^Easy/}).click();continue;}
+   await page.waitForFunction(()=>PersonalOSVoiceReview.state?.stage==='answer'&&!PersonalOSVoiceReview.state.speaking);
+   if((await page.evaluate(()=>__spoken.at(-1))).startsWith('Image card')){await t.tab.getByRole('button',{name:/Show answer/}).click();await t.tab.getByRole('button',{name:/^Easy/}).click();continue;}
    const q=await page.evaluate(()=>__spoken.at(-1));await page.evaluate(w=>PersonalOSVoiceReview._test.piece(w),/ATP/.test(q)?'mitochondria final answer':'heart final answer');
    await stage('rate');await page.evaluate(()=>PersonalOSVoiceReview._test.piece('easy'));
    await page.waitForFunction(n=>PersonalOSAnki.Session.active?.done>n||!PersonalOSVoiceReview.active,i);}

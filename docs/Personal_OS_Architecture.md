@@ -1418,6 +1418,14 @@ The owner's report of 2026-12-28: the phone did not update. It had gone from the
 
 Test: `tests/backup-workspace-browser.cjs`.
 
+### 11.63 An image card is answered by voice like any other (v0.9.164, no migration)
+
+The owner's ask of 2026-12-29: "I can look at it and be doing something else with my hands and just want to say done." Image cards took only taps since 2026-12-04.
+
+**Premise.** "Done" and the ratings do not depend on what the card holds; only what is read does. So the image step is gone rather than extended: `voiceNote` in the kernel gives any note's question, answer and extra, and an image card is one whose question is "look" and whose answer has no words. "Done?", "Good?", read again, more, previous, stop and the reminder come with it.
+
+Tests: `tests/voice-review-browser.cjs`, `tests/kernel-voice.mjs`.
+
 ## 12. Interface
 
 ### 12.1 Design system
