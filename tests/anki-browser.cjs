@@ -107,7 +107,7 @@ async function syntheticPackage(){
   await review.locator('.ak-face').filter({hasText:/shrinks with \[\.\.\.\]/}).waitFor();
   // 6. Edit mid-review: E opens the editor on the note; fix a word; the card re-renders.
   await page.keyboard.press('e');const editor=page.getByRole('dialog',{name:'Edit note'});await editor.waitFor();
-  const text=editor.getByLabel('Text');assert.match(await text.textContent(),/standard error/);
+  const text=editor.getByLabel('Text',{exact:true});assert.match(await text.textContent(),/standard error/);
   await text.fill('The {{c1::standard error}} shrinks with {{c2::sample size}} (n)');await editor.getByRole('button',{name:'Save'}).click();await editor.waitFor({state:'detached'});
   assert.match(await review.locator('.ak-face').textContent(),/shrinks with \[\.\.\.\] \(n\)/,'the edited text shows at once');
   // 7. The new card enters learning (steps 1m 10m); with nothing else left it comes back ahead of time; Good graduates it.
@@ -122,7 +122,7 @@ async function syntheticPackage(){
   const rows=tab.locator('.ak-row');assert.equal(await rows.count(),1);assert.match(await rows.first().textContent(),/clairsemé.*Default · 2 cards/s);
   await tab.getByRole('tab',{name:'Add'}).click();const add=page.getByRole('dialog',{name:'Add note'});await add.waitFor();
   await add.getByLabel('Deck').selectOption({label:'Stats::SEM'});
-  const t2=add.getByLabel('Text');await t2.fill('Cronbach alpha rises with more items');await t2.evaluate(e=>{e.focus();const r=document.createRange();r.setStart(e.firstChild,0);r.setEnd(e.firstChild,14);const s=getSelection();s.removeAllRanges();s.addRange(r);});await page.waitForTimeout(50);await add.getByRole('button',{name:'[…] New cloze'}).click();
+  const t2=add.getByLabel('Text',{exact:true});await t2.fill('Cronbach alpha rises with more items');await t2.evaluate(e=>{e.focus();const r=document.createRange();r.setStart(e.firstChild,0);r.setEnd(e.firstChild,14);const s=getSelection();s.removeAllRanges();s.addRange(r);});await page.waitForTimeout(50);await add.getByRole('button',{name:'[…] New cloze'}).click();
   assert.equal(await t2.textContent(),'{{c1::Cronbach alpha}} rises with more items');assert.equal(await add.locator('.ak-preview-card').count(),1);
   await add.getByLabel('Tags').fill('psychometrics');await page.keyboard.press('Control+Enter');await add.waitFor({state:'detached'});
   const after=await page.evaluate(()=>stage2Test.repository.read('anki-v1'));const added=Object.entries(after).filter(([k,v])=>k.startsWith('note:')&&/Cronbach/.test(v.text||''));

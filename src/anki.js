@@ -434,17 +434,17 @@ const PersonalOSAnki=(()=>{
    const add=async blob=>{const s=await Images.shrink(blob),name=Images.newName(s.ext);fresh.set(name,{...s,url:URL.createObjectURL(new Blob([s.bytes],{type:s.type}))});return name;};
    const error=t=>{message.textContent=t;};
    const rich=(label,key,rows,placeholder,then)=>Images.field({label,rows,placeholder,value:note[key]||'',look,add,onError:error,onInput:v=>{note[key]=v;then?.();}});
-   const extraField=()=>rich('Extra','extra',2,'');
+   const extraField=()=>rich('Extra','extra',2,'Paste or drop a picture here too.');
+   /* The extra has its own image button, on both kinds of card (v0.9.163). */
+   const extraRow=extra=>h('div',{class:'ak-field'},h('div',{class:'ak-field-head'},h('span',{text:'Extra (shown on the back)'}),h('button',{type:'button','aria-label':'Add image to Extra',onclick:()=>Images.pick(f=>extra.addAll(f)),text:'🖼 Add image'})),extra.node);
    let occl=null,boxes=[];
-   const kindFields=()=>{occl=null;if(note.kind==='occlusion'){occl=this.occlusionEditor(note,{look,add,error});const extra=extraField();boxes=[extra];return [occl.node,h('div',{class:'ak-field'},'Extra (shown on the back)',extra.node)];}
+   const kindFields=()=>{occl=null;if(note.kind==='occlusion'){occl=this.occlusionEditor(note,{look,add,error});const extra=extraField();boxes=[extra];return [occl.node,extraRow(extra)];}
     const text=rich('Text','text',6,'Text with {{c1::deletions}}. Select words and press the cloze button or Ctrl+Shift+C. Paste or drop a picture where it goes.',()=>preview()),extra=extraField();boxes=[text,extra];
-    /* The picture goes where the cursor last was: the text, or the extra. */
-    let last=text;for(const b of boxes)b.node.addEventListener('focus',()=>{last=b;});
     const cloze=(same)=>{const [a,b]=text.sel(),v=text.value,nums=K.ankiClozeNumbers(v);const n=same&&nums.length?nums[nums.length-1]:(nums.length?Math.max(...nums):0)+1;const sel=v.slice(a,b)||'…',open='{{c'+n+'::';text.insert(open+sel+'}}');text.select(a+open.length,a+open.length+sel.length);};
     text.node.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.key.toLowerCase()==='c'){e.preventDefault();cloze(e.altKey);}});
     const pv=h('div',{class:'ak-preview','aria-label':'Preview'});const preview=()=>{pv.replaceChildren();const nums=K.ankiClozeNumbers(note.text||'');if(!nums.length){pv.append(h('span',{class:'ak-muted',text:'No deletion yet.'}));return;}for(const n of nums){const row=h('div',{class:'ak-preview-card'});renderInto(row,K.ankiRenderCloze(note.text,n,'front'),look);pv.append(row);}};
     setTimeout(preview,0);
-    return [h('div',{class:'ak-cloze-tools'},h('button',{type:'button',onclick:()=>cloze(false),title:'New cloze (Ctrl+Shift+C)',text:'[…] New cloze'}),h('button',{type:'button',onclick:()=>cloze(true),title:'Same cloze number (Ctrl+Shift+Alt+C)',text:'[…] Same cloze'}),h('button',{type:'button',onclick:()=>Images.pick(f=>last.addAll(f)),title:'Add a picture where the cursor is (or paste it, or drop it in the box)',text:'🖼 Add image'})),h('div',{class:'ak-field'},'Text',text.node),h('div',{class:'ak-field'},'Extra (shown on the back)',extra.node),h('div',{class:'ak-muted',text:'Cards (front):'}),pv];};
+    return [h('div',{class:'ak-cloze-tools'},h('button',{type:'button',onclick:()=>cloze(false),title:'New cloze (Ctrl+Shift+C)',text:'[…] New cloze'}),h('button',{type:'button',onclick:()=>cloze(true),title:'Same cloze number (Ctrl+Shift+Alt+C)',text:'[…] Same cloze'}),h('button',{type:'button','aria-label':'Add image to Text',onclick:()=>Images.pick(f=>text.addAll(f)),title:'Add a picture to the text where the cursor is (or paste it, or drop it in the box)',text:'🖼 Add image'})),h('div',{class:'ak-field'},'Text',text.node),extraRow(extra),h('div',{class:'ak-muted',text:'Cards (front):'}),pv];};
    fields.append(...kindFields());
    const keep=async()=>{const used=new Set([note.image,...Images.names(note.text),...Images.names(note.extra)]),put=[...fresh].filter(([n])=>used.has(n)).map(([name,f])=>({name,bytes:f.bytes,type:f.type}));if(put.length)await Media.put(put);};
    let saving=false;
