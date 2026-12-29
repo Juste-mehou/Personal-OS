@@ -1,6 +1,6 @@
 // Review by voice, the pure parts (src/kernel/voice.js): what is said for a card, the check, the ratings and
 // commands, the code word, and where speech starts and stops.
-import {voicePlain,voiceCard,voiceWords,voiceAlike,voiceMatch,voiceCommand,voiceEnd,voiceCodeHeard,voiceSegmenter,voiceResample,voiceBack,voicePhrases,voicePlan,VOICE_VERDICTS,voiceClipPack,voiceClipUnpack, voiceReadAgain, voiceBounds, voiceClipInfo, voiceVoiced, voiceChoices, voiceVerdict, voiceNearly, voiceSpoken, voiceOnce, voiceNamed } from '../src/kernel/voice.js';
+import {voicePlain,voiceCard,voiceNote,voiceWords,voiceAlike,voiceMatch,voiceCommand,voiceEnd,voiceCodeHeard,voiceSegmenter,voiceResample,voiceBack,voicePhrases,voicePlan,VOICE_VERDICTS,voiceClipPack,voiceClipUnpack, voiceReadAgain, voiceBounds, voiceClipInfo, voiceVoiced, voiceChoices, voiceVerdict, voiceNearly, voiceSpoken, voiceOnce, voiceNamed } from '../src/kernel/voice.js';
 import {ankiTiming} from '../src/kernel/anki.js';
 const results=[];const check=(name,ok,detail='')=>{results.push(!!ok);if(!ok||process.env.VERBOSE)console.log((ok?'PASS ':'FAIL ')+name+(ok?'':'\n  '+detail));};
 const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b),show=x=>JSON.stringify(x);
@@ -127,6 +127,7 @@ check('fixed phrases: "done" by default, and what is said when a rating was not 
   check('the day after tomorrow: its reviews and its new card, and no further',at.includes('10:after')&&at.includes('11:after')&&!at.some(x=>/^(8|12):/.test(x))&&q.after===2,show(at));}
  check('the texts: the question and the sentence',eq(p.cards.find(x=>x.id===1).texts,['The blank makes ATP.','The mitochondria makes ATP.'])&&eq(p.cards.find(x=>x.id===3).texts,['Capital of France?','Capital of France?\nParis']),show(p.cards));
  check('an image card has nothing of its own to say',eq(p.cards.find(x=>x.id===4).texts,[]));
+ const pic=voiceNote({kind:'occlusion',masks:[{}],extra:'<b>Powerhouse</b> of the cell'},1);check('an image card: look; its extra is read only when that is asked for',pic.look&&voiceBack(pic,'sentence')===''&&voiceBack(pic,'answer')===''&&voiceBack(pic,'extra')==='Powerhouse of the cell');
  check('read back set to the answer',eq(voicePlan({cards,decks,presets,notes,meta,nowMs:now,readBack:'answer',random:()=>0.5}).cards.find(x=>x.id===1).texts[1],'mitochondria.'));}
 
 // 9. Kept speech between devices: a quarter of the size, close to the sound.
