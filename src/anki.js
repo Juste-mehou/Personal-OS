@@ -19,10 +19,10 @@ const PersonalOSAnki=(()=>{
  const K=PersonalOSKernel,KEY='anki-v1';
  const repo=()=>stage2Repository,ready=()=>!!(typeof stage2Repository!=='undefined'&&stage2Repository&&typeof stage2Workspaces!=='undefined'&&stage2Workspaces);
  const h=(tag,attrs={},...children)=>{const n=document.createElement(tag);for(const [k,v] of Object.entries(attrs||{})){if(v==null||v===false)continue;if(k.startsWith('on'))n.addEventListener(k.slice(2).toLowerCase(),v);else if(k==='class')n.className=v;else if(k==='text')n.textContent=v;else if(k==='html')n.innerHTML=v;else if(k==='style')n.style.cssText=v;else if(k==='value')n.value=v;else if(k in n&&typeof v!=='string'&&k!=='list')n[k]=v;else n.setAttribute(k,v===true?'':v);}for(const c of children.flat())if(c!=null&&c!==false)n.append(c.nodeType?c:document.createTextNode(String(c)));return n;};
- const now=()=>Date.now();
+ const now=()=>Date.now(),when=at=>new Date(at).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
  /* Decks shared between friends (v0.9.165, src/anki-share.js): a friend's cards take their place in the model below,
     under ids that start with "sh."; only one's own answers to them are ever written here. */
- const Sharing=PersonalOSAnkiShare,own=m=>m.decks.filter(d=>!d.shared);
+ const Drafts=PersonalOSAnkiDrafts,Sharing=PersonalOSAnkiShare,own=m=>m.decks.filter(d=>!d.shared);
 
  /* ---- Records ---- */
  let cache={rev:-1,m:null};
@@ -185,6 +185,34 @@ const PersonalOSAnki=(()=>{
   for(const n of nums){if(existing.some(c=>c.ord===n))continue;const cid=String(t++);patch['card:'+cid]={noteId:id,ord:n,deckId:note.deckId,type:0,queue:0,due:pos++,ivl:0,factor:0,reps:0,lapses:0,left:0,created:Number(cid),modified:Number(cid),history:[]};}
   for(const c of existing)if(c.deckId!==note.deckId)patch['card:'+c.id]={...strip(c),deckId:note.deckId,modified:now()};
   write(patch,[],{now:true});return id;}
+ /* What a note says, to tell whether a writing changed it (v0.9.166); its schedule and dates are not part of it. */
+ const SAID=['kind','text','extra','tags','deckId','image','masks','occlude'],pickSaid=n=>Object.fromEntries(SAID.filter(k=>n[k]!==undefined).map(k=>[k,structuredClone(n[k])]));
+ const says=n=>JSON.stringify([n.kind||'cloze',n.text||'',n.extra||'',n.tags||[],n.deckId||'',...(n.kind==='occlusion'?[n.image||'',(n.masks||[]).filter(x=>x.shape!=='pending').map(x=>[x.n,x.shape,x.x,x.y,x.w,x.h]),n.occlude==='one'?'one':'all']:[])]);
+ const imagesOf=n=>new Set([...(n.image?[n.image]:[]),...Images.names(n.text),...Images.names(n.extra)]);
+ /* What was left in a card's editor goes into the card (v0.9.166, the owner's choice of 2026-12-30), unless the card
+    was deleted or says something else than when it was opened: then the draft stays, and says why. */
+ async function intoCard(d,fresh){const was=model().notes.get(d.noteId);if(!was)throw Error('The card was deleted meanwhile.');
+  const said=says(was);if(said===says(d.note))return {id:d.noteId,same:true};if(said!==d.base)throw Error('The card was changed somewhere else meanwhile.');
+  if(d.note.kind==='occlusion'&&!d.note.image)throw Error('Choose an image.');
+  const put=[];for(const name of imagesOf(d.note)){const f=fresh?.get(name)||((d.images||[]).includes(name)?await Drafts.image(name):null);if(f)put.push({name,bytes:f.bytes,type:f.type});}
+  if(put.length)await Media.put(put);const theirs=Sharing.is(d.noteId),note={...structuredClone(was),...pickSaid(d.note)},before=theirs?null:{note:strip(was),cards:(model().cardsByNote.get(d.noteId)||[]).map(c=>({...c}))};
+  return {id:theirs?await Sharing.saveNote(note,d.noteId,new Map(put.map(f=>[f.name,f]))):saveNote(note,d.noteId),before,after:says(note)};}
+ function outOfCard({id,before,after}){const m=model(),n=m.notes.get(id);if(!n||says(n)!==after)throw Error('The card has changed since.');
+  const had=new Map(before.cards.map(c=>[c.id,c])),patch={['note:'+id]:{...before.note,modified:now()}},gone=[];
+  for(const c of m.cardsByNote.get(id)||[]){const b=had.get(c.id);if(!b){if(!c.reps)gone.push('card:'+c.id);}else if(b.deckId!==c.deckId)patch['card:'+c.id]={...strip(c),deckId:b.deckId,modified:now()};}
+  write(patch,gone,{now:true});}
+ /* At the start: what an editor held when the page went away. An added card that reached the disk needs its draft no
+    more; a changed card takes its changes; a new card waits in Add. A friend's cards arrive later, so this runs again
+    when they do, once for each draft. */
+ const tried=new Set();
+ async function recover(again=true){await Drafts.load();const ws=repo().info().id,held=await Drafts.held(),found=[];let later=false;
+  for(const {id} of Drafts.behind()){const d=Drafts.behind().find(x=>x.id===id);if(!d||d.workspace!==ws||d.kind==='import'||tried.has(d.id))continue;if(held.has(d.id)){later=true;continue;}
+   if(d.saved){if(model().notes.has(d.saved))Drafts.drop(d.id);else Drafts.stays(d.id);continue;}
+   if(d.kind!=='edit'||Sharing.is(d.noteId)&&!model().notes.has(d.noteId))continue;tried.add(d.id);
+   try{const r=await intoCard(d);Drafts.finish(d.id,null,repo().flush());if(!r.same)found.push(d);}catch(e){Drafts.stays(d.id,e.message||String(e));}}
+  if(later&&again)setTimeout(()=>recover(false).catch(()=>{}),5000);
+  /* Each card once, with what it says now. */
+  UI.recovered=[...new Map([...UI.recovered,...found].map(d=>[d.noteId,d])).values()];if((found.length||Drafts.waiting().length)&&UI.host&&!UI.editor&&UI.view==='decks'&&stage2Workspaces.isActive('anki'))UI.render();}
  function deleteNote(noteId){const m=model();write({},['note:'+noteId,...(m.cardsByNote.get(noteId)||[]).map(c=>'card:'+c.id)],{now:true});}
 
  /* ---- Text import (v0.9.119): Anki's text format, from a file or pasted (src/kernel/ankitext.js) ----
@@ -290,24 +318,26 @@ const PersonalOSAnki=(()=>{
   return {blob:zipStore(files),notes:notes.length,cards:cards.length,media:i,missing,name:deck.name.split('::').pop().replace(/[\\/:*?"<>|]+/g,'_')+'.apkg'};}
 
  /* ---- The screen ---- */
- const UI={host:null,view:'decks',launcher:null,deckId:null,search:'',editor:null,importing:null,lastResult:null,lastText:null,
+ const UI={host:null,view:'decks',launcher:null,deckId:null,search:'',editor:null,importing:null,lastResult:null,lastText:null,recovered:[],
   icon(){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.7');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');const p=document.createElementNS(svg.namespaceURI,'path');p.setAttribute('d','M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7m4 4h8m-8 4h5');svg.append(p);return svg;},
   install(){const nav=document.querySelector('.pos-launchers');if(nav&&!this.launcher){this.launcher=stage2Workspaces.claim(nav,'anki','Anki','anki',()=>this.open());this.launcher.classList.add('pos-launcher','ak-launcher');this.launcher.querySelector('svg')?.replaceWith(this.icon());}},
   open(view){if(view)this.view=view;if(!this.host){this.host=h('div',{class:'ak-shell'});this.host.addEventListener('keydown',e=>this.keys(e));}
-   if(!stage2Workspaces.has('anki'))stage2Workspaces.mount('anki',this.host,{label:'Anki',close:()=>{flush();Session.end();stage2Workspaces.remove('anki');}});else stage2Workspaces.select('anki');
-   this.render();},
-  render(){if(!this.host)return;this.host.dataset.view=this.view;this.closeMenu();const m=model();const hadFocus=this.host.contains(document.activeElement)&&!this.editor;this.host.replaceChildren();
+   if(!stage2Workspaces.has('anki'))stage2Workspaces.mount('anki',this.host,{label:'Anki',close:()=>{this.closeEditor();flush();Session.end();stage2Workspaces.remove('anki');}});else stage2Workspaces.select('anki');
+   this.render();if(this.editor&&!this.editor.contains(document.activeElement))this.editor.focus({preventScroll:true});},
+  render(){if(!this.host)return;this.host.dataset.view=this.view;this.closeMenu();const m=model();const hadFocus=this.host.contains(document.activeElement)&&!this.editor;
+   /* An open editor stays: until v0.9.166 the Anki button drew the screen again over a card being written, and it was gone. */
+   for(const n of [...this.host.children])if(n!==this.editor)n.remove();const place=n=>this.host.insertBefore(n,this.editor?.parentNode===this.host?this.editor:null);
    const head=h('div',{class:'ak-head'},h('div',{class:'ak-title'},this.icon(),h('strong',{text:'Anki'}),m.meta?.importedAt?h('span',{class:'ak-muted',text:m.cards.length+' cards · '+m.notes.size+' notes'}):null));
    const tabs=h('div',{class:'ak-tabs',role:'tablist'});for(const [id,label] of [['decks','Decks'],['browse','Browse'],['add','Add']]){tabs.append(h('button',{type:'button',role:'tab','aria-current':String(this.view===id||((this.view==='review'||this.view==='watch')&&id==='decks')),onclick:()=>{if(id==='add'){this.openEditor(null);return;}if(this.view==='review'&&id==='decks')Session.end();this.view=id;this.render();},text:label}));}
-   head.append(tabs);this.host.append(head);
-   const body=h('div',{class:'ak-body'});this.host.append(body);
+   head.append(tabs);place(head);
+   const body=h('div',{class:'ak-body'});place(body);
    if(this.view==='review')this.renderReview(body);else if(this.view==='browse')this.renderBrowse(body);else if(this.view==='watch')Sharing.watch(this.watching,body);else this.renderDecks(body);
    Sharing.onScreen(Session.active,this.view==='review'&&!document.hidden&&stage2Workspaces.isActive('anki'));
    if(hadFocus)(this.host.querySelector('.ak-review')||this.host.querySelector('.ak-search input')||this.host.querySelector('.ak-tabs [aria-current=true]'))?.focus({preventScroll:true});
    /* The voice hears at once that the card changed (v0.9.150). */
    window.PersonalOSVoiceReview?.changed?.();},
   /* Decks: the tree with today's counts; tap a deck to study it. */
-  renderDecks(body){const m=model();body.append(...Sharing.invitations());if(this.lastText)body.append(this.textResultCard(this.lastText));if(!m.meta||!m.cards.length){body.append(h('div',{class:'ak-card'},h('h4',{text:'Bring your Anki collection here'}),h('p',{class:'ak-muted',text:'In Anki: sync, then File › Export › Anki Collection Package (.colpkg), with "Include media" ticked if your cards have images or sounds. Every card keeps its due date, interval and review history. Importing the same collection again merges; nothing is counted twice.'}),this.importButton(),h('p',{class:'ak-muted',text:'Or add notes written as text, one per line, from a file or pasted.'}),h('button',{type:'button',onclick:()=>this.textImport(),text:'Import text'})));}
+  renderDecks(body){const m=model();body.append(...Sharing.invitations(),...this.waiting());if(this.lastText)body.append(this.textResultCard(this.lastText));if(!m.meta||!m.cards.length){body.append(h('div',{class:'ak-card'},h('h4',{text:'Bring your Anki collection here'}),h('p',{class:'ak-muted',text:'In Anki: sync, then File › Export › Anki Collection Package (.colpkg), with "Include media" ticked if your cards have images or sounds. Every card keeps its due date, interval and review history. Importing the same collection again merges; nothing is counted twice.'}),this.importButton(),h('p',{class:'ak-muted',text:'Or add notes written as text, one per line, from a file or pasted.'}),h('button',{type:'button',onclick:()=>this.textImport(),text:'Import text'})));}
    if(!m.cards.length)return;
    /* An import made before sync knew about bulk changes leaves sync paused: offer to send it now. */
    const sync=typeof stage2Sync!=='undefined'?stage2Sync:null;
@@ -334,6 +364,24 @@ const PersonalOSAnki=(()=>{
    const tools=h('div',{class:'ak-tools'},h('button',{type:'button',onclick:()=>this.openEditor(null),text:'+ Add card'}),h('button',{type:'button',onclick:()=>this.textImport(),text:'Import text'}),this.importButton('Import another export'),h('button',{type:'button',onclick:()=>this.deckDialog(),text:'New deck'}));
    body.append(tools,h('p',{class:'ak-images ak-muted',role:'status',text:Images.Share.line()}));
    if(this.lastResult){body.append(this.resultCard(this.lastResult));}},
+  /* What was left unfinished in an editor, and what was saved into its card after the app closed on it (v0.9.166). */
+  drafts(){const ws=repo().info().id,cardsPage=!!document.querySelector('meta[name=cards-build]');return Drafts.waiting().filter(d=>d.id!==this.editor?.writer?.id&&(!cardsPage||d.workspace===ws));},
+  draftText(d,most=140){const n=d.note,t=(d.kind==='import'?n.text:K.ankiPlainText(n.text||'')||K.ankiPlainText(n.extra||'')).trim();return (t.length>most?t.slice(0,most).trimEnd()+'…':t)||(imagesOf(n).size?'[image]':'(no text)');},
+  waiting(){const out=[],list=this.drafts();
+   if(this.recovered.length)out.push(h('div',{class:'ak-card ak-result',role:'status'},h('p',{text:'What you were writing when the app closed is saved in '+(this.recovered.length===1?'its card':'their cards')+': '+this.recovered.map(d=>'“'+this.draftText(d,70)+'”').join(', ')+'.'}),h('button',{type:'button',onclick:()=>{this.recovered=[];this.render();},text:'Dismiss'})));
+   if(list.length)out.push(h('div',{class:'ak-card ak-unfinished'},h('h4',{text:'Not finished yet'}),...list.map(d=>h('button',{type:'button',class:'ak-row',onclick:()=>this.openDraft(d)},h('span',{class:'ak-row-text',text:this.draftText(d)}),h('span',{class:'ak-row-meta ak-muted',text:[d.kind==='import'?'Text to import':d.kind==='edit'?'Changes to a card, not saved in it'+(d.why?': '+d.why.replace(/\.$/,''):''):'New card',when(d.at)].join(' · ')})))));
+   return out;},
+  openDraft(d){if(d.kind==='import')return this.textImport(d);const its=d.kind==='edit'&&d.workspace===repo().info().id&&model().notes.has(d.noteId)&&(!Sharing.is(d.noteId)||Sharing.editable(d.noteId));this.openEditor(its?d.noteId:null,{draft:d});},
+  /* Under what is written: where it stands, in words. Its line is there from the start: a line that comes in later moves
+     the buttons under a finger that is already pressing one, and the press is lost. */
+  keptLine(texts,discard){const node=h('p',{class:'ak-kept ak-muted',role:'status'});return {node,show(text,bad){node.classList.toggle('ak-error',!!bad);node.classList.toggle('ak-muted',!bad);if(node.textContent!==text)node.textContent=text;},
+    say(s){discard.hidden=s==='nothing';this.show(s==='nothing'?'':s==='kept'?texts.kept:'This device has no room to keep this. '+texts.lost,s==='lost');}};},
+  toss(w,shut){w.flush(true);const d=Drafts.discard(w.id);shut();this.render();if(d)this.toast('Discarded.',{label:'Undo',run:()=>{Drafts.revive(d);this.openDraft(d);}});},
+  /* A changed card, left: into the card, with a way back. */
+  async settle(d,fresh){Drafts.hide(d.id);
+   try{const r=await intoCard(d,fresh);Drafts.finish(d.id,null,repo().flush());this.afterEdit(r.id);
+    if(!r.same)this.toast('Saved in the card.',r.before&&{label:'Undo',run:()=>{try{outOfCard(r);this.afterEdit(r.id);this.toast('The card is as it was.');}catch(e){this.toast(e.message||String(e));}}});}
+   catch(e){const why=e.message||String(e);Drafts.stays(d.id,why);this.render();this.toast('Kept as a draft, not in the card yet. '+why,{label:'Open',run:()=>this.openDraft(Drafts.get(d.id)||d)});}},
   collapsed(){try{return new Set(JSON.parse(localStorage.getItem('pos:anki:collapsed')||'[]'));}catch{return new Set();}},
   saveCollapsed(set){try{localStorage.setItem('pos:anki:collapsed',JSON.stringify([...set]));}catch{}},
   importButton(label='Import .colpkg'){const input=h('input',{type:'file',accept:'.colpkg,.apkg,application/zip',style:'display:none','aria-label':'Anki package'});
@@ -348,9 +396,9 @@ const PersonalOSAnki=(()=>{
    return h('div',{class:'ak-card ak-result',role:'status'},h('h4',{text:'Import'}),...lines.map(l=>h('p',{text:l})),h('button',{type:'button',onclick:()=>{this.lastResult=null;this.render();},text:'Dismiss'}));},
   /* Import text (v0.9.119): a deck, then a file or pasted lines in Anki's text format. A file fills the
      box, so what is imported is always what is shown; the line under the box says what Import will add. */
-  textImport(){ensureBase();const m=model();let fileName='',parsed=null,timer=0;
+  textImport(draft=null){this.closeEditor();ensureBase();draft??=this.drafts().find(d=>d.kind==='import')||null;const m=model();let fileName=draft?.note.fileName||'',parsed=null,timer=0,left=false;
    const dlg=h('div',{class:'ak-editor',role:'dialog','aria-modal':'true','aria-label':'Import text',tabIndex:-1}),panel=h('div',{class:'ak-editor-panel ak-text-import'});dlg.append(panel);
-   const chosen=[this.deckId,m.meta?.currentDeck].find(id=>id&&m.deckById.has(id)&&!Sharing.is(id))||own(m)[0]?.id||'1';
+   const chosen=[draft?.note.deckId,this.deckId,m.meta?.currentDeck].find(id=>id&&m.deckById.has(id)&&!Sharing.is(id))||own(m)[0]?.id||'1';
    const deckSel=h('select',{'aria-label':'Deck'});for(const d of own(m))deckSel.append(h('option',{value:d.id,selected:d.id===chosen,text:d.name}));
    const area=h('textarea',{rows:10,spellcheck:false,'aria-label':'Notes',placeholder:'#separator:tab\n#notetype:Cloze\nThe {{c1::mitochondria}} makes ATP.\tExtra, shown on the back\n\nOr a Basic card: front, a tab, then the back.'});
    const input=h('input',{type:'file',accept:'.txt,.csv,.tsv,text/plain,text/csv,text/tab-separated-values',style:'display:none','aria-label':'Text file'}),fileLabel=h('span',{class:'ak-muted'});
@@ -361,19 +409,24 @@ const PersonalOSAnki=(()=>{
     if(parsed.deck)parts.push('into '+(model().deckById.get(parsed.deck)?.name||parsed.deck)+', named in the text');
     if(parsed.skipped.length)parts.push(plural(parsed.skipped.length,'line')+' skipped: '+parsed.skipped.slice(0,3).map(x=>'line '+x.line+', '+x.reason).join('; ')+(parsed.skipped.length>3?'; …':''));
     summary.textContent=parts.join(' · ');};
-   area.oninput=()=>{clearTimeout(timer);timer=setTimeout(check,150);};
-   input.onchange=async()=>{const f=input.files?.[0];if(!f)return;fileName=f.name;fileLabel.textContent=f.name;area.value=await f.text();check();};
+   /* Kept while it is written or pasted (v0.9.166). */
+   const discard=h('button',{type:'button',class:'ak-discard',hidden:!draft,onclick:()=>this.toss(w,shut),text:'Discard'}),kept=this.keptLine({kept:'Kept on this device until you import it.',lost:'Import it or copy it before you leave.'},discard);
+   const w=Drafts.writer({id:draft?.id||Drafts.newId('import'),draft,say:s=>kept.say(s),snap:()=>area.value.trim()?{kind:'import',workspace:repo().info().id,note:{text:area.value,deckId:deckSel.value,fileName}}:null});
+   const shut=()=>{left=true;clearTimeout(timer);w.stop();this.dropEditor(dlg);},leave=()=>{if(left)return;const d=w.flush(true);shut();if(d)this.render();};dlg.leave=leave;dlg.writer=w;
+   if(draft){area.value=draft.note.text;fileLabel.textContent=fileName;kept.show('As you left it, '+when(draft.at)+'.');}
+   area.oninput=()=>{w.changed();clearTimeout(timer);timer=setTimeout(check,150);};deckSel.onchange=()=>w.changed();
+   input.onchange=async()=>{const f=input.files?.[0];if(!f)return;fileName=f.name;fileLabel.textContent=f.name;area.value=await f.text();w.changed();check();};
    const run=async()=>{check();if(!parsed?.notes.length)return;go.disabled=true;
-    try{this.lastText=await importText(area.value,{deckId:deckSel.value,fileName});this.lastResult=null;this.closeEditor();this.view='decks';this.render();}catch(e){message.textContent=e.message||String(e);go.disabled=false;}};
+    try{w.flush(true);this.lastText=await importText(area.value,{deckId:deckSel.value,fileName});this.lastResult=null;Drafts.finish(w.id,null,repo().flush());shut();this.view='decks';this.render();}catch(e){message.textContent=e.message||String(e);go.disabled=false;}};
    go.onclick=run;
-   panel.append(h('div',{class:'ak-editor-head'},h('strong',{text:'Import text'}),h('button',{type:'button',class:'ak-close','aria-label':'Close',onclick:()=>this.closeEditor(),text:'×'})),
+   panel.append(h('div',{class:'ak-editor-head'},h('strong',{text:'Import text'}),h('button',{type:'button',class:'ak-close','aria-label':'Close',onclick:leave,text:'×'})),
     h('label',{},'Into deck',deckSel),
     h('p',{class:'ak-muted',text:'One note per line, in Anki’s text format, so the same file also imports in Anki. A line with {{c1::…}} becomes a cloze note; front, a tab, then the back becomes a Basic card. A #deck: line takes the notes to that deck. A note already here with the same text is updated, not added twice.'}),
     h('div',{class:'ak-text-file'},h('button',{type:'button',onclick:()=>input.click(),text:'Choose a file'}),input,fileLabel),
-    h('label',{},'Notes (from the file, or pasted)',area),summary,message,
-    h('div',{class:'ak-editor-actions'},h('span',{style:'flex:1'}),h('button',{type:'button',onclick:()=>this.closeEditor(),text:'Cancel'}),go));
-   dlg.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();this.closeEditor();}if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();run();}});
-   this.editor=dlg;this.host.append(dlg);area.focus();},
+    h('label',{},'Notes (from the file, or pasted)',area),summary,kept.node,message,
+    h('div',{class:'ak-editor-actions'},discard,h('span',{style:'flex:1'}),h('button',{type:'button',onclick:leave,text:'Close'}),go));
+   dlg.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();leave();}if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();run();}});
+   this.editor=dlg;this.host.append(dlg);if(draft)check();area.focus();},
   textResultCard(r){const dismiss=h('button',{type:'button',onclick:()=>{this.lastText=null;this.render();},text:'Dismiss'});
    if(r.undone)return h('div',{class:'ak-card ak-result',role:'status'},h('p',{text:'The text import was undone.'}),h('div',{class:'ak-tools'},dismiss));
    const n=(k,w)=>k+' '+w+(k===1?'':'s'),lines=[r.added?`Added ${n(r.added,'note')} (${n(r.cards,'card')}) to ${r.decksUsed.join(', ')}.`:'No new notes.'];
@@ -424,29 +477,50 @@ const PersonalOSAnki=(()=>{
    const shown=rows.slice(0,200);list.append(h('p',{class:'ak-muted',text:rows.length+' note'+(rows.length===1?'':'s')+(rows.length>200?', first 200 shown':'')}));
    for(const r of shown){const cards=m.cardsByNote.get(r.note.id)||[];const state=cards.map(c=>c.queue===-1?(Sharing.is(c.id)&&!Sharing.studyable(c.id)?'to look at':'suspended'):c.type===0?'new':c.type===2?'due '+(c.due<=t.daysElapsed?'today':'in '+K.ankiDaysLabel(c.due-t.daysElapsed)):'learning').join(' · ');
     list.append(h('button',{type:'button',class:'ak-row',role:'listitem',onclick:()=>this.openEditor(r.note.id)},h('span',{class:'ak-row-text',text:(r.note.kind==='occlusion'||/<img\b/i.test((r.note.text||'')+(r.note.extra||''))?'[image] ':'')+(K.ankiPlainText(r.note.text||'')||K.ankiPlainText(r.note.extra||'')).slice(0,140)}),h('span',{class:'ak-row-meta ak-muted',text:r.deck+' · '+cards.length+' card'+(cards.length===1?'':'s')+' · '+state})));}},
-  /* The editor: cloze text or image masks, deck, tags. Saving makes cards for new deletions. */
-  openEditor(noteId){const m=model();if(Sharing.is(noteId)&&!Sharing.editable(noteId))return this.lookAt(noteId);ensureBase();const first=[this.deckId,m.meta?.currentDeck].find(id=>id&&m.deckById.has(id)&&(!Sharing.is(id)||Sharing.editable(id))),home=noteId?Sharing.shareOf(noteId):null;
+  /* The editor: cloze text or image masks, deck, tags. Saving makes cards for new deletions.
+     Nothing written here is lost by leaving (v0.9.166): it is kept on the device as it is written. Left without Save, a
+     card takes its changes (with Undo) and a new card waits in Add as it was; only Discard drops it, with Undo.
+     draft: one to go on with; blank: a new card beside the one that waits. */
+  openEditor(noteId,{draft=null,blank=false}={}){if(Sharing.is(noteId)&&!Sharing.editable(noteId))return this.lookAt(noteId);this.closeEditor();ensureBase();const m=model();if(!draft&&!blank)draft=this.drafts().find(d=>noteId?d.kind==='edit'&&d.noteId===noteId&&d.workspace===repo().info().id:d.kind==='new')||null;const first=[this.deckId,m.meta?.currentDeck].find(id=>id&&m.deckById.has(id)&&(!Sharing.is(id)||Sharing.editable(id))),home=noteId?Sharing.shareOf(noteId):null;
    const note=noteId?structuredClone(m.notes.get(noteId)):{kind:'cloze',text:'',extra:'',tags:[],deckId:first||own(m)[0]?.id||'1'};
-   if(!note)return;if(!model().deckById.has(note.deckId))note.deckId=own(model())[0]?.id||'1';
+   if(!note)return;const homed=n=>{if(!model().deckById.has(n.deckId))n.deckId=own(model())[0]?.id||'1';return n;};let base=draft?.base??(noteId?says(note):'');
+   /* What the editor shows before anything is written: a missing deck or a doubled space in the tags is not the owner's change. */
+   homed(note);const words=t=>t.split(/\s+/).filter(Boolean),opened=noteId?says({...note,tags:words((note.tags||[]).join(' '))}):'';if(draft){Object.assign(note,pickSaid(draft.note));homed(note);}
    const dlg=h('div',{class:'ak-editor',role:'dialog','aria-modal':'true','aria-label':noteId?'Edit note':'Add note',tabIndex:-1});
    const panel=h('div',{class:'ak-editor-panel'});dlg.append(panel);
    const message=h('p',{class:'ak-error',role:'alert'});
    const deckSel=h('select',{'aria-label':'Deck'});/* A friend's deck is offered where they allow changes; a card stays with the person whose deck it is in. */
    for(const d of model().decks.filter(d=>noteId?d.shared===(home||undefined)&&(!home||d.id===note.deckId):!d.shared||Sharing.editable(d.id)))deckSel.append(h('option',{value:d.id,selected:d.id===note.deckId,text:d.name}));
-   const kindRow=noteId?null:h('div',{class:'ak-kind',role:'radiogroup','aria-label':'Card type'},...[['cloze','Cloze','Words to fill in, with pictures if you like'],['occlusion','Image','A picture with parts hidden']].map(([k,l,why])=>h('label',{},h('input',{type:'radio',name:'ak-kind',value:k,'aria-label':l,checked:note.kind===k,onchange:()=>{note.kind=k;fields.replaceChildren(...kindFields());}}),h('span',{},h('strong',{text:l}),h('small',{text:why})))));
-   const tagsIn=h('input',{type:'text',value:(note.tags||[]).join(' '),placeholder:'tags, separated by spaces','aria-label':'Tags'});
+   const kindRow=noteId?null:h('div',{class:'ak-kind',role:'radiogroup','aria-label':'Card type'},...[['cloze','Cloze','Words to fill in, with pictures if you like'],['occlusion','Image','A picture with parts hidden']].map(([k,l,why])=>h('label',{},h('input',{type:'radio',name:'ak-kind',value:k,'aria-label':l,checked:note.kind===k,onchange:()=>{note.kind=k;fields.replaceChildren(...kindFields());w.changed();}}),h('span',{},h('strong',{text:l}),h('small',{text:why})))));
+   const tagsIn=h('input',{type:'text',value:(note.tags||[]).join(' '),placeholder:'tags, separated by spaces','aria-label':'Tags',oninput:()=>w.changed()});deckSel.onchange=()=>w.changed();
    const fields=h('div',{class:'ak-fields'});
-   /* Pictures added while this editor is open: shown at once, kept on the device only when the note is saved. */
-   const fresh=new Map();this.fresh=fresh;
-   const look=name=>fresh.has(name)?fresh.get(name).url:imageUrl(name);
-   const add=async blob=>{const s=await Images.shrink(blob),name=Images.newName(s.ext);fresh.set(name,{...s,url:URL.createObjectURL(new Blob([s.bytes],{type:s.type}))});return name;};
+   /* Pictures added while this editor is open: shown at once, kept with the draft, and among the cards' images only when the note is saved. */
+   const fresh=new Map(),coming=new Map(),show=(name,f)=>{fresh.set(name,{...f,url:URL.createObjectURL(new Blob([f.bytes],{type:f.type}))});return fresh.get(name).url;};
+   const look=name=>{if(fresh.has(name))return fresh.get(name).url;if(!draft?.images?.includes(name))return imageUrl(name);if(!coming.has(name))coming.set(name,Drafts.image(name).then(f=>f?show(name,f):imageUrl(name),()=>null));return coming.get(name);};
+   const add=async blob=>{const s=await Images.shrink(blob),name=Images.newName(s.ext);if(left)throw Error('The editor was closed.');show(name,s);await Drafts.keepImage({name,bytes:s.bytes,type:s.type}).catch(()=>{noRoom=true;});return name;};
+   /* What is written, as a draft: null while it is what the card says, or while a new card is empty. */
+   let left=false,saving=false,late=false,waiting=false,noRoom=false;
+   const written=()=>({...pickSaid(note),deckId:deckSel.value||note.deckId,tags:words(tagsIn.value)});
+   const snap=()=>{const n=written();if(noteId?says(n)===opened:!(n.text||'').replace(/<br\s*\/?>/gi,'').trim()&&!(n.extra||'').trim()&&!n.image&&!n.tags.length)return null;
+    return {kind:noteId?'edit':'new',workspace:repo().info().id,...(noteId?{noteId,base}:{}),note:n,images:[...new Set([...(draft?.images||[]),...fresh.keys()])]};};
+   const discard=h('button',{type:'button',class:'ak-discard',hidden:!draft,onclick:()=>this.toss(w,shut),text:'Discard'});
+   const kept=this.keptLine({kept:noteId?'Kept on this device. Closing saves it in the card.':'Kept on this device. Closing leaves it in Add.',lost:(noteId?'Save':'Add')+' it or copy it before you leave.'},discard);
+   const w=Drafts.writer({id:draft?.id||(noteId?'edit-'+noteId:Drafts.newId('new')),draft,snap,say:s=>kept.say(s==='kept'&&noRoom?'lost':s)});
+   const shut=()=>{left=true;w.stop();for(const f of fresh.values())URL.revokeObjectURL(f.url);this.dropEditor(dlg);};
+   const busy=()=>boxes.some(b=>b.busy())||!!occl?.busy(),idle=()=>Promise.all([...boxes.map(b=>b.idle()),occl?.idle()]);
+   const leave=()=>{if(left)return;
+    /* A picture on its way in is waited for, a few seconds at most; what is written is kept already. */
+    if(busy()&&!late){w.flush();if(!waiting){waiting=true;kept.show('Adding the picture…');Promise.race([idle(),new Promise(r=>setTimeout(r,8000))]).then(()=>{late=true;leave();});}return;}
+    const d=w.flush(true),pictures=new Map(fresh);shut();if(saving||!d)return;
+    if(noteId)this.settle(d,pictures);else{this.render();if(this.view!=='decks')this.toast('Kept as you left it. It waits in Add.');}};
+   dlg.leave=leave;dlg.writer=w;
    const error=t=>{message.textContent=t;};
-   const rich=(label,key,rows,placeholder,then)=>Images.field({label,rows,placeholder,value:note[key]||'',look,add,onError:error,onInput:v=>{note[key]=v;then?.();}});
+   const rich=(label,key,rows,placeholder,then)=>Images.field({label,rows,placeholder,value:note[key]||'',look,add,onError:error,onInput:v=>{note[key]=v;w.changed();then?.();}});
    const extraField=()=>rich('Extra','extra',2,'Paste or drop a picture here too.');
    /* The extra has its own image button, on both kinds of card (v0.9.163). */
    const extraRow=extra=>h('div',{class:'ak-field'},h('div',{class:'ak-field-head'},h('span',{text:'Extra (shown on the back)'}),h('button',{type:'button','aria-label':'Add image to Extra',onclick:()=>Images.pick(f=>extra.addAll(f)),text:'🖼 Add image'})),extra.node);
    let occl=null,boxes=[];
-   const kindFields=()=>{occl=null;if(note.kind==='occlusion'){occl=this.occlusionEditor(note,{look,add,error});const extra=extraField();boxes=[extra];return [occl.node,extraRow(extra)];}
+   const kindFields=()=>{occl=null;if(note.kind==='occlusion'){occl=this.occlusionEditor(note,{look,add,error,changed:()=>w.changed()});const extra=extraField();boxes=[extra];return [occl.node,extraRow(extra)];}
     const text=rich('Text','text',6,'Text with {{c1::deletions}}. Select words and press the cloze button or Ctrl+Shift+C. Paste or drop a picture where it goes.',()=>preview()),extra=extraField();boxes=[text,extra];
     const cloze=(same)=>{const [a,b]=text.sel(),v=text.value,nums=K.ankiClozeNumbers(v);const n=same&&nums.length?nums[nums.length-1]:(nums.length?Math.max(...nums):0)+1;const sel=v.slice(a,b)||'…',open='{{c'+n+'::';text.insert(open+sel+'}}');text.select(a+open.length,a+open.length+sel.length);};
     text.node.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.key.toLowerCase()==='c'){e.preventDefault();cloze(e.altKey);}});
@@ -454,39 +528,46 @@ const PersonalOSAnki=(()=>{
     setTimeout(preview,0);
     return [h('div',{class:'ak-cloze-tools'},h('button',{type:'button',onclick:()=>cloze(false),title:'New cloze (Ctrl+Shift+C)',text:'[…] New cloze'}),h('button',{type:'button',onclick:()=>cloze(true),title:'Same cloze number (Ctrl+Shift+Alt+C)',text:'[…] Same cloze'}),h('button',{type:'button','aria-label':'Add image to Text',onclick:()=>Images.pick(f=>text.addAll(f)),title:'Add a picture to the text where the cursor is (or paste it, or drop it in the box)',text:'🖼 Add image'})),h('div',{class:'ak-field'},'Text',text.node),extraRow(extra),h('div',{class:'ak-muted',text:'Cards (front):'}),pv];};
    fields.append(...kindFields());
-   const keep=async()=>{const used=new Set([note.image,...Images.names(note.text),...Images.names(note.extra)]),put=[...fresh].filter(([n])=>used.has(n)).map(([name,f])=>({name,bytes:f.bytes,type:f.type}));if(put.length)await Media.put(put);};
-   let saving=false;
-   const save=async()=>{if(saving)return;saving=true;try{for(const b of boxes)await b.idle();note.deckId=deckSel.value;note.tags=tagsIn.value.split(/\s+/).filter(Boolean);if(note.kind==='occlusion'&&occl)await occl.commit(note);await keep();const id=Sharing.is(note.deckId)?await Sharing.saveNote(note,noteId,fresh):saveNote(note,noteId);this.closeEditor();this.afterEdit(id);}catch(e){message.textContent=e.message||String(e);}finally{saving=false;}};
+   const keep=async()=>{const used=imagesOf(note);for(const n of used)if(draft?.images?.includes(n))await look(n);const put=[...fresh].filter(([n])=>used.has(n)).map(([name,f])=>({name,bytes:f.bytes,type:f.type}));if(put.length)await Media.put(put);};
+   const save=async()=>{if(saving||left)return;saving=true;try{await idle();note.deckId=deckSel.value;note.tags=tagsIn.value.split(/\s+/).filter(Boolean);if(note.kind==='occlusion'&&occl)await occl.commit(note);
+    /* Save is the owner's word over whatever the card says now, also if the page goes before the disk has it. */
+    if(noteId){const its=model().notes.get(noteId);if(its)base=says(its);}w.changed();w.flush(true);await keep();const theirs=Sharing.is(note.deckId),id=theirs?await Sharing.saveNote(note,noteId,fresh):saveNote(note,noteId);Drafts.finish(w.id,noteId||theirs?null:id,theirs?null:repo().flush());if(!left)shut();this.afterEdit(id);}
+    catch(e){message.textContent=e.message||String(e);if(left){this.render();this.toast('Kept as a draft. '+message.textContent);}}finally{saving=false;}};
    /* A picture pasted or dropped beside the boxes still counts: into the image card, or at the cursor. */
    const loose=(e,dt)=>{if(e.defaultPrevented)return;const pics=e.type==='drop'?Images.files(dt):Images.picturesIn(dt),url=pics.length?'':Images.addressIn(dt);if(!pics.length&&!url)return;e.preventDefault();if(occl)occl.take(pics[0]||url);else boxes[0].addAll(pics.length?pics:[url]);};
    dlg.addEventListener('paste',e=>loose(e,e.clipboardData));dlg.addEventListener('dragover',e=>{if([...(e.dataTransfer?.types||[])].includes('Files'))e.preventDefault();});dlg.addEventListener('drop',e=>loose(e,e.dataTransfer));
-   panel.append(...[h('div',{class:'ak-editor-head'},h('strong',{text:noteId?'Edit note':'Add note'}),h('button',{type:'button',class:'ak-close','aria-label':'Close',onclick:()=>this.closeEditor(),text:'×'})),kindRow,h('label',{},'Deck',deckSel),fields,h('label',{},'Tags',tagsIn),message,
-    h('div',{class:'ak-editor-actions'},noteId?h('button',{type:'button',class:'ak-danger',onclick:async()=>{const theirs=Sharing.byId(home);if(confirm(theirs?'Delete this note and its cards from '+theirs.other.name+'’s deck, for everyone, with their history?':'Delete this note and its cards, with their history?')){if(theirs){try{await Sharing.deleteNote(noteId);}catch(e){message.textContent=e.message||String(e);return;}}else deleteNote(noteId);this.closeEditor();this.afterEdit(null);}},text:'Delete'}):null,h('span',{style:'flex:1'}),h('button',{type:'button',onclick:()=>this.closeEditor(),text:'Cancel'}),h('button',{type:'button',class:'ak-primary',onclick:save,text:noteId?'Save':'Add'}))].filter(Boolean));
-   dlg.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();this.closeEditor();}if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();save();}});
+   panel.append(...[h('div',{class:'ak-editor-head'},h('strong',{text:noteId?'Edit note':'Add note'}),h('button',{type:'button',class:'ak-close','aria-label':'Close',onclick:leave,text:'×'})),
+    /* A new card that waited: go on with it, or leave it waiting and write another. */
+    draft?h('div',{class:'ak-left'},h('span',{class:'ak-muted',text:noteId?'Your changes from '+when(draft.at)+', not in the card yet'+(draft.why?'. '+draft.why:'.'):'As you left it, '+when(draft.at)+'.'}),noteId?null:h('button',{type:'button',onclick:()=>{leave();if(left)this.openEditor(null,{blank:true});},text:'Start another card'})):null,kindRow,h('label',{},'Deck',deckSel),fields,h('label',{},'Tags',tagsIn),kept.node,message,
+    h('div',{class:'ak-editor-actions'},noteId?h('button',{type:'button',class:'ak-danger',onclick:async()=>{const theirs=Sharing.byId(home);if(confirm(theirs?'Delete this note and its cards from '+theirs.other.name+'’s deck, for everyone, with their history?':'Delete this note and its cards, with their history?')){if(theirs){try{await Sharing.deleteNote(noteId);}catch(e){message.textContent=e.message||String(e);return;}}else deleteNote(noteId);shut();Drafts.drop(w.id);this.afterEdit(null);}},text:'Delete'}):null,discard,h('span',{style:'flex:1'}),h('button',{type:'button',onclick:leave,text:'Close'}),h('button',{type:'button',class:'ak-primary',onclick:save,text:noteId?'Save':'Add'}))].filter(Boolean));
+   dlg.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();leave();}if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();save();}});
    this.editor=dlg;this.host.append(dlg);(panel.querySelector('.ak-rich,select')||dlg).focus();},
-  closeEditor(){for(const f of this.fresh?.values()||[])URL.revokeObjectURL(f.url);this.fresh=null;this.editor?.remove();this.editor=null;this.host.querySelector('.ak-review')?.focus({preventScroll:true});},
+  /* Closing from anywhere goes through what the editor does when it is left, so no way out can lose the writing. */
+  closeEditor(){const e=this.editor;if(e?.leave)e.leave();else this.dropEditor(e);},
+  dropEditor(dlg){dlg?.remove();if(this.editor===dlg||!dlg)this.editor=null;this.host.querySelector('.ak-review')?.focus({preventScroll:true});},
   afterEdit(id){if(this.view==='review'&&Session.active){Session.refresh();}this.render();},
   /* Image occlusion: an image and masks drawn by dragging. Tap a mask to remove it. */
-  occlusionEditor(note,{look,add,error}){const stage=h('div',{class:'ak-occlusion ak-occlusion-edit'}),img=h('img',{alt:'',draggable:false});stage.append(img);
+  occlusionEditor(note,{look,add,error,changed}){const stage=h('div',{class:'ak-occlusion ak-occlusion-edit'}),img=h('img',{alt:'',draggable:false});stage.append(img);
    const masks=note.masks?note.masks.filter(x=>x.shape!=='pending').map(x=>({...x})):[];
    const empty=h('div',{class:'ak-drop-here'},h('p',{text:'Paste a picture, drop it here, or'}),h('button',{type:'button',onclick:()=>choose(),text:'🖼 Choose image'}));
    const show=async()=>{const has=!!note.image;empty.hidden=has;stage.hidden=!has;again.hidden=!has;if(!has)return;const u=await look(note.image);if(u)img.src=u;else error('This card’s image is not on this device.');};
-   const take=async what=>{error('');stage.classList.add('ak-rich-adding');try{note.image=await add(typeof what==='string'?await Images.fetched(what):what);await show();}catch(e){error(e.message||String(e));}finally{stage.classList.remove('ak-rich-adding');}};
-   let busy=Promise.resolve();const taking=what=>{busy=busy.then(()=>take(what));return busy;},choose=()=>Images.pick(f=>taking(f[0]));
+   const take=async what=>{error('');stage.classList.add('ak-rich-adding');try{note.image=await add(typeof what==='string'?await Images.fetched(what):what);changed();await show();}catch(e){error(e.message||String(e));}finally{stage.classList.remove('ak-rich-adding');}};
+   let busy=Promise.resolve(),jobs=0;const taking=what=>{jobs++;busy=busy.then(()=>take(what)).finally(()=>{jobs--;});return busy;},choose=()=>Images.pick(f=>taking(f[0]));
    /* A phone pastes only into a text box, so there is a button that reads what was copied. */
    const paste=h('button',{type:'button',hidden:!navigator.clipboard?.read,onclick:async()=>{try{for(const item of await navigator.clipboard.read()){const t=item.types.find(x=>x.startsWith('image/'));if(t){taking(await item.getType(t));return;}}error('No picture was copied.');}catch{error('The copied picture could not be read. Allow pasting, or choose the image.');}},text:'📋 Paste image'});empty.append(paste);
    const again=h('div',{class:'ak-cloze-tools'},h('button',{type:'button',onclick:()=>choose(),text:'🖼 Another image'}));
-   const draw=()=>{for(const el of stage.querySelectorAll('.ak-mask'))el.remove();masks.forEach((mk,i)=>{stage.append(h('div',{class:'ak-mask ak-mask-edit',style:`left:${mk.x*100}%;top:${mk.y*100}%;width:${mk.w*100}%;height:${mk.h*100}%`,title:'Mask '+mk.n+' · tap to remove',onclick:e=>{e.stopPropagation();masks.splice(i,1);masks.forEach((x,j)=>x.n=j+1);draw();}},h('span',{text:mk.n})));});};
+   const draw=()=>{for(const el of stage.querySelectorAll('.ak-mask'))el.remove();masks.forEach((mk,i)=>{stage.append(h('div',{class:'ak-mask ak-mask-edit',style:`left:${mk.x*100}%;top:${mk.y*100}%;width:${mk.w*100}%;height:${mk.h*100}%`,title:'Mask '+mk.n+' · tap to remove',onclick:e=>{e.stopPropagation();masks.splice(i,1);masks.forEach((x,j)=>x.n=j+1);draw();tell();}},h('span',{text:mk.n})));});};
    let start=null,box=null;const pos=e=>{const r=img.getBoundingClientRect();const p=e.touches?e.touches[0]:e;return {x:Math.min(1,Math.max(0,(p.clientX-r.left)/r.width)),y:Math.min(1,Math.max(0,(p.clientY-r.top)/r.height))};};
    const down=e=>{if(!img.src||e.target.closest('.ak-mask'))return;e.preventDefault();start=pos(e);box=h('div',{class:'ak-mask ak-mask-drawing'});stage.append(box);};
    const move=e=>{if(!start)return;e.preventDefault();const p=pos(e);const x=Math.min(start.x,p.x),y=Math.min(start.y,p.y),w=Math.abs(p.x-start.x),hh=Math.abs(p.y-start.y);box.style.cssText=`left:${x*100}%;top:${y*100}%;width:${w*100}%;height:${hh*100}%`;box._m={x,y,w,h:hh};};
-   const up=e=>{if(!start)return;const mk=box._m;box.remove();box=null;start=null;if(mk&&mk.w>0.01&&mk.h>0.01){masks.push({n:masks.length+1,shape:'rect',...mk});draw();}};
+   const up=e=>{if(!start)return;const mk=box._m;box.remove();box=null;start=null;if(mk&&mk.w>0.01&&mk.h>0.01){masks.push({n:masks.length+1,shape:'rect',...mk});draw();tell();}};
    stage.addEventListener('mousedown',down);stage.addEventListener('mousemove',move);addEventListener('mouseup',up);stage.addEventListener('touchstart',down,{passive:false});stage.addEventListener('touchmove',move,{passive:false});stage.addEventListener('touchend',up);
    draw();
-   const mode=h('select',{'aria-label':'What the front hides'},h('option',{value:'all',selected:note.occlude!=='one',text:'Hide all masks, guess one'}),h('option',{value:'one',selected:note.occlude==='one',text:'Hide one mask, see the others'}));
+   const mode=h('select',{'aria-label':'What the front hides'},h('option',{value:'all',selected:note.occlude!=='one',text:'Hide all masks, guess one'}),h('option',{value:'one',selected:note.occlude==='one',text:'Hide one mask, see the others'}));mode.onchange=()=>tell();
+   const tell=()=>{note.masks=masks.map((x,i)=>({...x,n:i+1}));note.occlude=mode.value;changed();};
    const node=h('div',{class:'ak-fields'},empty,h('p',{class:'ak-muted',text:'Drag on the image to hide a part. Each hidden part is one card; tap one to remove it.'}),stage,again,h('label',{},'Front',mode));
    show();
-   return {node,take:taking,async commit(n){await busy;if(!n.image)throw Error('Choose an image.');n.masks=masks.map((x,i)=>({...x,n:i+1}));n.occlude=mode.value;}};},
+   return {node,take:taking,idle:()=>busy,busy:()=>jobs>0,async commit(n){await busy;if(!n.image)throw Error('Choose an image.');n.masks=masks.map((x,i)=>({...x,n:i+1}));n.occlude=mode.value;}};},
   /* The gear beside a deck: Rename, Options, Export, Delete, as in Anki. */
   deckMenu(anchor,deck){this.closeMenu();const menu=h('div',{class:'ak-menu',role:'menu','aria-label':'Actions for '+deck.name});
    const item=(label,fn,cls)=>menu.append(h('button',{type:'button',role:'menuitem',class:cls||'',onclick:()=>{this.closeMenu();fn();},text:label}));
@@ -523,7 +604,7 @@ const PersonalOSAnki=(()=>{
     h('label',{class:'ak-kind'},counts,' Also reset the counts of reviews and lapses'),
     h('div',{class:'ak-editor-actions'},h('span',{style:'flex:1'}),h('button',{type:'button',onclick:()=>this.closeEditor(),text:'Cancel'}),h('button',{type:'button',class:'ak-primary',onclick:()=>{const k=resetDeck(deck.id,{resetCounts:counts.checked});this.closeEditor();if(Session.active)Session.refresh();this.render();this.toast(`${k} card${k===1?'':'s'} reset in ${deck.name}.`);},text:'Reset deck'})));
    dlg.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();this.closeEditor();}});this.editor=dlg;this.host.append(dlg);panel.querySelector('.ak-primary').focus();},
-  toast(text){const t=h('div',{class:'ak-card',role:'status',text});this.host.querySelector('.ak-body')?.prepend(t);setTimeout(()=>t.remove(),6000);},
+  toast(text,action){const t=h('div',{class:'ak-card'+(action?' ak-toast':''),role:'status'},h('span',{text}),action?h('button',{type:'button',onclick:()=>{t.remove();action.run();},text:action.label}):null);this.host.querySelector('.ak-body')?.prepend(t);setTimeout(()=>t.remove(),action?14000:6000);},
   deleteDeckDialog(deck){const m=model(),decks=subtree(m,deck),ids=new Set(decks.map(d=>d.id)),n=m.cards.filter(c=>ids.has(c.deckId)).length;
    const people=Sharing.people(deck.id);
    if(own(m).length===decks.length){alert('The last deck cannot be deleted.');return;}
@@ -565,7 +646,7 @@ const PersonalOSAnki=(()=>{
 
  /* ---- Start ---- */
  async function start(){for(let i=0;i<240&&!(ready()&&document.querySelector('.pos-launchers'));i++)await new Promise(r=>setTimeout(r,500));if(!ready()){stage2Workspaces?.release?.('anki');return;}
-  try{UI.install();Sharing.start({visible:()=>!!UI.host&&stage2Workspaces.isActive('anki'),h,model,raw,write,flush,ensureBase,Media,Images,cardFace,timing:()=>timing(model()),toast:t=>UI.host?UI.toast(t):null,watch:id=>UI.watch(id),decks:()=>{UI.view='decks';UI.render();},closeDialog:()=>UI.closeEditor(),dialog:(...a)=>UI.dialog(...a),noticed:id=>UI.noticed(id),changed:()=>elsewhere(true)});Images.Share.start(Media,wantedImages);Images.Share.listeners.add(()=>{const line=UI.host?.querySelector('.ak-images');if(line)line.textContent=Images.Share.line();});if(typeof stage2Sync!=='undefined'&&stage2Sync?.subscribe){let last=null;stage2Sync.subscribe(()=>{const key=stage2Sync.status+'|'+(stage2Sync.error?.message||'');if(key===last)return;last=key;if(stage2Sync.status==='Up to date'&&Images.Share.state.stopped)Images.Share.soon();if(UI.host&&UI.view==='decks'&&stage2Workspaces.isActive('anki')&&!UI.editor)UI.render();});}
+  try{UI.install();Sharing.start({visible:()=>!!UI.host&&stage2Workspaces.isActive('anki'),h,model,raw,write,flush,ensureBase,Media,Images,cardFace,timing:()=>timing(model()),toast:t=>UI.host?UI.toast(t):null,watch:id=>UI.watch(id),decks:()=>{UI.view='decks';UI.render();},closeDialog:()=>UI.closeEditor(),dialog:(...a)=>UI.dialog(...a),noticed:id=>UI.noticed(id),changed:()=>{elsewhere(true);if(Drafts.behind().some(d=>d.kind==='edit'&&Sharing.is(d.noteId)&&!tried.has(d.id)))recover(false).catch(()=>{});}});recover().catch(e=>console.warn('Drafts could not be looked through',e));Images.Share.start(Media,wantedImages);Images.Share.listeners.add(()=>{const line=UI.host?.querySelector('.ak-images');if(line)line.textContent=Images.Share.line();});if(typeof stage2Sync!=='undefined'&&stage2Sync?.subscribe){let last=null;stage2Sync.subscribe(()=>{const key=stage2Sync.status+'|'+(stage2Sync.error?.message||'');if(key===last)return;last=key;if(stage2Sync.status==='Up to date'&&Images.Share.state.stopped)Images.Share.soon();if(UI.host&&UI.view==='decks'&&stage2Workspaces.isActive('anki')&&!UI.editor)UI.render();});}
    let workspace=repo().info().id;repo().subscribe((store,change)=>{try{if(Array.isArray(change?.changed)&&!change.changed.some(k=>k===KEY))return;Images.Share.noticed();const id=repo().info().id;if(id!==workspace){workspace=id;Session.end();UI.view='decks';}/* Our own commits re-render where they happen; only changes from elsewhere (sync, another tab) redraw here. */
    if(!writing&&repo().info().revision!==ownRevision&&!pending.size&&UI.host&&stage2Workspaces.isActive('anki')&&!UI.editor){const had=UI.host.contains(document.activeElement);if(Session.active)Session.refresh();UI.render();if(had)UI.host.querySelector('.ak-review')?.focus({preventScroll:true});}}catch{}});}
   catch(e){console.warn('Anki could not start',e);if(!UI.launcher)stage2Workspaces?.release?.('anki');}}

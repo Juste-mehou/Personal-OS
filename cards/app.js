@@ -179,7 +179,7 @@ const Cards=(()=>{
  /* Removal happens on the next load, before anything opens the databases, so nothing holds them. */
  function remove(){localStorage.setItem(CARDS_WIPE,'1');location.reload();}
  async function removeNow(){$('cards-status').textContent='Removing the cards from this device…';
-  for(const name of [CARDS_DB,'personal-os-anki-media','personal-os-anki-shared','personal-os-speech','personal-os-dictation'])await new Promise((ok,no)=>{const r=indexedDB.deleteDatabase(name);r.onsuccess=ok;r.onerror=()=>no(r.error);r.onblocked=()=>{$('cards-status').textContent='Close this page\'s other tabs to finish removing the cards.';};});
+  for(const name of [CARDS_DB,'personal-os-anki-media','personal-os-anki-shared','personal-os-anki-drafts','personal-os-speech','personal-os-dictation'])await new Promise((ok,no)=>{const r=indexedDB.deleteDatabase(name);r.onsuccess=ok;r.onerror=()=>no(r.error);r.onblocked=()=>{$('cards-status').textContent='Close this page\'s other tabs to finish removing the cards.';};});
   localStorage.clear();}
 
  async function start(){try{

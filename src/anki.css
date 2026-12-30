@@ -67,6 +67,11 @@
 .ak-cloze-tools{display:flex;gap:6px;flex-wrap:wrap}.ak-fields{display:flex;flex-direction:column;gap:10px}
 .ak-preview{display:flex;flex-direction:column;gap:6px}.ak-preview-card{border:1px solid var(--border);border-radius:var(--rad);padding:8px 10px;font-size:14px}
 .ak-editor-actions{display:flex;gap:8px;align-items:center}
+/* What is kept while it is written, and what waits (v0.9.166). */
+.ak-editor .ak-kept{display:block;margin:0;min-height:1.5em}.ak-editor button.ak-discard{color:var(--text2)}
+.ak-left{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.ak-unfinished .ak-row{width:100%;box-sizing:border-box;margin-top:6px}
+.ak-toast{display:flex;gap:12px;align-items:center;justify-content:space-between}
 .ak-editor button{font:13px var(--font);padding:7px 12px;border-radius:var(--rad);border:1px solid var(--border2);background:var(--bg);color:var(--text);cursor:pointer}
 .ak-editor .ak-primary{background:#2d7ff9;border-color:#2d7ff9;color:#fff}.ak-editor .ak-danger{color:var(--red-tc);border-color:var(--red-tc)}
 /* On a phone a review has the screen to itself (v0.9.150): Decks, in its bar, goes back to the tabs. */

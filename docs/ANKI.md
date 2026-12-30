@@ -98,7 +98,8 @@ file or pasted, in Anki's own text format, so the same file also imports in Anki
   reuses the number), extra, deck, tags, a preview of every card's front; or an image with masks
   drawn by dragging. Pictures are pasted, dropped or chosen (camera or library on a phone) in both,
   and show inside the text where they sit (v0.9.161); Text and Extra each have an image button (v0.9.163). They are made small when added: at most
-  1600 px wide and 2400 tall, WebP (JPEG in Safari); Cancel keeps nothing. Enter is `<br>`; a text
+  1600 px wide and 2400 tall, WebP (JPEG in Safari); Discard keeps nothing. Enter is `<br>`, and the box follows
+  the cursor (v0.9.166); a text
   nobody changed is saved letter for letter. Saving makes a card for every deletion or mask that has none; cards whose
   deletion was removed are kept and show the whole text, as Anki keeps them.
 - **Deck actions** (⚙ beside each deck, as in Anki): *Rename* (subdecks follow; `::` moves a deck
@@ -110,6 +111,19 @@ file or pasted, in Anki's own text format, so the same file also imports in Anki
   again in its original order; history kept with a reset entry; counts of reviews and lapses reset
   only if asked), *Delete* (the deck, its subdecks, their cards, and notes left without cards).
 - **Browse**: plain-text search over text, extra, tags and deck; each row shows the cards' state.
+
+## What is written is kept (v0.9.166)
+
+Nothing written in **Add**, in a card's editor or in **Import text** is lost by leaving it. It is kept on the device as it is written: 0.3 s after a change, and at once when the page is hidden, reloaded or closed. Code: `src/anki-drafts.js` (the store) and the editors in `src/anki.js`; the architecture is §11.65.
+
+| Left without Save or Add (×, Close, Escape, another tab, a reload, a crash) | What happens |
+|---|---|
+| A new card | Waits in **Add** as it was: text, extra, tags, deck, pictures, masks. The decks show it under "Not finished yet". It becomes a card only with Add. *Start another card* leaves it waiting and opens an empty one. |
+| A card that exists | Its changes are saved in the card, with Undo. After a reload or a crash, at the next start. |
+| A card that cannot be saved (no deletion left, changed or deleted elsewhere meanwhile, a friend's deck out of reach) | The card stays as it was; the changes wait under "Not finished yet", which says why. |
+| Text to import | Waits in **Import text**. |
+
+**Discard** is the only way to drop a writing, and has Undo. Going back to the Anki tab finds an open editor as it was. If the device has no room to keep a text, the editor says so and the browser asks before leaving. Drafts stay on the device where they were written; they do not sync. Not covered: the deck Options, the email in Share, and the browser's own boxes for a deck's name.
 
 ## Review by voice (v0.9.125)
 
