@@ -211,7 +211,8 @@ const PersonalOSAnki=(()=>{
    if(d.kind!=='edit'||Sharing.is(d.noteId)&&!model().notes.has(d.noteId))continue;tried.add(d.id);
    try{const r=await intoCard(d);Drafts.finish(d.id,null,repo().flush());if(!r.same)found.push(d);}catch(e){Drafts.stays(d.id,e.message||String(e));}}
   if(later&&again)setTimeout(()=>recover(false).catch(()=>{}),5000);
-  UI.recovered.push(...found);if((found.length||Drafts.waiting().length)&&UI.host&&!UI.editor&&UI.view==='decks'&&stage2Workspaces.isActive('anki'))UI.render();}
+  /* Each card once, with what it says now. */
+  UI.recovered=[...new Map([...UI.recovered,...found].map(d=>[d.noteId,d])).values()];if((found.length||Drafts.waiting().length)&&UI.host&&!UI.editor&&UI.view==='decks'&&stage2Workspaces.isActive('anki'))UI.render();}
  function deleteNote(noteId){const m=model();write({},['note:'+noteId,...(m.cardsByNote.get(noteId)||[]).map(c=>'card:'+c.id)],{now:true});}
 
  /* ---- Text import (v0.9.119): Anki's text format, from a file or pasted (src/kernel/ankitext.js) ----
@@ -482,7 +483,7 @@ const PersonalOSAnki=(()=>{
      draft: one to go on with; blank: a new card beside the one that waits. */
   openEditor(noteId,{draft=null,blank=false}={}){if(Sharing.is(noteId)&&!Sharing.editable(noteId))return this.lookAt(noteId);this.closeEditor();ensureBase();const m=model();if(!draft&&!blank)draft=this.drafts().find(d=>noteId?d.kind==='edit'&&d.noteId===noteId&&d.workspace===repo().info().id:d.kind==='new')||null;const first=[this.deckId,m.meta?.currentDeck].find(id=>id&&m.deckById.has(id)&&(!Sharing.is(id)||Sharing.editable(id))),home=noteId?Sharing.shareOf(noteId):null;
    const note=noteId?structuredClone(m.notes.get(noteId)):{kind:'cloze',text:'',extra:'',tags:[],deckId:first||own(m)[0]?.id||'1'};
-   if(!note)return;const homed=n=>{if(!model().deckById.has(n.deckId))n.deckId=own(model())[0]?.id||'1';return n;},base=noteId?says(note):'';
+   if(!note)return;const homed=n=>{if(!model().deckById.has(n.deckId))n.deckId=own(model())[0]?.id||'1';return n;};let base=draft?.base??(noteId?says(note):'');
    /* What the editor shows before anything is written: a missing deck or a doubled space in the tags is not the owner's change. */
    homed(note);const words=t=>t.split(/\s+/).filter(Boolean),opened=noteId?says({...note,tags:words((note.tags||[]).join(' '))}):'';if(draft){Object.assign(note,pickSaid(draft.note));homed(note);}
    const dlg=h('div',{class:'ak-editor',role:'dialog','aria-modal':'true','aria-label':noteId?'Edit note':'Add note',tabIndex:-1});
@@ -501,7 +502,7 @@ const PersonalOSAnki=(()=>{
    let left=false,saving=false,late=false,waiting=false,noRoom=false;
    const written=()=>({...pickSaid(note),deckId:deckSel.value||note.deckId,tags:words(tagsIn.value)});
    const snap=()=>{const n=written();if(noteId?says(n)===opened:!(n.text||'').replace(/<br\s*\/?>/gi,'').trim()&&!(n.extra||'').trim()&&!n.image&&!n.tags.length)return null;
-    return {kind:noteId?'edit':'new',workspace:repo().info().id,...(noteId?{noteId,base:draft?.base??base}:{}),note:n,images:[...new Set([...(draft?.images||[]),...fresh.keys()])]};};
+    return {kind:noteId?'edit':'new',workspace:repo().info().id,...(noteId?{noteId,base}:{}),note:n,images:[...new Set([...(draft?.images||[]),...fresh.keys()])]};};
    const discard=h('button',{type:'button',class:'ak-discard',hidden:!draft,onclick:()=>this.toss(w,shut),text:'Discard'});
    const kept=this.keptLine({kept:noteId?'Kept on this device. Closing saves it in the card.':'Kept on this device. Closing leaves it in Add.',lost:(noteId?'Save':'Add')+' it or copy it before you leave.'},discard);
    const w=Drafts.writer({id:draft?.id||(noteId?'edit-'+noteId:Drafts.newId('new')),draft,snap,say:s=>kept.say(s==='kept'&&noRoom?'lost':s)});
@@ -528,7 +529,9 @@ const PersonalOSAnki=(()=>{
     return [h('div',{class:'ak-cloze-tools'},h('button',{type:'button',onclick:()=>cloze(false),title:'New cloze (Ctrl+Shift+C)',text:'[…] New cloze'}),h('button',{type:'button',onclick:()=>cloze(true),title:'Same cloze number (Ctrl+Shift+Alt+C)',text:'[…] Same cloze'}),h('button',{type:'button','aria-label':'Add image to Text',onclick:()=>Images.pick(f=>text.addAll(f)),title:'Add a picture to the text where the cursor is (or paste it, or drop it in the box)',text:'🖼 Add image'})),h('div',{class:'ak-field'},'Text',text.node),extraRow(extra),h('div',{class:'ak-muted',text:'Cards (front):'}),pv];};
    fields.append(...kindFields());
    const keep=async()=>{const used=imagesOf(note);for(const n of used)if(draft?.images?.includes(n))await look(n);const put=[...fresh].filter(([n])=>used.has(n)).map(([name,f])=>({name,bytes:f.bytes,type:f.type}));if(put.length)await Media.put(put);};
-   const save=async()=>{if(saving||left)return;saving=true;try{await idle();note.deckId=deckSel.value;note.tags=tagsIn.value.split(/\s+/).filter(Boolean);if(note.kind==='occlusion'&&occl)await occl.commit(note);w.flush(true);await keep();const theirs=Sharing.is(note.deckId),id=theirs?await Sharing.saveNote(note,noteId,fresh):saveNote(note,noteId);Drafts.finish(w.id,noteId||theirs?null:id,theirs?null:repo().flush());if(!left)shut();this.afterEdit(id);}
+   const save=async()=>{if(saving||left)return;saving=true;try{await idle();note.deckId=deckSel.value;note.tags=tagsIn.value.split(/\s+/).filter(Boolean);if(note.kind==='occlusion'&&occl)await occl.commit(note);
+    /* Save is the owner's word over whatever the card says now, also if the page goes before the disk has it. */
+    if(noteId){const its=model().notes.get(noteId);if(its)base=says(its);}w.changed();w.flush(true);await keep();const theirs=Sharing.is(note.deckId),id=theirs?await Sharing.saveNote(note,noteId,fresh):saveNote(note,noteId);Drafts.finish(w.id,noteId||theirs?null:id,theirs?null:repo().flush());if(!left)shut();this.afterEdit(id);}
     catch(e){message.textContent=e.message||String(e);if(left){this.render();this.toast('Kept as a draft. '+message.textContent);}}finally{saving=false;}};
    /* A picture pasted or dropped beside the boxes still counts: into the image card, or at the cursor. */
    const loose=(e,dt)=>{if(e.defaultPrevented)return;const pics=e.type==='drop'?Images.files(dt):Images.picturesIn(dt),url=pics.length?'':Images.addressIn(dt);if(!pics.length&&!url)return;e.preventDefault();if(occl)occl.take(pics[0]||url);else boxes[0].addAll(pics.length?pics:[url]);};

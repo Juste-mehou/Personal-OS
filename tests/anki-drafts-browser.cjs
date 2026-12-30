@@ -25,13 +25,13 @@ const LONG=('The {{c1::proximal tubule}} takes back most of the sodium, because 
    const tab=()=>page.getByRole('tabpanel',{name:'Anki'}),add=()=>page.getByRole('dialog',{name:'Add note'}),edit=()=>page.getByRole('dialog',{name:'Edit note'}),text=d=>d.getByLabel('Text',{exact:true}),extra=d=>d.getByLabel('Extra',{exact:true});
    const anki=()=>page.getByRole('button',{name:'Anki',exact:true}).click(),toAdd=async()=>{await tab().getByRole('tab',{name:'Add'}).click();await add().waitFor();};
    const type=async(d,t)=>{await text(d).click();await page.keyboard.insertText(t);};
-   const again=async()=>{await page.reload();await ready(page);await anki();};
+   const again=async()=>{/* What was saved is on the disk first; a page that goes before that is tried on its own below. */await page.evaluate(()=>stage2Test.repository.flush());await page.reload();await ready(page);await anki();};
    const notes=()=>page.evaluate(()=>Object.entries(stage2Test.repository.read('anki-v1')||{}).filter(([k])=>k.startsWith('note:')).map(([k,v])=>({...v,id:k.slice(5)})));
    const cards=id=>page.evaluate(id=>Object.values(stage2Test.repository.read('anki-v1')).filter(c=>c.noteId===id).length,id);
    const kept=()=>page.evaluate(()=>PersonalOSAnkiDrafts.waiting().map(d=>({kind:d.kind,text:d.note.text,why:d.why})));
    const until=async(fn,why)=>{for(let i=0;i<80;i++){if(await fn())return;await page.waitForTimeout(50);}assert.fail(name+': '+why+' · '+JSON.stringify(await kept()));};
    const shot=async n=>{if(shots)await page.screenshot({path:path.join(shots,name+'-'+n+'.png')});};
-   const gone=async()=>{await until(async()=>!(await kept()).length,'no draft is left');};
+   /* Nothing waits, and what was saved is on the disk. */const gone=async()=>{await page.evaluate(()=>stage2Test.repository.flush());await until(async()=>!(await kept()).length,'no draft is left');};
    await anki();
 
    /* (1) Every way out of a new card. */
@@ -82,7 +82,7 @@ const LONG=('The {{c1::proximal tubule}} takes back most of the sodium, because 
    await tab().locator('.ak-unfinished .ak-row').click();await edit().waitFor();assert.equal(await text(edit()).textContent(),'Rewritten, the deletion not chosen yet');
    await text(edit()).fill('Rewritten, {{c1::chosen}}');await edit().getByRole('button',{name:'Save'}).click();await edit().waitFor({state:'detached'});assert.equal((await note()).text,'Rewritten, {{c1::chosen}}');await gone();
    /* Changed on another device while it was open here: neither is written over. */
-   await open();await text(edit()).fill('Mine {{c1::here}}');await page.evaluate(id=>{const d=stage2Test.repository.read('anki-v1');d['note:'+id].text='Theirs {{c1::there}}';d['note:'+id].modified++;stage2Test.repository.commit({'anki-v1':d});},id);
+   await open();await text(edit()).fill('Mine {{c1::here}}');await page.evaluate(id=>{const d=stage2Test.repository.read('anki-v1');d['note:'+id].text='Theirs {{c1::there}}';d['note:'+id].modified++;stage2Test.repository.commit({'anki-v1':d});return stage2Test.repository.flush();/* as a sync does */},id);
    await page.keyboard.press('Escape');await until(async()=>/changed somewhere else/.test((await kept())[0]?.why),'it is kept beside');assert.equal((await note()).text,'Theirs {{c1::there}}');
    await tab().locator('.ak-toast').getByRole('button',{name:'Open'}).click();assert.equal(await text(edit()).textContent(),'Mine {{c1::here}}');await edit().getByRole('button',{name:'Save'}).click();await edit().waitFor({state:'detached'});assert.equal((await note()).text,'Mine {{c1::here}}','Save decides');await gone();
    /* In the middle of a review: the card on screen says the new text. */
@@ -100,7 +100,11 @@ const LONG=('The {{c1::proximal tubule}} takes back most of the sodium, because 
     await stall();await open();await text(edit()).fill('Once {{c1::changed}}');await page.keyboard.press('Escape');await open();await text(edit()).fill('Twice {{c1::changed}}');await page.keyboard.press('Escape');await toAdd();await type(add(),'Added {{c1::too soon}}');await add().getByRole('button',{name:'Add',exact:true}).click();await add().waitFor({state:'detached'});
     assert.equal((await notes()).length,was+1);assert.deepEqual(await kept(),[]);page.once('dialog',d=>d.accept());await page.reload();await ready(page);
     await until(async()=>(await note()).text==='Twice {{c1::changed}}','both changes, in order');assert.equal((await notes()).length,was,'the added card had not reached the disk');await until(async()=>(await kept()).length===1,'so it waits');await anki();await toAdd();assert.equal(await text(add()).textContent(),'Added {{c1::too soon}}');
-    await add().getByRole('button',{name:'Discard'}).click();await tab().getByRole('button',{name:'Dismiss'}).click();await gone();}
+    await add().getByRole('button',{name:'Discard'}).click();assert.match(await tab().getByText(/when the app closed/).textContent(),/is saved in its card: “Twice changed”\.$/,'one card, said once');await tab().getByRole('button',{name:'Dismiss'}).click();await gone();}
+
+   /* Save over a change made elsewhere is a decision: it holds although the page went before the disk had it. */
+   {await page.evaluate(()=>stage2Test.repository.flush());await open();await text(edit()).fill('Mine {{c1::again}}');await page.evaluate(async id=>{const d=stage2Test.repository.read('anki-v1');d['note:'+id].text='Theirs {{c1::again}}';stage2Test.repository.commit({'anki-v1':d});await stage2Test.repository.flush();stage2Test.repository.running=new Promise(()=>{});},id);
+    await edit().getByRole('button',{name:'Save'}).click();await edit().waitFor({state:'detached'});page.once('dialog',d=>d.accept());await page.reload();await ready(page);await until(async()=>(await note()).text==='Mine {{c1::again}}','Save still decides');await anki();await tab().getByRole('button',{name:'Dismiss'}).click();await gone();}
 
    /* (4) Discard with Undo; another card beside the one that waits. */
    await toAdd();await type(add(),'First {{c1::one}}');await add().getByRole('button',{name:'Discard'}).click();await tab().locator('.ak-toast').getByRole('button',{name:'Undo'}).click();await add().waitFor();assert.equal(await text(add()).textContent(),'First {{c1::one}}','Undo brings it back');
@@ -115,7 +119,7 @@ const LONG=('The {{c1::proximal tubule}} takes back most of the sodium, because 
    await toAdd();await type(add(),'Seen {{c1::here}} ');await paste(text(add()),500,300);await page.keyboard.press('Escape');await add().waitFor({state:'detached'});
    await again();await toAdd();await text(add()).locator('img').waitFor();assert.ok(await seen(text(add()).locator('img')),'the picture came back, though Escape came while it was being added');assert.deepEqual(await media(),[],'not among the cards’ images yet');
    await add().getByRole('button',{name:'Add',exact:true}).click();await add().waitFor({state:'detached'});await gone();assert.equal((await media()).length,1);
-   assert.equal(await page.evaluate(()=>new Promise((ok,no)=>{const r=indexedDB.open('personal-os-anki-drafts');r.onsuccess=()=>{const q=r.result.transaction('images').objectStore('images').count();q.onsuccess=()=>ok(q.result);};r.onerror=no;})),0,'the draft’s own copy is gone');
+   await until(async()=>await page.evaluate(()=>new Promise((ok,no)=>{const r=indexedDB.open('personal-os-anki-drafts');r.onsuccess=()=>{const q=r.result.transaction('images').objectStore('images').count();q.onsuccess=()=>{r.result.close();ok(q.result);};};r.onerror=no;}))===0,'the draft’s own copy is gone');
    await toAdd();await add().getByRole('radio',{name:'Image'}).check({force:true});await paste(add().locator('.ak-editor-panel'),600,400);const img=add().locator('.ak-occlusion-edit img');await img.waitFor();assert.ok(await seen(img));
    if(name==='laptop'){const b=await img.boundingBox();for(const [x,y] of [[.1,.1],[.6,.6]]){await page.mouse.move(b.x+b.width*x,b.y+b.height*y);await page.mouse.down();await page.mouse.move(b.x+b.width*(x+.2),b.y+b.height*(y+.2),{steps:4});await page.mouse.up();}
     await again();await toAdd();assert.ok(await seen(add().locator('.ak-occlusion-edit img')));assert.equal(await add().locator('.ak-mask-edit').count(),2,'the masks came back');await add().getByRole('button',{name:'Add',exact:true}).click();await add().waitFor({state:'detached'});
