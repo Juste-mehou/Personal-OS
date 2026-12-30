@@ -1452,6 +1452,22 @@ The owner's ask of 2026-12-30, after losing a long card: "When I'm writing in an
 
 Tests: `tests/anki-drafts-browser.cjs`, in the OS and on the Cards page.
 
+### 11.66 Writing and finding cards (v0.9.167, no migration)
+
+The owner's ask of 2026-12-30: Save floating while writing, basic editor tools, and a Browse that helps: filters by tag, deck, date added and shared or personal, with the tags and dates on each card.
+
+**The owner's choices.** The word is Save everywhere (over Add on new cards). A new card saved leaves an empty editor, same deck and tags (over staying on it, or closing). Lists, highlight and text color beside bold, italic and underline (not super- and subscript, nor formatting kept from a paste). In Browse also: study state, hard cards, last edited, and acting on several cards; the band of filters can be hidden (asked the same day), and what is still in use is then named.
+
+**Premises.** (1) A button that is needed at any moment has a place that does not depend on how long the card is: the window has a bar above, a bar below, and only what is between them scrolls. The window is as tall as what is seen (`visualViewport`), so a phone's keyboard does not cover Save. (2) The note stays Anki's HTML, so formatting is a way of showing it, not a format of its own. (3) The browser's own editing commands are used, because only they are known to its undo. (4) A list answers "which cards are like this?"; what it was asked outlives a look at one card.
+
+**The box.** `field()` in `src/anki-images.js` builds elements for a fixed set of tags that have their end, and writes them back. An element carries the tag it came from only when that tag says more than the box shows: Chrome treats an element with an attribute it does not know as foreign, and puts what is inserted inside it instead of beside it. Positions are counted in what is seen (a letter, a break and a picture are one), no longer in the source. Styles are shown from a short list of properties; no attribute of a card's HTML reaches the page.
+
+**Browse.** One pure function (`ankiBrowse`) takes the collection, the filter and the time. Bulk changes give a patch and what was there before, so Undo is the same for all; a change of more than 900 records is announced to sync, as an import is.
+
+**Also.** `ankiPlainText` and `voicePlain` put a break between a list and the words before it, so lists are searched, shown and said line by line; the speech of cards with a list is made anew once.
+
+Tests: `tests/kernel-anki-browse.mjs`, `tests/anki-writing-browser.cjs` and `tests/anki-browse-browser.cjs` (both also on the Cards page, which has no global `box-sizing`), and whose cards they are in `tests/deck-sharing-browser.cjs`. Not tried: a real iPhone, Safari.
+
 ## 12. Interface
 
 ### 12.1 Design system

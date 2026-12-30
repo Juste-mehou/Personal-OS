@@ -1,0 +1,130 @@
+// Writing a card (v0.9.167), in the built app, on a laptop and a phone, and on the Cards page (node -r
+// ./tests/support/voice-on-cards.cjs). (1) The text box: bold, lists, colors and deletions, as typed and by the tools, give
+// Anki's HTML, one undo each; what a card said before comes back letter for letter, and nothing in it runs. (2) The tools and
+// Save stay in sight over a long card, over a phone's keyboard too, and a press on them leaves the cursor in the text.
+// (3) A new card saved leaves an empty editor of the same type, with the deck and the tags; those alone are no draft.
+// (4) An existing card says Save, shows its dates, and closes. (5) The card in a review looks as written.
+const assert=require('assert/strict'),path=require('path'),http=require('http'),fs=require('fs'),{chromium}=require('playwright');
+const onCards=!!globalThis.onCards,shots=process.env.SHOTS;
+(async()=>{
+ const server=http.createServer((q,r)=>{const f=path.join(__dirname,'../dist',decodeURIComponent(q.url.split('?')[0]));if(!f.startsWith(path.join(__dirname,'../dist'))||!fs.existsSync(f)||fs.statSync(f).isDirectory()){r.statusCode=404;return r.end();}r.setHeader('Content-Type',f.endsWith('.html')?'text/html; charset=utf-8':'application/octet-stream');r.end(fs.readFileSync(f));});
+ await new Promise(ok=>server.listen(0,'127.0.0.1',ok));const app=`http://localhost:${server.address().port}/test.html`;
+ const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH,args:['--no-sandbox','--disable-gpu','--disable-dev-shm-usage']});
+ const open=async opts=>{const ctx=await browser.newContext({...opts,timezoneId:'America/New_York'});await ctx.addInitScript(()=>localStorage.setItem('pos:voice-review:lab',JSON.stringify({noMic:true,noPrep:true})));
+  const page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto(app);await page.waitForFunction(()=>window.PersonalOSAnki&&document.querySelector('.ak-launcher')&&!document.getElementById('pos-workspace-chrome').dataset.opening);return {ctx,page,errors};};
+ try{
+  /* (1) The box alone. t(name, a card's text, what to select, what to do, what the card says then). */
+  if(!onCards){const {ctx,page,errors}=await open({viewport:{width:900,height:700}});let done=0;
+  const t=async(name,html,sel,steps,want)=>{await page.evaluate(html=>{window.F?.node.remove();window.F=PersonalOSAnkiImages.field({label:'t',value:html,look:async()=>null,add:null});F.node.style.cssText='position:fixed;inset:0;z-index:99999';document.body.append(F.node);F.node.focus();},html);
+   assert.equal(await page.evaluate(()=>F.value),html,name+': untouched, letter for letter');
+   if(sel)await page.evaluate(sel=>{const x=F.node,find=(t,end)=>{const w=document.createTreeWalker(x,NodeFilter.SHOW_TEXT);while(w.nextNode()){const i=w.currentNode.data.indexOf(t);if(i>=0)return [w.currentNode,i+(end?t.length:0)];}};const s=getSelection(),r=document.createRange();r.setStart(...find(sel[0],sel[2]));r.setEnd(...find(sel[1]||sel[0],true));s.removeAllRanges();s.addRange(r);},sel);else await page.evaluate(()=>F.select(1e6));
+   for(const k of steps){if(Array.isArray(k))await page.evaluate(([m,...a])=>F[m](...a),k);else if(k.startsWith('t:'))await page.keyboard.insertText(k.slice(2));else await page.keyboard.press(k);}
+   assert.equal(await page.evaluate(()=>F.value),want,name);done++;};
+  const C=['wrap','{{c1::','}}'];
+  await t('bold','one two three',['two'],[['format','bold']],'one <b>two</b> three');
+  await t('bold undone','one two three',['two'],[['format','bold'],'Control+z'],'one two three');
+  await t('ctrl b','one two three',['two'],['Control+b'],'one <b>two</b> three');
+  await t('ctrl i u','one two three',['two'],['Control+i','Control+u'],'one <i><u>two</u></i> three');
+  await t('unbold middle','one <b>two three four</b>',['three'],[['format','bold']],'one <b>two </b>three<b> four</b>');
+  await t('unbold strong','one <strong class="q">two</strong> x',['two'],[['format','bold']],'one <span class="q">two</span> x');await t('styles canonical','<SPAN STYLE="color:red">a</SPAN> b',['b'],['t:c'],'<span style="color: red;">a</span> c');
+  await t('type B then letters','ab ',null,[['format','bold'],'t:cd'],'ab <b>cd</b>');
+  await t('color','one two three',['two'],[['format','foreColor','#e0443e',true]],'one <span style="color: rgb(224, 68, 62);">two</span> three');
+  await t('mark','one two three',['two'],[['format','hiliteColor','rgba(255, 213, 0, 0.4)',true]],'one <span style="background-color: rgba(255, 213, 0, 0.4);">two</span> three');
+  await t('mark off','one <span style="background-color:yellow">two</span> three',['two'],[['format','hiliteColor','transparent',true]],'one two three');
+  await t('mark off keeps rest','one <span style="background-color:yellow;font-size:20px">two</span> three',['two'],[['format','hiliteColor','transparent',true]],'one <span style="font-size: 20px;">two</span> three');
+  await t('font color changed','one <font color="#ff0000" size="4">two</font> x',['two'],[['format','foreColor','rgb(26, 25, 23)',true]],'one <font size="4">two</font> x');
+  await t('clear','a <b><i>two</i></b> <span style="color:red">x</span>',['two','x'],[['format','removeFormat']],'a two x');
+  await t('list','a<br>b<br>c',['a','c'],[['format','insertUnorderedList']],'<ul><li>a</li><li>b</li><li>c</li></ul>');
+  await t('list line','a<br>b<br>c',['b'],[['format','insertOrderedList']],'a<br><ol><li>b</li></ol>c');
+  await t('list typed','',null,[['format','insertUnorderedList'],'t:one','Enter','t:two','Enter','Enter','t:after','Enter','t:next'],'<ul><li>one</li><li>two</li></ul>after<br>next');
+  await t('list trailing empty','',null,[['format','insertUnorderedList'],'t:one','Enter'],'<ul><li>one</li></ul>');
+  await t('list only empty','',null,[['format','insertUnorderedList']],'');
+  await t('list exit twice','',null,[['format','insertUnorderedList'],'t:one','Enter','Enter','Enter','t:x'],'<ul><li>one</li></ul><br>x');
+  await t('unlist','<ul><li>a</li><li>b</li></ul>',['a','b'],[['format','insertUnorderedList']],'a<br>b');
+  await t('ul to ol by key','<ul><li>a</li><li>b</li></ul>',['a','b'],['Control+Shift+Digit7'],'<ol><li>a</li><li>b</li></ol>');
+  await t('shift enter in li','<ul><li>a</li></ul>',null,['Shift+Enter','t:b'],'<ul><li>a<br>b</li></ul>');
+  await t('enter','First',null,['Enter','t:b','Enter','Enter','t:c'],'First<br>b<br><br>c');
+  await t('cloze plain','one two three',['two'],[C],'one {{c1::two}} three');
+  await t('cloze plain undone at once','one two three',['two'],[C,'Control+z'],'one two three');
+  await t('cloze in bold','one <b>two three four</b>',['three'],[C],'one <b>two {{c1::three}} four</b>');
+  await t('cloze in bold undone at once','one <b>two three four</b>',['three'],[C,'Control+z'],'one <b>two three four</b>');
+  await t('cloze in color','one <span style="color: red;">two three four</span>',['three'],[C],'one <span style="color: red;">two {{c1::three}} four</span>');
+  await t('cloze whole bold','one <b>two</b> x',['two'],[C],'one <b>{{c1::two}}</b> x');
+  await t('cloze then type over','one <b>two</b> x',['two'],[C,'t:NEW'],'one <b>{{c1::NEW}}</b> x');
+  await t('cloze across','one <b>two three</b>',['one','two'],[C],'{{c1::one <b>two</b>}}<b> three</b>');
+  await t('cloze across 2','<b>one two</b> three four',['two','three'],[C],'<b>one </b>{{c1::<b>two</b> three}} four');
+  await t('cloze in li','<ul><li>aa bb cc</li><li>d</li></ul>',['bb'],[C],'<ul><li>aa {{c1::bb}} cc</li><li>d</li></ul>');
+  await t('cloze li whole','<ul><li>aa</li><li>d</li></ul>',['aa'],[C],'<ul><li>{{c1::aa}}</li><li>d</li></ul>');
+  await t('cloze across lis','<ul><li>aa</li><li>b <b>c</b></li><li>d</li></ul>x',['aa','d'],[C],'<ul><li>{{c1::aa}}</li><li>{{c1::b <b>c</b>}}</li><li>{{c1::d}}</li></ul>x');
+  await t('cloze text and li','x y<ul><li>aa</li><li>d</li></ul>',['y','aa'],[C],'x {{c1::y}}<ul><li>{{c1::aa}}</li><li>d</li></ul>');
+  await t('cloze empty','ab ',null,[C,'t:q'],'ab {{c1::q}}');
+  await t('cloze across br','a b<br>c d',['b','c'],[C],'a {{c1::b<br>c}} d');
+  await t('copy paste bold','one <b>two</b> x',['two'],['Control+c','Control+End','Control+v'],'one <b>two</b> x<b>two</b>');
+  await t('cut paste list','<ul><li>a</li><li>b</li></ul>x',['a','b'],['Control+c','Control+End','Control+v'],'<ul><li>a</li><li>b</li></ul>x<ul><li>a</li><li>b</li></ul>');
+  await t('insert words in bold','one <b>tw</b> x',['w','w',true],[['insert','O']],'one <b>twO</b> x');
+  const anki='<div><b>Rate</b> &lt; 5&nbsp;%</div>\n<ul>\n<li class="z">{{c1::a &amp; b::hint}}</li></ul>x<br />y&nbsp;<img class="z" src="a b\'s.png" width=20><a href="https://x.y">l</a><table><tr><td>1</td></tr></table><b>loose<br><br>';
+  await t('anki html','' +anki,['x'],['t:Q'],'<div><b>Rate</b> &lt; 5&nbsp;%</div><ul><li class="z">{{c1::a &amp; b::hint}}</li></ul>Q<br />y&nbsp;<img class="z" src="a b\'s.png" width=20><a href="https://x.y">l</a><table><tr><td>1</td></tr></table><b>loose');
+  await t('divs','<div>a</div><div><br></div><div>b</div>',['b'],['t:c'],'<div>a</div><div><br></div><div>c</div>');
+  await t('div line emptied','<div>a</div><div>b</div><div>c</div>',['b'],['Delete'],'<div>a</div><div><br></div><div>c</div>');
+  await t('misnested','<b>a<i>b</b>c</i>',['c'],['t:d'],'<b>a<i>b</b>d</i>');
+  await t('unsafe','<span onclick="alert(1)" style="position:fixed;color:red">a</span><script>1</script><img src=x onerror="window.HACK=1">b',['b'],['t:c'],'<span onclick="alert(1)" style="position:fixed;color:red">a</span><script>1</script><img src=x onerror="window.HACK=1">c');
+  assert.deepEqual(await page.evaluate(()=>[window.HACK,F.node.querySelector('span').getAttribute('onclick'),F.node.querySelector('span').style.position]),[undefined,null,''],'nothing of a card runs, or leaves the box');
+  await t('pre','<pre>a\n b</pre>',['b'],['t:c'],'<pre>a\n c</pre>');
+  await t('newline source','a\nb <b>x</b>\n<b>y</b>',['a'],['t:c'],'c b <b>x</b> <b>y</b>');
+  await t('mac nbsp','a',null,['t:\u00a0b'],'a&nbsp;b');
+  await t('select all, type','<ul><li>a</li><li>b</li></ul>',null,['Control+a','t:q'],'<ul><li>q</li></ul>');
+  await t('clear a list by selecting it','<ul><li>a</li></ul>',null,['Control+a','Backspace','Backspace','t:q'],'q');
+  await page.evaluate(()=>F.node.remove());assert.deepEqual(errors,[]);await ctx.close();console.log('PASS the text box: '+done+' ways of writing, formatting, undoing and pasting give the text they should');}
+
+  for(const [name,opts] of [['laptop',{viewport:{width:1280,height:800}}],['phone',{viewport:{width:390,height:844},isMobile:true,hasTouch:true}]]){
+   const {ctx,page,errors}=await open(opts),phone=name==='phone',tab=page.getByRole('tabpanel',{name:'Anki'}),add=page.getByRole('dialog',{name:'Add note'}),edit=page.getByRole('dialog',{name:'Edit note'}),text=d=>d.getByLabel('Text',{exact:true});
+   const press=l=>phone?l.tap():l.click(),shot=async n=>{if(shots)await page.screenshot({path:path.join(shots,'write-'+(onCards?'cards-':'')+name+'-'+n+'.png')});},notes=()=>page.evaluate(()=>[...PersonalOSAnki.model().notes.values()].sort((a,b)=>a.created-b.created));
+   const focused=()=>page.evaluate(()=>document.activeElement?.getAttribute('aria-label')),tool=(d,n)=>d.getByRole('toolbar',{name:'Writing tools'}).getByRole('button',{name:n,exact:true});
+   /* Wholly seen: inside the window that is seen, and nothing drawn over it. */
+   const inSight=l=>l.evaluate(b=>{const r=b.getBoundingClientRect(),v=visualViewport,x=r.left+r.width/2,y=r.top+r.height/2;return r.width>0&&r.top>=v.offsetTop&&r.bottom<=v.offsetTop+v.height&&r.left>=0&&r.right<=innerWidth&&b.contains(document.elementFromPoint(x,y));});
+   const keyboard=px=>page.evaluate(px=>{const v=window.visualViewport;if(px)Object.defineProperty(v,'height',{configurable:true,get:()=>innerHeight-px});else delete v.height;v.dispatchEvent(new Event('resize'));},px);
+   await page.getByRole('button',{name:'Anki',exact:true}).click();await page.evaluate(()=>{PersonalOSAnki.write({'deck:7':{name:'Med::Renal',presetId:'1',description:'',created:1}},[],{now:true});PersonalOSAnki.open('decks');});
+
+   /* (2) A long card with many deletions. */
+   await press(tab.getByRole('tab',{name:'Add'}));await add.waitFor();const save=add.getByRole('button',{name:'Save',exact:true});assert.equal(await add.getByRole('button',{name:'Add',exact:true}).count(),0,'the word is Save');
+   await add.getByLabel('Deck').selectOption({label:'Med::Renal'});await add.getByLabel('Tags').fill('renal  pharm');await text(add).click();
+   if(phone)await keyboard(336);
+   for(let i=1;i<=9;i++){await page.keyboard.insertText('Line '+i+' of a long card, with {{c'+i+'::a deletion}} in it, that goes on for a while.');await page.keyboard.press('Enter');}
+   await page.keyboard.insertText('Last');await page.waitForTimeout(120);
+   for(const b of [save,add.getByRole('button',{name:'Close',exact:true}).last(),tool(add,'Bold'),tool(add,'[…] New cloze'),tool(add,'Clear formatting')])assert.ok(await inSight(b),name+': in sight while writing: '+await b.evaluate(x=>x.getAttribute('aria-label')||x.textContent));
+   assert.ok(await page.evaluate(()=>{const s=getSelection(),r=document.createRange();r.setStart(s.focusNode,Math.max(0,s.focusOffset-1));r.setEnd(s.focusNode,s.focusOffset);const c=r.getBoundingClientRect(),b=document.querySelector('.ak-writer-body').getBoundingClientRect();return c.height>0&&c.top>=b.top&&c.bottom<=b.bottom;}),name+': the cursor is between the two bars');await shot('1-long');
+   assert.ok(await page.evaluate(()=>{const p=document.querySelector('.ak-editor-panel');return p.scrollWidth<=p.clientWidth;}),'the tools fit the width');
+   await add.locator('.ak-writer-body').evaluate(b=>{b.scrollTop=1e6;});assert.ok(await inSight(save),'and at the end of the card');await add.locator('.ak-writer-body').evaluate(b=>{b.scrollTop=0;});assert.ok(await inSight(save),'and at its beginning');
+
+   /* The tools, with the cursor where it was. */
+   await text(add).click();await page.keyboard.press('Control+a');await page.keyboard.press('Delete');await page.keyboard.insertText('Loop ');await press(tool(add,'Bold'));assert.equal(await tool(add,'Bold').getAttribute('aria-pressed'),'true');assert.equal(await focused(),'Text','the cursor stays in the text');
+   await page.keyboard.insertText('diuretics');await press(tool(add,'Bold'));await page.keyboard.insertText(' cause:');await page.keyboard.press('Enter');await press(tool(add,'Bulleted list'));await page.keyboard.insertText('low potassium');await page.keyboard.press('Enter');await page.keyboard.insertText('ototoxicity');
+   await page.keyboard.press('Shift+Home');await press(tool(add,'Highlight'));await press(add.getByRole('group',{name:'Highlight'}).getByRole('button',{name:'Yellow'}));assert.equal(await add.getByRole('group',{name:'Highlight'}).count(),0,'the colors go once one is chosen');assert.equal(await focused(),'Text');
+   await press(tool(add,'Text color'));await shot('2-colors');assert.equal(await add.getByRole('group',{name:'Text color'}).count(),1);await page.keyboard.press('Escape');assert.equal(await add.getByRole('group',{name:'Text color'}).count(),0);assert.equal(await add.count(),1,'Escape closes the colors, not the editor');
+   await press(tool(add,'[…] New cloze'));
+   const want='Loop <b>diuretics</b> cause:<br><ul><li>low potassium</li><li><span style="background-color: rgba(255, 213, 0, 0.4);">{{c1::ototoxicity}}</span></li></ul>';
+   /* (3) Saved: an empty one, the same deck and tags, the cursor in the text. */
+   await press(save);await add.getByText('Saved: 1 card in Med::Renal. Ready for the next one.').waitFor();let all=await notes();assert.equal(all.length,1);assert.equal(all[0].text,want);assert.deepEqual([all[0].deckId,all[0].tags],['7',['renal','pharm']]);
+   assert.equal(await page.getByRole('dialog').count(),1);assert.equal(await text(add).textContent(),'');assert.equal(await add.getByLabel('Deck').evaluate(s=>s.selectedOptions[0].text),'Med::Renal');assert.equal(await add.getByLabel('Tags').inputValue(),'renal pharm');assert.equal(await focused(),'Text');await shot('3-next');
+   await page.waitForTimeout(750);await press(save);await add.getByText(/Add at least one cloze deletion/).waitFor();assert.ok(await inSight(add.getByText(/Add at least one cloze deletion/)),'what is wrong is said beside Save');assert.equal((await notes()).length,1);
+   await text(add).click();await page.keyboard.insertText('Aldosterone acts on the principal cells');await page.keyboard.press('Shift+Control+ArrowLeft');await page.keyboard.press('Shift+Control+ArrowLeft');await page.keyboard.press('Control+Shift+c');await page.keyboard.press('Control+Enter');await page.waitForFunction(()=>PersonalOSAnki.model().notes.size===2);
+   assert.equal((await notes())[1].text,'Aldosterone acts on the {{c1::principal cells}}');await add.getByText(/^Saved: 1 card/).waitFor();if(phone)await keyboard(0);
+   /* A double click on Save saves once, and the next card is not told off for being empty. */
+   {await text(add).click();await page.keyboard.insertText('Twice {{c1::clicked}}');const b=await save.boundingBox();await page.mouse.dblclick(b.x+b.width/2,b.y+b.height/2);await page.waitForFunction(()=>PersonalOSAnki.model().notes.size===3);await page.waitForTimeout(150);assert.equal(await add.locator('.ak-error').first().textContent(),'');assert.match(await add.locator('.ak-kept').textContent(),/^Saved: 1 card/);await page.evaluate(()=>PersonalOSAnki.deleteNote([...PersonalOSAnki.model().notes.values()].find(n=>/Twice/.test(n.text)).id));}
+   if(phone){/* On its side, with the keyboard up. */await page.setViewportSize({width:844,height:390});await keyboard(200);await text(add).click();await page.keyboard.insertText('Side');await page.waitForTimeout(80);assert.ok(await inSight(save));assert.ok(await inSight(tool(add,'Bold')));assert.ok(await page.evaluate(()=>document.querySelector('.ak-writer-body').clientHeight)>=70,'room for lines');await shot('5-side');await page.keyboard.press('Control+a');await page.keyboard.press('Delete');await keyboard(0);await page.setViewportSize({width:390,height:844});}
+   await page.keyboard.press('Escape');await add.waitFor({state:'detached'});assert.equal(await page.evaluate(()=>PersonalOSAnkiDrafts.waiting().length),0,'an empty card with the last one\'s tags is not kept');
+   /* A letter more, and it is. */
+   await press(tab.getByRole('tab',{name:'Add'}));await text(add).click();await page.keyboard.insertText('Half');await page.keyboard.press('Escape');await add.waitFor({state:'detached'});assert.equal(await page.evaluate(()=>PersonalOSAnkiDrafts.waiting().length),1);await press(tab.getByRole('tab',{name:'Add'}));await add.getByRole('button',{name:'Discard'}).click();
+
+   /* (4) A card that exists. */
+   await press(tab.getByRole('tab',{name:'Browse'}));await press(tab.locator('.ak-row').filter({hasText:'Loop diuretics'}));await edit.waitFor();assert.match(await edit.locator('.ak-dates').textContent(),/^Added today, \d+:\d\d [AP]M · Edited today, \d+:\d\d [AP]M$/);
+   assert.equal(await text(edit).locator('li').count(),2,'the list is a list');assert.ok(!/[<>]/.test(await text(edit).textContent()),'no code in sight');await text(edit).click();await page.keyboard.press('Control+End');await page.keyboard.insertText(', gout');await press(edit.getByRole('button',{name:'Save',exact:true}));await edit.waitFor({state:'detached'});
+   assert.equal((await notes())[0].text,want.replace('}}</span>','}}, gout</span>'));
+
+   /* (5) As written, when it is asked. */
+   await press(tab.getByRole('tab',{name:'Decks'}));await press(tab.getByRole('button',{name:'Study Med::Renal',exact:true}));const face=tab.locator('.ak-face');await face.locator('li').nth(1).waitFor();assert.equal(await face.locator('b').textContent(),'diuretics');
+   const [li,box]=await face.evaluate(f=>[f.querySelector('li').getBoundingClientRect(),f.getBoundingClientRect()].map(r=>[r.left,r.right]));assert.ok(li[0]>box[0]+20,'the list is in the middle, its lines from the left');await shot('4-review');
+   assert.deepEqual(errors,[]);await ctx.close();
+   console.log('PASS '+name+': the tools and Save stay in sight'+(phone?', over the keyboard too':'')+'; a saved card leaves an empty editor with its deck and tags; formatting is on the card as written');}
+ }finally{await browser.close();server.close();}
+})().catch(e=>{console.error(e);process.exit(1);});

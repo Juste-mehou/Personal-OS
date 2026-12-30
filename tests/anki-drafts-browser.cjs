@@ -24,6 +24,8 @@ const LONG=('The {{c1::proximal tubule}} takes back most of the sodium, because 
    let page=await start();
    const tab=()=>page.getByRole('tabpanel',{name:'Anki'}),add=()=>page.getByRole('dialog',{name:'Add note'}),edit=()=>page.getByRole('dialog',{name:'Edit note'}),text=d=>d.getByLabel('Text',{exact:true}),extra=d=>d.getByLabel('Extra',{exact:true});
    const anki=()=>page.getByRole('button',{name:'Anki',exact:true}).click(),toAdd=async()=>{await tab().getByRole('tab',{name:'Add'}).click();await add().waitFor();};
+   /* A new card saved leaves an empty editor for the next one (v0.9.167), closed here. */
+   const saveNew=async()=>{await add().getByRole('button',{name:'Save'}).click();await add().getByText(/^Saved: /).waitFor();assert.equal(await text(add()).count()?await text(add()).textContent():'','');await page.keyboard.press('Escape');await add().waitFor({state:'detached'});};
    const type=async(d,t)=>{await text(d).click();await page.keyboard.insertText(t);};
    const again=async()=>{/* What was saved is on the disk first; a page that goes before that is tried on its own below. */await page.evaluate(()=>stage2Test.repository.flush());await page.reload();await ready(page);await anki();};
    const notes=()=>page.evaluate(()=>Object.entries(stage2Test.repository.read('anki-v1')||{}).filter(([k])=>k.startsWith('note:')).map(([k,v])=>({...v,id:k.slice(5)})));
@@ -60,7 +62,7 @@ const LONG=('The {{c1::proximal tubule}} takes back most of the sodium, because 
    await page.evaluate(()=>PersonalOSAnki.open());assert.ok(await page.evaluate(()=>document.querySelector('.ak-editor')?.__same&&document.querySelectorAll('.ak-editor').length===1),'the open editor stays');
    await text(add()).click();await page.keyboard.press('Control+End');await page.keyboard.insertText('ught {{c1::kept}}');assert.equal(await text(add()).textContent(),'Half a thought {{c1::kept}}');
    /* Added: one card, and nothing waits any more, here and after a reload. */
-   await add().getByRole('button',{name:'Add',exact:true}).click();await add().waitFor({state:'detached'});await gone();
+   await saveNew();await gone();
    assert.equal((await notes()).length,1);await again();assert.equal((await notes()).length,1,'added once');assert.deepEqual(await kept(),[]);
    await toAdd();assert.equal(await text(add()).textContent(),'','Add is empty again');await page.keyboard.press('Escape');assert.deepEqual(await kept(),[],'an empty editor leaves nothing');
    console.log('PASS '+name+': a new card left by '+Object.keys(ways).join(', ')+' or the Anki button is whole again; added once');
@@ -97,7 +99,7 @@ const LONG=('The {{c1::proximal tubule}} takes back most of the sodium, because 
    /* The disk is slower than the page: a card changed twice, and one added, none of it on the disk when the page goes. The next start
       applies the changes in the order they were written, and the added card is back in Add; nothing twice. */
    {const stall=()=>page.evaluate(()=>{stage2Test.repository.running=new Promise(()=>{});}),was=(await notes()).length;await gone();await page.evaluate(()=>stage2Test.repository.flush());
-    await stall();await open();await text(edit()).fill('Once {{c1::changed}}');await page.keyboard.press('Escape');await open();await text(edit()).fill('Twice {{c1::changed}}');await page.keyboard.press('Escape');await toAdd();await type(add(),'Added {{c1::too soon}}');await add().getByRole('button',{name:'Add',exact:true}).click();await add().waitFor({state:'detached'});
+    await stall();await open();await text(edit()).fill('Once {{c1::changed}}');await page.keyboard.press('Escape');await open();await text(edit()).fill('Twice {{c1::changed}}');await page.keyboard.press('Escape');await toAdd();await type(add(),'Added {{c1::too soon}}');await saveNew();
     assert.equal((await notes()).length,was+1);assert.deepEqual(await kept(),[]);page.once('dialog',d=>d.accept());await page.reload();await ready(page);
     await until(async()=>(await note()).text==='Twice {{c1::changed}}','both changes, in order');assert.equal((await notes()).length,was,'the added card had not reached the disk');await until(async()=>(await kept()).length===1,'so it waits');await anki();await toAdd();assert.equal(await text(add()).textContent(),'Added {{c1::too soon}}');
     await add().getByRole('button',{name:'Discard'}).click();assert.match(await tab().getByText(/when the app closed/).textContent(),/is saved in its card: “Twice changed”\.$/,'one card, said once');await tab().getByRole('button',{name:'Dismiss'}).click();await gone();}
@@ -110,7 +112,7 @@ const LONG=('The {{c1::proximal tubule}} takes back most of the sodium, because 
    await toAdd();await type(add(),'First {{c1::one}}');await add().getByRole('button',{name:'Discard'}).click();await tab().locator('.ak-toast').getByRole('button',{name:'Undo'}).click();await add().waitFor();assert.equal(await text(add()).textContent(),'First {{c1::one}}','Undo brings it back');
    await add().getByRole('button',{name:'Start another card'}).click();assert.equal(await text(add()).textContent(),'');await type(add(),'Second {{c1::two}}');await page.keyboard.press('Escape');
    await tab().getByRole('tab',{name:'Decks'}).click();assert.deepEqual((await tab().locator('.ak-unfinished .ak-row-text').allTextContents()).map(t=>t.split(' ')[0]),['Second','First'],'both wait');
-   for(const _ of [1,2]){await toAdd();await add().getByRole('button',{name:'Add',exact:true}).click();await add().waitFor({state:'detached'});}await gone();assert.equal((await notes()).length,3);
+   for(const _ of [1,2]){await toAdd();await saveNew();}await gone();assert.equal((await notes()).length,3);
    console.log('PASS '+name+': a reload over a changed card saves it at the next start; Discard has Undo; two new cards can wait');
 
    /* (5) Pictures, in the text and as an image card with its masks. */
@@ -118,11 +120,11 @@ const LONG=('The {{c1::proximal tubule}} takes back most of the sodium, because 
    const seen=loc=>loc.evaluate(i=>i.complete&&i.naturalWidth>0||new Promise(r=>{i.onload=()=>r(true);setTimeout(()=>r(false),4000);})),media=()=>page.evaluate(()=>PersonalOSAnki.Media.names());
    await toAdd();await type(add(),'Seen {{c1::here}} ');await paste(text(add()),500,300);await page.keyboard.press('Escape');await add().waitFor({state:'detached'});
    await again();await toAdd();await text(add()).locator('img').waitFor();assert.ok(await seen(text(add()).locator('img')),'the picture came back, though Escape came while it was being added');assert.deepEqual(await media(),[],'not among the cards’ images yet');
-   await add().getByRole('button',{name:'Add',exact:true}).click();await add().waitFor({state:'detached'});await gone();assert.equal((await media()).length,1);
+   await saveNew();await gone();assert.equal((await media()).length,1);
    await until(async()=>await page.evaluate(()=>new Promise((ok,no)=>{const r=indexedDB.open('personal-os-anki-drafts');r.onsuccess=()=>{const q=r.result.transaction('images').objectStore('images').count();q.onsuccess=()=>{r.result.close();ok(q.result);};};r.onerror=no;}))===0,'the draft’s own copy is gone');
    await toAdd();await add().getByRole('radio',{name:'Image'}).check({force:true});await paste(add().locator('.ak-editor-panel'),600,400);const img=add().locator('.ak-occlusion-edit img');await img.waitFor();assert.ok(await seen(img));
    if(name==='laptop'){const b=await img.boundingBox();for(const [x,y] of [[.1,.1],[.6,.6]]){await page.mouse.move(b.x+b.width*x,b.y+b.height*y);await page.mouse.down();await page.mouse.move(b.x+b.width*(x+.2),b.y+b.height*(y+.2),{steps:4});await page.mouse.up();}
-    await again();await toAdd();assert.ok(await seen(add().locator('.ak-occlusion-edit img')));assert.equal(await add().locator('.ak-mask-edit').count(),2,'the masks came back');await add().getByRole('button',{name:'Add',exact:true}).click();await add().waitFor({state:'detached'});
+    await again();await toAdd();assert.ok(await seen(add().locator('.ak-occlusion-edit img')));assert.equal(await add().locator('.ak-mask-edit').count(),2,'the masks came back');await saveNew();
     const o=(await notes()).find(n=>n.kind==='occlusion');assert.equal(await cards(o.id),2);assert.ok((await media()).includes(o.image));}
    else{await again();await toAdd();assert.ok(await seen(add().locator('.ak-occlusion-edit img')),'the image came back');await add().getByRole('button',{name:'Discard'}).click();}
    await gone();

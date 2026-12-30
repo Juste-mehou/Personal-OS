@@ -364,4 +364,4 @@ export function ankiRenderCloze(text, n, side, escape = s => s) {
   return render(ankiParseCloze(text));
 }
 // Plain text of a note, deletions included, for search and Browse lists.
-export function ankiPlainText(html) { return String(html || '').replace(/\{\{c\d+::/g, '').replace(/::[^}]*\}\}/g, '').replace(/\}\}/g, '').replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim(); }
+export function ankiPlainText(html) { return String(html || '').replace(/\{\{c\d+::/g, '').replace(/::[^}]*\}\}/g, '').replace(/\}\}/g, '').replace(/<br\s*\/?>|<\/?(?:p|div|li|ul|ol|h\d|tr|td|th)\b[^>]*>/gi, ' ').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim(); }
