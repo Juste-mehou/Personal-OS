@@ -161,8 +161,8 @@ const Cards=(()=>{
   const d=dialog('Settings',
    row('Account',user?.email||'Signed out',el('button',{type:'button',text:'Change password',disabled:!user,onclick:()=>{d.close();password();}}),el('button',{type:'button',text:'Sign out',onclick:()=>{d.close();signOut();}})),
    row('On your phone','Open this page in Safari, tap Share, then Add to Home Screen. It opens like an app, and the iPhone is less likely to clear what it keeps.'),
-   row('Images and sounds','They stay on the device where they were added or imported. To have them on another device, export the deck here (⚙ beside it) and import that file there: nothing is counted twice.'),
-   row('Who can see your cards','Your cards and the voice made for them sync through a server run by the person who gave you this account, who could read them there. Nobody else can.'),
+   row('Images and sounds','They stay on the device where they were added or imported; pictures in a deck you share also go to the server, for your friend. To have them on another device, export the deck here (⚙ beside it) and import that file there: nothing is counted twice.'),
+   row('Who can see your cards','Your cards and the voice made for them sync through a server run by the person who gave you this account, who could read them there. Nobody else can, except a friend you share a deck with, who sees that deck.'),
    PersonalOSVoiceReview.settingsCard(),PersonalOSSpeech.settingsCard(),PersonalOSDictation.settingsCard(),el('p',{class:'cards-quiet',text:'Cards '+document.querySelector('meta[name=cards-build]').content}));}
  function password(){const now=field('Current password','password','current-password'),next=field('New password','password','new-password'),twice=field('New password again','password','new-password');next.input.minLength=10;
   const d=dialog('Change password',form([now,next,twice],'Change password',async()=>{if(next.input.value!==twice.input.value)throw Error('The two new passwords are not the same.');
@@ -179,7 +179,7 @@ const Cards=(()=>{
  /* Removal happens on the next load, before anything opens the databases, so nothing holds them. */
  function remove(){localStorage.setItem(CARDS_WIPE,'1');location.reload();}
  async function removeNow(){$('cards-status').textContent='Removing the cards from this device…';
-  for(const name of [CARDS_DB,'personal-os-anki-media','personal-os-speech','personal-os-dictation'])await new Promise((ok,no)=>{const r=indexedDB.deleteDatabase(name);r.onsuccess=ok;r.onerror=()=>no(r.error);r.onblocked=()=>{$('cards-status').textContent='Close this page\'s other tabs to finish removing the cards.';};});
+  for(const name of [CARDS_DB,'personal-os-anki-media','personal-os-anki-shared','personal-os-speech','personal-os-dictation'])await new Promise((ok,no)=>{const r=indexedDB.deleteDatabase(name);r.onsuccess=ok;r.onerror=()=>no(r.error);r.onblocked=()=>{$('cards-status').textContent='Close this page\'s other tabs to finish removing the cards.';};});
   localStorage.clear();}
 
  async function start(){try{

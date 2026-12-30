@@ -20,15 +20,18 @@ const PersonalOSAnki=(()=>{
  const repo=()=>stage2Repository,ready=()=>!!(typeof stage2Repository!=='undefined'&&stage2Repository&&typeof stage2Workspaces!=='undefined'&&stage2Workspaces);
  const h=(tag,attrs={},...children)=>{const n=document.createElement(tag);for(const [k,v] of Object.entries(attrs||{})){if(v==null||v===false)continue;if(k.startsWith('on'))n.addEventListener(k.slice(2).toLowerCase(),v);else if(k==='class')n.className=v;else if(k==='text')n.textContent=v;else if(k==='html')n.innerHTML=v;else if(k==='style')n.style.cssText=v;else if(k==='value')n.value=v;else if(k in n&&typeof v!=='string'&&k!=='list')n[k]=v;else n.setAttribute(k,v===true?'':v);}for(const c of children.flat())if(c!=null&&c!==false)n.append(c.nodeType?c:document.createTextNode(String(c)));return n;};
  const now=()=>Date.now();
+ /* Decks shared between friends (v0.9.165, src/anki-share.js): a friend's cards take their place in the model below,
+    under ids that start with "sh."; only one's own answers to them are ever written here. */
+ const Sharing=PersonalOSAnkiShare,own=m=>m.decks.filter(d=>!d.shared);
 
  /* ---- Records ---- */
  let cache={rev:-1,m:null};
  function raw(){return repo().read(KEY)||{};}
- function model(){const info=repo().info(),rev=info.id+':'+info.revision;if(cache.rev===rev||(pending.size&&cache.m))return cache.m;const d=raw();
+ function model(){const info=repo().info(),rev=info.id+':'+info.revision+':'+Sharing.rev;if(cache.rev===rev||(pending.size&&cache.m))return cache.m;const d=raw();
   const m={meta:d.meta||null,decks:[],presets:new Map(),notes:new Map(),cards:[],cardsById:new Map(),cardsByNote:new Map()};
   for(const [k,v] of Object.entries(d)){if(k.startsWith('deck:'))m.decks.push({...v,id:k.slice(5)});else if(k.startsWith('preset:'))m.presets.set(k.slice(7),{...K.ANKI_DEFAULT_PRESET,...v,id:k.slice(7)});else if(k.startsWith('note:'))m.notes.set(k.slice(5),{...v,id:k.slice(5)});else if(k.startsWith('card:')){const c={...v,id:k.slice(5)};m.cards.push(c);m.cardsById.set(c.id,c);if(!m.cardsByNote.has(c.noteId))m.cardsByNote.set(c.noteId,[]);m.cardsByNote.get(c.noteId).push(c);}}
   m.decks.sort((a,b)=>a.name.localeCompare(b.name));m.deckById=new Map(m.decks.map(d=>[d.id,d]));
-  cache={rev,m};return m;}
+  Sharing.merge(m);cache={rev,m};return m;}
  const strip=o=>{const {id,...rest}=o;return rest;};
  /* Writes are gathered for a moment and committed together: a commit re-encodes the whole workspace
     (about 150 ms with a real collection), so an answer updates the screen at once and the record a
@@ -38,7 +41,7 @@ const PersonalOSAnki=(()=>{
  let writing=0,ownRevision=-1;const pending=new Map();let flushTimer=null;
  function write(patch,deletes=[],{now:immediate=false}={}){for(const [k,v] of Object.entries(patch))pending.set(k,v);for(const k of deletes)pending.set(k,undefined);patchCache(patch,deletes);
   if(immediate){flush();return;}clearTimeout(flushTimer);flushTimer=setTimeout(flush,window.PersonalOSVoiceReview?.active?900:120);}
- function flush(){clearTimeout(flushTimer);flushTimer=null;if(!pending.size)return;const d=raw();for(const [k,v] of pending)if(v===undefined)delete d[k];else d[k]=v;pending.clear();writing++;try{repo().commit({[KEY]:d});ownRevision=repo().info().revision;}finally{writing--;}}
+ function flush(){clearTimeout(flushTimer);flushTimer=null;if(!pending.size)return;const d=raw();for(const [k,v] of pending)if(v===undefined)delete d[k];else d[k]=v;const keys=[...pending.keys()];pending.clear();writing++;try{repo().commit({[KEY]:d});ownRevision=repo().info().revision;}finally{writing--;}Sharing.wrote(keys);}
  function patchCache(patch,deletes){const m=cache.m;if(!m)return;const forget=(k)=>{if(k.startsWith('card:')){const id=k.slice(5),c=m.cardsById.get(id);if(!c)return;m.cardsById.delete(id);m.cards=m.cards.filter(x=>x.id!==id);const list=m.cardsByNote.get(c.noteId);if(list)m.cardsByNote.set(c.noteId,list.filter(x=>x.id!==id));}else if(k.startsWith('note:'))m.notes.delete(k.slice(5));else if(k.startsWith('deck:')){m.decks=m.decks.filter(d=>d.id!==k.slice(5));m.deckById.delete(k.slice(5));}else if(k.startsWith('preset:'))m.presets.delete(k.slice(7));};
   for(const k of deletes)forget(k);
   for(const [k,v] of Object.entries(patch)){if(k==='meta'){m.meta=v;continue;}forget(k);if(k.startsWith('card:')){const c={...v,id:k.slice(5)};m.cards.push(c);m.cardsById.set(c.id,c);if(!m.cardsByNote.has(c.noteId))m.cardsByNote.set(c.noteId,[]);m.cardsByNote.get(c.noteId).push(c);}
@@ -72,8 +75,8 @@ const PersonalOSAnki=(()=>{
   return t.content;}
  /* An image this device lacks is asked of the owner's storage, then said to be missing; it takes its place when it comes (v0.9.161). */
  const Images=PersonalOSAnkiImages;
- async function imageUrl(name){let u=await Media.url(name);if(!u&&name&&await Images.Share.take(name))u=await Media.url(name);return u;}
- const missingNote=name=>h('span',{class:'ak-missing','data-missing':name,text:'[image not on this device: '+name+']'});
+ async function imageUrl(name){let u=await Media.url(name);if(!u&&name&&await(name.startsWith(Sharing.IMG)?Sharing.image(name):Images.Share.take(name)))u=await Media.url(name);return u;}
+ const missingNote=name=>h('span',{class:'ak-missing','data-missing':name,text:'[image not on this device: '+(name.startsWith(Sharing.IMG)?name.split(':').slice(2).join(':'):name)+']'});
  addEventListener('pos-anki-image',async e=>{const name=e.detail.name;for(const n of document.querySelectorAll('.ak-missing[data-missing]'))if(n.dataset.missing===name&&!n.dataset.occlusion){const u=await Media.url(name);if(u)n.replaceWith(h('img',{alt:'',src:u,'data-media':name}));}
   for(const n of document.querySelectorAll('.ak-missing[data-occlusion]'))if(n.dataset.missing===name){const u=await Media.url(name),img=n.parentElement?.querySelector('img');if(u&&img){img.src=u;n.remove();}}});
  async function resolveMedia(root,look=imageUrl){await Promise.all([...root.querySelectorAll('img[data-media]')].map(async img=>{const u=await look(img.dataset.media);if(u)img.src=u;else img.replaceWith(missingNote(img.dataset.media));}));
@@ -104,7 +107,7 @@ const PersonalOSAnki=(()=>{
   labels(){const s=this.active,m=model();return K.ankiAnswerLabels(s.current,presetOf(m,s.current.deckId),s.timing);},
   answer(button){const s=this.active,m=model(),card=s.current;if(!card)return;
    const r=K.ankiAnswer(card,button,presetOf(m,card.deckId),s.timing,now(),now()-s.shownAt);
-   s.undo.push({before:card,after:r.card});if(s.undo.length>50)s.undo.shift();
+   Sharing.rated(button);s.undo.push({before:card,after:r.card});if(s.undo.length>50)s.undo.shift();
    write({['card:'+card.id]:strip(r.card)});
    s.queue.learning=s.queue.learning.filter(c=>c.id!==card.id);s.queue.main=s.queue.main.filter(c=>c.id!==card.id);
    if(r.card.queue===1){s.queue.learning.push(r.card);s.queue.learning.sort((a,b)=>a.due-b.due);}
@@ -209,12 +212,12 @@ const PersonalOSAnki=(()=>{
   write(patch,[],{now:true});}
  // Delete a deck, its subdecks and their cards; notes left without cards go too.
  function deleteDeck(deckId){const m=model(),deck=m.deckById.get(deckId);if(!deck)return;const decks=subtree(m,deck),ids=new Set(decks.map(d=>d.id)),cards=m.cards.filter(c=>ids.has(c.deckId));
-  const deletes=[...decks.map(d=>'deck:'+d.id),...cards.map(c=>'card:'+c.id)];const gone=new Set(cards.map(c=>c.id));
+  if(deck.shared)return;const deletes=[...decks.map(d=>'deck:'+d.id),...cards.map(c=>'card:'+c.id)];const gone=new Set(cards.map(c=>c.id));
   for(const [noteId,list] of m.cardsByNote)if(list.length&&list.every(c=>gone.has(c.id)))deletes.push('note:'+noteId);
-  if(m.decks.length===decks.length)deletes.length=0;// never delete the last deck
+  if(own(m).length===decks.length)deletes.length=0;// never delete the last deck
   write({},deletes,{now:true});return {decks:decks.length,cards:cards.length};}
  // Move one card to another deck (as Anki's Change Deck). The note's own deck follows when all its cards end up there.
- function moveCard(cardId,deckId){const m=model(),c=m.cardsById.get(cardId);if(!c||!m.deckById.has(deckId)||c.deckId===deckId)return false;
+ function moveCard(cardId,deckId){const m=model(),c=m.cardsById.get(cardId);if(!c||!m.deckById.has(deckId)||c.deckId===deckId||Sharing.is(cardId)||Sharing.is(deckId))return false;
   const patch={['card:'+cardId]:{...strip(c),deckId,modified:now()}};const siblings=(m.cardsByNote.get(c.noteId)||[]).map(x=>x.id===cardId?{...x,deckId}:x);
   const note=m.notes.get(c.noteId);if(note&&siblings.every(x=>x.deckId===deckId)&&note.deckId!==deckId)patch['note:'+c.noteId]={...strip(note),deckId,modified:now()};
   write(patch,[],{now:true});return true;}
@@ -222,7 +225,7 @@ const PersonalOSAnki=(()=>{
  // order. History is kept and a "manual" entry marks the reset; counts of reviews and lapses are
  // reset only when asked. Returns how many cards changed.
  function resetDeck(deckId,{resetCounts=false}={}){const m=model(),deck=m.deckById.get(deckId);if(!deck)return 0;const ids=new Set(subtree(m,deck).map(d=>d.id));
-  const cards=m.cards.filter(c=>ids.has(c.deckId)).sort((a,b)=>(a.created||0)-(b.created||0)||a.ord-b.ord);if(!cards.length)return 0;
+  const cards=m.cards.filter(c=>ids.has(c.deckId)&&(!Sharing.is(c.id)||c.history?.length)).sort((a,b)=>(a.created||0)-(b.created||0)||a.ord-b.ord);if(!cards.length)return 0;
   let pos=nextNewPosition(m);const t=now(),patch={},timing_=timing(m);
   for(const c of cards){const lastIvl=c.type===2||c.type===3?c.ivl:c.type===1?-Math.max(0,c.due-timing_.nowSecs):0;
    const history=[...(c.history||[])];if(c.type!==0||c.reps)history.push([t,0,0,lastIvl,0,0,4]);
@@ -295,15 +298,16 @@ const PersonalOSAnki=(()=>{
    this.render();},
   render(){if(!this.host)return;this.host.dataset.view=this.view;this.closeMenu();const m=model();const hadFocus=this.host.contains(document.activeElement)&&!this.editor;this.host.replaceChildren();
    const head=h('div',{class:'ak-head'},h('div',{class:'ak-title'},this.icon(),h('strong',{text:'Anki'}),m.meta?.importedAt?h('span',{class:'ak-muted',text:m.cards.length+' cards · '+m.notes.size+' notes'}):null));
-   const tabs=h('div',{class:'ak-tabs',role:'tablist'});for(const [id,label] of [['decks','Decks'],['browse','Browse'],['add','Add']]){tabs.append(h('button',{type:'button',role:'tab','aria-current':String(this.view===id||(this.view==='review'&&id==='decks')),onclick:()=>{if(id==='add'){this.openEditor(null);return;}if(this.view==='review'&&id==='decks')Session.end();this.view=id;this.render();},text:label}));}
+   const tabs=h('div',{class:'ak-tabs',role:'tablist'});for(const [id,label] of [['decks','Decks'],['browse','Browse'],['add','Add']]){tabs.append(h('button',{type:'button',role:'tab','aria-current':String(this.view===id||((this.view==='review'||this.view==='watch')&&id==='decks')),onclick:()=>{if(id==='add'){this.openEditor(null);return;}if(this.view==='review'&&id==='decks')Session.end();this.view=id;this.render();},text:label}));}
    head.append(tabs);this.host.append(head);
    const body=h('div',{class:'ak-body'});this.host.append(body);
-   if(this.view==='review')this.renderReview(body);else if(this.view==='browse')this.renderBrowse(body);else this.renderDecks(body);
+   if(this.view==='review')this.renderReview(body);else if(this.view==='browse')this.renderBrowse(body);else if(this.view==='watch')Sharing.watch(this.watching,body);else this.renderDecks(body);
+   Sharing.onScreen(Session.active,this.view==='review'&&!document.hidden&&stage2Workspaces.isActive('anki'));
    if(hadFocus)(this.host.querySelector('.ak-review')||this.host.querySelector('.ak-search input')||this.host.querySelector('.ak-tabs [aria-current=true]'))?.focus({preventScroll:true});
    /* The voice hears at once that the card changed (v0.9.150). */
    window.PersonalOSVoiceReview?.changed?.();},
   /* Decks: the tree with today's counts; tap a deck to study it. */
-  renderDecks(body){const m=model();if(this.lastText)body.append(this.textResultCard(this.lastText));if(!m.meta||!m.cards.length){body.append(h('div',{class:'ak-card'},h('h4',{text:'Bring your Anki collection here'}),h('p',{class:'ak-muted',text:'In Anki: sync, then File › Export › Anki Collection Package (.colpkg), with "Include media" ticked if your cards have images or sounds. Every card keeps its due date, interval and review history. Importing the same collection again merges; nothing is counted twice.'}),this.importButton(),h('p',{class:'ak-muted',text:'Or add notes written as text, one per line, from a file or pasted.'}),h('button',{type:'button',onclick:()=>this.textImport(),text:'Import text'})));}
+  renderDecks(body){const m=model();body.append(...Sharing.invitations());if(this.lastText)body.append(this.textResultCard(this.lastText));if(!m.meta||!m.cards.length){body.append(h('div',{class:'ak-card'},h('h4',{text:'Bring your Anki collection here'}),h('p',{class:'ak-muted',text:'In Anki: sync, then File › Export › Anki Collection Package (.colpkg), with "Include media" ticked if your cards have images or sounds. Every card keeps its due date, interval and review history. Importing the same collection again merges; nothing is counted twice.'}),this.importButton(),h('p',{class:'ak-muted',text:'Or add notes written as text, one per line, from a file or pasted.'}),h('button',{type:'button',onclick:()=>this.textImport(),text:'Import text'})));}
    if(!m.cards.length)return;
    /* An import made before sync knew about bulk changes leaves sync paused: offer to send it now. */
    const sync=typeof stage2Sync!=='undefined'?stage2Sync:null;
@@ -314,15 +318,16 @@ const PersonalOSAnki=(()=>{
    const counts=new Map();for(const d of m.decks){const q=K.ankiBuildQueue({cards:m.cards,decks:m.decks,presets:m.presets,rootId:d.id,timing:t,learnAhead:m.meta.learnAhead||1200,random:()=>0.5});counts.set(d.id,q.counts);}
    /* A deck with subdecks folds: ▸ hides them (its counts already include theirs). Folds are kept per device. */
    const collapsed=this.collapsed(),names=new Set(m.decks.map(d=>d.name));
-   for(const d of m.decks){const depth=d.name.split('::').length-1,c=counts.get(d.id),leaf=d.name.split('::').pop(),total=c.newCards+c.learning+c.review;
+   const friends=m.decks.filter(d=>d.shared);
+   for(const d of [...own(m),...friends]){if(d===friends[0])rows.append(h('div',{class:'ak-deck-group',role:'presentation',text:'Shared with you'}));const depth=d.name.split('::').length-1,c=counts.get(d.id),leaf=d.name.split('::').pop(),total=c.newCards+c.learning+c.review;
     if(K.ankiDeckParents(d.name).some(p=>collapsed.has(p)))continue;
     const hasChildren=m.decks.some(x=>x.name.startsWith(d.name+'::')),folded=collapsed.has(d.name);
     const row=h('div',{class:'ak-deck',role:'listitem',style:'padding-left:'+(4+depth*18)+'px'},
      hasChildren?h('button',{type:'button',class:'ak-fold','aria-label':(folded?'Show':'Hide')+' the subdecks of '+d.name,'aria-expanded':String(!folded),onclick:()=>{const set=this.collapsed();if(folded)set.delete(d.name);else set.add(d.name);this.saveCollapsed(set);this.render();},text:folded?'▸':'▾'}):h('span',{class:'ak-fold ak-fold-none'}),
-     h('button',{type:'button',class:'ak-deck-name',onclick:()=>this.study(d.id),'aria-label':'Study '+d.name,text:leaf}),
+     h('button',{type:'button',class:'ak-deck-name',onclick:()=>{if(d.shared&&!Sharing.studyable(d.id)){this.search=d.name.toLowerCase();this.view='browse';this.render();}else this.study(d.id);},'aria-label':(d.shared&&!Sharing.studyable(d.id)?'Look at ':'Study ')+d.name,text:leaf}),
      h('span',{class:'ak-counts','aria-label':c.newCards+' new, '+c.learning+' learning, '+c.review+' to review'},h('b',{class:'ak-c-new',text:c.newCards}),h('b',{class:'ak-c-learn',text:c.learning}),h('b',{class:'ak-c-review',text:c.review})),
      h('button',{type:'button',class:'ak-gear','aria-label':'Actions for '+d.name,'aria-haspopup':'menu',onclick:e=>this.deckMenu(e.currentTarget,d)},'⚙'));
-    if(!total)row.classList.add('ak-deck-done');rows.append(row);}
+    if(!total)row.classList.add('ak-deck-done');rows.append(row,...Sharing.lines(d));}
    body.append(rows);
    /* Review by voice: how many of the cards due today and tomorrow are said and kept (v0.9.133). */
    const ready=window.PersonalOSVoiceReview?.readyLine?.();if(ready)body.append(ready);
@@ -345,8 +350,8 @@ const PersonalOSAnki=(()=>{
      box, so what is imported is always what is shown; the line under the box says what Import will add. */
   textImport(){ensureBase();const m=model();let fileName='',parsed=null,timer=0;
    const dlg=h('div',{class:'ak-editor',role:'dialog','aria-modal':'true','aria-label':'Import text',tabIndex:-1}),panel=h('div',{class:'ak-editor-panel ak-text-import'});dlg.append(panel);
-   const chosen=[this.deckId,m.meta?.currentDeck].find(id=>id&&m.deckById.has(id))||m.decks[0]?.id||'1';
-   const deckSel=h('select',{'aria-label':'Deck'});for(const d of m.decks)deckSel.append(h('option',{value:d.id,selected:d.id===chosen,text:d.name}));
+   const chosen=[this.deckId,m.meta?.currentDeck].find(id=>id&&m.deckById.has(id)&&!Sharing.is(id))||own(m)[0]?.id||'1';
+   const deckSel=h('select',{'aria-label':'Deck'});for(const d of own(m))deckSel.append(h('option',{value:d.id,selected:d.id===chosen,text:d.name}));
    const area=h('textarea',{rows:10,spellcheck:false,'aria-label':'Notes',placeholder:'#separator:tab\n#notetype:Cloze\nThe {{c1::mitochondria}} makes ATP.\tExtra, shown on the back\n\nOr a Basic card: front, a tab, then the back.'});
    const input=h('input',{type:'file',accept:'.txt,.csv,.tsv,text/plain,text/csv,text/tab-separated-values',style:'display:none','aria-label':'Text file'}),fileLabel=h('span',{class:'ak-muted'});
    const summary=h('p',{class:'ak-muted ak-text-summary',role:'status','aria-live':'polite'}),message=h('p',{class:'ak-error',role:'alert'}),go=h('button',{type:'button',class:'ak-primary',disabled:true,text:'Import'});
@@ -383,9 +388,10 @@ const PersonalOSAnki=(()=>{
   renderReview(body){const s=Session.active,m=model();if(!s){this.view='decks';return this.renderDecks(body);}
    const deck=m.deckById.get(s.rootId),c=Session.counts();
    const bar=h('div',{class:'ak-review-bar'},h('span',{class:'ak-deckname',text:deck?.name||''}),h('span',{class:'ak-counts'},h('b',{class:'ak-c-new'+(s.current?.queue===0?' ak-c-on':''),text:c.newCards}),h('b',{class:'ak-c-learn'+(s.current&&(s.current.queue===1||s.current.queue===3)?' ak-c-on':''),text:c.learning}),h('b',{class:'ak-c-review'+(s.current?.queue===2?' ak-c-on':''),text:c.review})),
-    h('span',{class:'ak-review-tools'},h('button',{type:'button',disabled:!s.undo.length,onclick:()=>{if(Session.undo())this.render();},title:'Back to the previous card (Ctrl+Z)',text:'↶ Previous'}),s.current?h('button',{type:'button',onclick:()=>this.openEditor(s.current.noteId),title:'Edit this card (E)',text:'Edit'}):null,s.current?h('button',{type:'button',onclick:e=>this.moveMenu(e.currentTarget,s.current),title:'Move this card to another deck (D)','aria-haspopup':'dialog',text:'Move'}):null,
+    h('span',{class:'ak-review-tools'},h('button',{type:'button',disabled:!s.undo.length,onclick:()=>{if(Session.undo())this.render();},title:'Back to the previous card (Ctrl+Z)',text:'↶ Previous'}),s.current&&(!Sharing.is(s.current.id)||Sharing.editable(s.current.id))?h('button',{type:'button',onclick:()=>this.openEditor(s.current.noteId),title:'Edit this card (E)',text:'Edit'}):null,s.current?h('button',{type:'button',onclick:e=>this.moveMenu(e.currentTarget,s.current),title:Sharing.is(s.current.id)?'Move a copy of this card to your own deck (D)':'Move this card to another deck (D)','aria-haspopup':'dialog',text:Sharing.is(s.current.id)?'Copy':'Move'}):null,
      window.PersonalOSVoiceReview?h('button',{type:'button',class:PersonalOSVoiceReview.active?'ak-voice-on':'','aria-pressed':String(PersonalOSVoiceReview.active),onclick:()=>PersonalOSVoiceReview.toggle(),title:'Review by voice: the question is read, you answer aloud (V)',text:PersonalOSVoiceReview.active?'■ Voice':'🎧 Voice'}):null,
      h('button',{type:'button',onclick:()=>{window.PersonalOSVoiceReview?.stop();Session.end();this.view='decks';this.render();},text:'Decks'})));
+   const watchers=Sharing.onScreen(s,true);if(watchers.length)bar.insertBefore(h('span',{class:'ak-share-seen',title:'They see this card and how you rate it. ⚙ beside the deck, to stop.',text:'👁 '+[...new Set(watchers.map(x=>x.other.name))].join(', ')+(watchers.length===1?' can watch':' can watch')}),bar.lastChild);
    body.append(bar);const voice=window.PersonalOSVoiceReview?.strip?.();
    const area=h('div',{class:'ak-review',tabIndex:0,'aria-label':'Review'});body.append(area);
    /* What the voice is doing and the answers stay together at the bottom, under the thumb (v0.9.150). */
@@ -416,15 +422,17 @@ const PersonalOSAnki=(()=>{
     if(words.length&&!words.every(w=>low.includes(w)))continue;rows.push({note,deck,text});}
    rows.sort((a,b)=>(b.note.modified||0)-(a.note.modified||0));
    const shown=rows.slice(0,200);list.append(h('p',{class:'ak-muted',text:rows.length+' note'+(rows.length===1?'':'s')+(rows.length>200?', first 200 shown':'')}));
-   for(const r of shown){const cards=m.cardsByNote.get(r.note.id)||[];const state=cards.map(c=>c.queue===-1?'suspended':c.type===0?'new':c.type===2?'due '+(c.due<=t.daysElapsed?'today':'in '+K.ankiDaysLabel(c.due-t.daysElapsed)):'learning').join(' · ');
+   for(const r of shown){const cards=m.cardsByNote.get(r.note.id)||[];const state=cards.map(c=>c.queue===-1?(Sharing.is(c.id)&&!Sharing.studyable(c.id)?'to look at':'suspended'):c.type===0?'new':c.type===2?'due '+(c.due<=t.daysElapsed?'today':'in '+K.ankiDaysLabel(c.due-t.daysElapsed)):'learning').join(' · ');
     list.append(h('button',{type:'button',class:'ak-row',role:'listitem',onclick:()=>this.openEditor(r.note.id)},h('span',{class:'ak-row-text',text:(r.note.kind==='occlusion'||/<img\b/i.test((r.note.text||'')+(r.note.extra||''))?'[image] ':'')+(K.ankiPlainText(r.note.text||'')||K.ankiPlainText(r.note.extra||'')).slice(0,140)}),h('span',{class:'ak-row-meta ak-muted',text:r.deck+' · '+cards.length+' card'+(cards.length===1?'':'s')+' · '+state})));}},
   /* The editor: cloze text or image masks, deck, tags. Saving makes cards for new deletions. */
-  openEditor(noteId){const m=model();ensureBase();const note=noteId?structuredClone(m.notes.get(noteId)):{kind:'cloze',text:'',extra:'',tags:[],deckId:this.deckId||m.meta?.currentDeck||m.decks[0]?.id||'1'};
-   if(!note)return;if(!model().deckById.has(note.deckId))note.deckId=model().decks[0]?.id||'1';
+  openEditor(noteId){const m=model();if(Sharing.is(noteId)&&!Sharing.editable(noteId))return this.lookAt(noteId);ensureBase();const first=[this.deckId,m.meta?.currentDeck].find(id=>id&&m.deckById.has(id)&&(!Sharing.is(id)||Sharing.editable(id))),home=noteId?Sharing.shareOf(noteId):null;
+   const note=noteId?structuredClone(m.notes.get(noteId)):{kind:'cloze',text:'',extra:'',tags:[],deckId:first||own(m)[0]?.id||'1'};
+   if(!note)return;if(!model().deckById.has(note.deckId))note.deckId=own(model())[0]?.id||'1';
    const dlg=h('div',{class:'ak-editor',role:'dialog','aria-modal':'true','aria-label':noteId?'Edit note':'Add note',tabIndex:-1});
    const panel=h('div',{class:'ak-editor-panel'});dlg.append(panel);
    const message=h('p',{class:'ak-error',role:'alert'});
-   const deckSel=h('select',{'aria-label':'Deck'});for(const d of model().decks)deckSel.append(h('option',{value:d.id,selected:d.id===note.deckId,text:d.name}));
+   const deckSel=h('select',{'aria-label':'Deck'});/* A friend's deck is offered where they allow changes; a card stays with the person whose deck it is in. */
+   for(const d of model().decks.filter(d=>noteId?d.shared===(home||undefined)&&(!home||d.id===note.deckId):!d.shared||Sharing.editable(d.id)))deckSel.append(h('option',{value:d.id,selected:d.id===note.deckId,text:d.name}));
    const kindRow=noteId?null:h('div',{class:'ak-kind',role:'radiogroup','aria-label':'Card type'},...[['cloze','Cloze','Words to fill in, with pictures if you like'],['occlusion','Image','A picture with parts hidden']].map(([k,l,why])=>h('label',{},h('input',{type:'radio',name:'ak-kind',value:k,'aria-label':l,checked:note.kind===k,onchange:()=>{note.kind=k;fields.replaceChildren(...kindFields());}}),h('span',{},h('strong',{text:l}),h('small',{text:why})))));
    const tagsIn=h('input',{type:'text',value:(note.tags||[]).join(' '),placeholder:'tags, separated by spaces','aria-label':'Tags'});
    const fields=h('div',{class:'ak-fields'});
@@ -448,12 +456,12 @@ const PersonalOSAnki=(()=>{
    fields.append(...kindFields());
    const keep=async()=>{const used=new Set([note.image,...Images.names(note.text),...Images.names(note.extra)]),put=[...fresh].filter(([n])=>used.has(n)).map(([name,f])=>({name,bytes:f.bytes,type:f.type}));if(put.length)await Media.put(put);};
    let saving=false;
-   const save=async()=>{if(saving)return;saving=true;try{for(const b of boxes)await b.idle();note.deckId=deckSel.value;note.tags=tagsIn.value.split(/\s+/).filter(Boolean);if(note.kind==='occlusion'&&occl)await occl.commit(note);await keep();const id=saveNote(note,noteId);this.closeEditor();this.afterEdit(id);}catch(e){message.textContent=e.message||String(e);}finally{saving=false;}};
+   const save=async()=>{if(saving)return;saving=true;try{for(const b of boxes)await b.idle();note.deckId=deckSel.value;note.tags=tagsIn.value.split(/\s+/).filter(Boolean);if(note.kind==='occlusion'&&occl)await occl.commit(note);await keep();const id=Sharing.is(note.deckId)?await Sharing.saveNote(note,noteId,fresh):saveNote(note,noteId);this.closeEditor();this.afterEdit(id);}catch(e){message.textContent=e.message||String(e);}finally{saving=false;}};
    /* A picture pasted or dropped beside the boxes still counts: into the image card, or at the cursor. */
    const loose=(e,dt)=>{if(e.defaultPrevented)return;const pics=e.type==='drop'?Images.files(dt):Images.picturesIn(dt),url=pics.length?'':Images.addressIn(dt);if(!pics.length&&!url)return;e.preventDefault();if(occl)occl.take(pics[0]||url);else boxes[0].addAll(pics.length?pics:[url]);};
    dlg.addEventListener('paste',e=>loose(e,e.clipboardData));dlg.addEventListener('dragover',e=>{if([...(e.dataTransfer?.types||[])].includes('Files'))e.preventDefault();});dlg.addEventListener('drop',e=>loose(e,e.dataTransfer));
    panel.append(...[h('div',{class:'ak-editor-head'},h('strong',{text:noteId?'Edit note':'Add note'}),h('button',{type:'button',class:'ak-close','aria-label':'Close',onclick:()=>this.closeEditor(),text:'×'})),kindRow,h('label',{},'Deck',deckSel),fields,h('label',{},'Tags',tagsIn),message,
-    h('div',{class:'ak-editor-actions'},noteId?h('button',{type:'button',class:'ak-danger',onclick:()=>{if(confirm('Delete this note and its cards, with their history?')){deleteNote(noteId);this.closeEditor();this.afterEdit(null);}},text:'Delete'}):null,h('span',{style:'flex:1'}),h('button',{type:'button',onclick:()=>this.closeEditor(),text:'Cancel'}),h('button',{type:'button',class:'ak-primary',onclick:save,text:noteId?'Save':'Add'}))].filter(Boolean));
+    h('div',{class:'ak-editor-actions'},noteId?h('button',{type:'button',class:'ak-danger',onclick:async()=>{const theirs=Sharing.byId(home);if(confirm(theirs?'Delete this note and its cards from '+theirs.other.name+'’s deck, for everyone, with their history?':'Delete this note and its cards, with their history?')){if(theirs){try{await Sharing.deleteNote(noteId);}catch(e){message.textContent=e.message||String(e);return;}}else deleteNote(noteId);this.closeEditor();this.afterEdit(null);}},text:'Delete'}):null,h('span',{style:'flex:1'}),h('button',{type:'button',onclick:()=>this.closeEditor(),text:'Cancel'}),h('button',{type:'button',class:'ak-primary',onclick:save,text:noteId?'Save':'Add'}))].filter(Boolean));
    dlg.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();this.closeEditor();}if((e.ctrlKey||e.metaKey)&&e.key==='Enter'){e.preventDefault();save();}});
    this.editor=dlg;this.host.append(dlg);(panel.querySelector('.ak-rich,select')||dlg).focus();},
   closeEditor(){for(const f of this.fresh?.values()||[])URL.revokeObjectURL(f.url);this.fresh=null;this.editor?.remove();this.editor=null;this.host.querySelector('.ak-review')?.focus({preventScroll:true});},
@@ -482,20 +490,30 @@ const PersonalOSAnki=(()=>{
   /* The gear beside a deck: Rename, Options, Export, Delete, as in Anki. */
   deckMenu(anchor,deck){this.closeMenu();const menu=h('div',{class:'ak-menu',role:'menu','aria-label':'Actions for '+deck.name});
    const item=(label,fn,cls)=>menu.append(h('button',{type:'button',role:'menuitem',class:cls||'',onclick:()=>{this.closeMenu();fn();},text:label}));
-   item('Rename',()=>this.renameDeckDialog(deck));item('Options',()=>this.optionsDialog(deck));item('Export',()=>this.exportDeckNow(deck));item('Reset',()=>this.resetDeckDialog(deck));item('Delete',()=>this.deleteDeckDialog(deck),'ak-danger');
+   if(deck.shared){item('Sharing',()=>Sharing.friendDialog(deck.shared));if(Sharing.studyable(deck.id)){item('Options',()=>this.optionsDialog(deck));item('Reset',()=>this.resetDeckDialog(deck));}}else{
+   item('Share',()=>Sharing.shareDialog(deck));item('Rename',()=>this.renameDeckDialog(deck));item('Options',()=>this.optionsDialog(deck));item('Export',()=>this.exportDeckNow(deck));item('Reset',()=>this.resetDeckDialog(deck));item('Delete',()=>this.deleteDeckDialog(deck),'ak-danger');}
    const r=anchor.getBoundingClientRect();menu.style.top=(r.bottom+window.scrollY+4)+'px';menu.style.left=Math.max(8,r.right+window.scrollX-160)+'px';document.body.append(menu);this.menu=menu;
    const close=e=>{if(!menu.contains(e.target))this.closeMenu();};setTimeout(()=>{document.addEventListener('pointerdown',close,{once:true});},0);menu.addEventListener('keydown',e=>{if(e.key==='Escape'){this.closeMenu();anchor.focus();}});menu.querySelector('button').focus();},
   closeMenu(){this.menu?.remove();this.menu=null;},
   /* Move the card on screen to another deck: a small list of decks under the Move button. */
-  moveMenu(anchor,card){this.closeMenu();const m=model(),from=m.deckById.get(card.deckId);const menu=h('div',{class:'ak-menu ak-move',role:'dialog','aria-label':'Move this card to a deck'});
-   menu.append(h('p',{class:'ak-muted',text:'Now in '+(from?.name||'?')}));const sel=h('select',{'aria-label':'Deck to move to',size:Math.min(8,Math.max(3,m.decks.length))});
-   for(const d of m.decks)sel.append(h('option',{value:d.id,disabled:d.id===card.deckId,selected:d.id===card.deckId,text:d.name}));
-   const go=()=>{const to=sel.value;if(!to||to===card.deckId)return;this.closeMenu();if(moveCard(card.id,to)){Session.moved(card.id);this.render();this.host.querySelector('.ak-review')?.focus({preventScroll:true});}};
+  moveMenu(anchor,card){this.closeMenu();const theirs=Sharing.is(card.id),m=model(),from=m.deckById.get(card.deckId);const menu=h('div',{class:'ak-menu ak-move',role:'dialog','aria-label':theirs?'Copy this card to my deck':'Move this card to a deck'});
+   menu.append(h('p',{class:'ak-muted',text:theirs?'A copy in your own deck, with your progress on it. The shared one is not asked any more while you keep the copy.':'Now in '+(from?.name||'?')}));if(theirs)menu.style.maxWidth='300px';const sel=h('select',{'aria-label':'Deck to move to',size:Math.min(8,Math.max(3,own(m).length))});
+   for(const d of own(m))sel.append(h('option',{value:d.id,disabled:d.id===card.deckId,selected:d.id===card.deckId,text:d.name}));
+   const go=async()=>{const to=sel.value;if(!to||to===card.deckId)return;this.closeMenu();if(theirs){try{await copyShared(card.noteId,to);if(Session.active)Session.refresh();this.closeEditor();this.render();this.toast('Copied to '+model().deckById.get(to).name+'.');}catch(e){this.toast(e.message||String(e));}return;}if(moveCard(card.id,to)){Session.moved(card.id);this.render();this.host.querySelector('.ak-review')?.focus({preventScroll:true});}};
    sel.addEventListener('dblclick',go);sel.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();go();}});
-   menu.append(sel,h('div',{class:'ak-editor-actions'},h('button',{type:'button',onclick:()=>{this.closeMenu();anchor.focus();},text:'Cancel'}),h('button',{type:'button',class:'ak-primary',onclick:go,text:'Move'})));
+   menu.append(sel,h('div',{class:'ak-editor-actions'},h('button',{type:'button',onclick:()=>{this.closeMenu();anchor.focus();},text:'Cancel'}),h('button',{type:'button',class:'ak-primary',onclick:go,text:theirs?'Copy':'Move'})));
    const r=anchor.getBoundingClientRect();menu.style.top=(r.bottom+window.scrollY+4)+'px';menu.style.left=Math.max(8,Math.min(r.left+window.scrollX,window.innerWidth-280))+'px';document.body.append(menu);this.menu=menu;
    const close=e=>{if(!menu.contains(e.target))this.closeMenu();};setTimeout(()=>{document.addEventListener('pointerdown',close,{once:true});},0);menu.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();this.closeMenu();anchor.focus();}});sel.focus();},
   renameDeckDialog(deck){const name=prompt('Rename "'+deck.name+'" (use :: for a subdeck; subdecks follow)',deck.name);if(name==null||name.trim()===deck.name)return;try{renameDeck(deck.id,name);this.render();}catch(e){alert(e.message);}},
+  dialog(title,...body){const dlg=h('div',{class:'ak-editor',role:'dialog','aria-modal':'true','aria-label':title,tabIndex:-1}),panel=h('div',{class:'ak-editor-panel'},h('div',{class:'ak-editor-head'},h('strong',{text:title}),h('button',{type:'button',class:'ak-close','aria-label':'Close',onclick:()=>{this.closeEditor();this.render();},text:'×'})),...body);dlg.append(panel);
+   dlg.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();this.closeEditor();this.render();}});this.closeEditor();this.editor=dlg;this.host.append(dlg);dlg.focus();return dlg;},
+  /* A card of a friend's deck that only they change: seen, and copied into one's own deck. */
+  lookAt(noteId){const m=model(),note=m.notes.get(noteId),cards=m.cardsByNote.get(noteId)||[];if(!note||!cards.length)return;const deck=m.deckById.get(cards[0].deckId);
+   const copy=h('button',{type:'button',class:'ak-primary',onclick:()=>this.moveMenu(copy,cards[0]),text:'Copy to my deck'});
+   this.dialog(deck?.name||'Shared card',...cards.slice(0,20).map(c=>h('div',{class:'ak-preview-card'},cardFace(m,c,'back'))),h('div',{class:'ak-editor-actions'},h('span',{class:'ak-muted',style:'flex:1',text:'Only '+(Sharing.byId(deck?.shared)?.other.name||'its owner')+' can change this card.'}),copy));},
+  watch(id){Session.end();this.watching=id;this.view='watch';this.render();},
+  /* A friend's progress or the card they are on: only what shows it is drawn again. */
+  noticed(id){if(!this.host||this.editor||!stage2Workspaces.isActive('anki'))return;if(this.view==='watch'){if(this.watching===id)this.render();return;}const s=Sharing.byId(id);if(s)for(const n of this.host.querySelectorAll('.ak-share-line'))if(n.dataset.share===id)n.replaceWith(Sharing.line(s));},
   /* Reset: the deck's cards become new again (Anki's Forget), history kept; counts optional. */
   resetDeckDialog(deck){const m=model(),ids=new Set(subtree(m,deck).map(d=>d.id)),n=m.cards.filter(c=>ids.has(c.deckId)).length;
    const dlg=h('div',{class:'ak-editor',role:'dialog','aria-modal':'true','aria-label':'Reset '+deck.name,tabIndex:-1}),panel=h('div',{class:'ak-editor-panel'});dlg.append(panel);
@@ -507,41 +525,47 @@ const PersonalOSAnki=(()=>{
    dlg.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();this.closeEditor();}});this.editor=dlg;this.host.append(dlg);panel.querySelector('.ak-primary').focus();},
   toast(text){const t=h('div',{class:'ak-card',role:'status',text});this.host.querySelector('.ak-body')?.prepend(t);setTimeout(()=>t.remove(),6000);},
   deleteDeckDialog(deck){const m=model(),decks=subtree(m,deck),ids=new Set(decks.map(d=>d.id)),n=m.cards.filter(c=>ids.has(c.deckId)).length;
-   if(m.decks.length===decks.length){alert('The last deck cannot be deleted.');return;}
-   if(!confirm('Delete "'+deck.name+'"'+(decks.length>1?' and its '+(decks.length-1)+' subdeck'+(decks.length>2?'s':''):'')+' with '+n+' card'+(n===1?'':'s')+' and their history? This cannot be undone.'))return;
-   deleteDeck(deck.id);if(this.deckId===deck.id)this.deckId=null;this.render();},
+   const people=Sharing.people(deck.id);
+   if(own(m).length===decks.length){alert('The last deck cannot be deleted.');return;}
+   if(!confirm('Delete "'+deck.name+'"'+(decks.length>1?' and its '+(decks.length-1)+' subdeck'+(decks.length>2?'s':''):'')+' with '+n+' card'+(n===1?'':'s')+' and their history? This cannot be undone.'+(people.length?' '+people.map(p=>p.other.name).join(', ')+' will lose it too.':'')))return;
+   for(const p of people)Sharing.end(p.id).catch(()=>{});deleteDeck(deck.id);if(this.deckId===deck.id)this.deckId=null;this.render();},
   async exportDeckNow(deck){const status=h('div',{class:'ak-card',role:'status',text:'Exporting '+deck.name+'…'});this.host.querySelector('.ak-body')?.prepend(status);
    try{const r=await exportDeck(deck.id,t=>{status.textContent=t;});const url=URL.createObjectURL(r.blob),a=h('a',{href:url,download:r.name,text:'Download '+r.name});a.click();
     status.replaceChildren(h('p',{text:`Exported ${r.notes} notes and ${r.cards} cards with their history, ${r.media} media file${r.media===1?'':'s'}`+(r.missing?` (${r.missing} not on this device)`:'')+'. Import it in Anki with "Import any learning progress" ticked.'}),a,h('button',{type:'button',onclick:()=>{status.remove();URL.revokeObjectURL(url);},text:'Dismiss'}));}
    catch(e){status.textContent='Export failed: '+(e.message||e);}},
   /* Deck options: the preset the deck uses (shared with the decks that use it), its values, or a new preset. */
-  optionsDialog(deck){const m=model();let presetId=deck.presetId;const dlg=h('div',{class:'ak-editor',role:'dialog','aria-modal':'true','aria-label':'Options for '+deck.name,tabIndex:-1}),panel=h('div',{class:'ak-editor-panel'});dlg.append(panel);
+  optionsDialog(deck){const m=model();let presetId=deck.presetId;const shared=deck.shared&&Sharing.preset(deck.shared);const dlg=h('div',{class:'ak-editor',role:'dialog','aria-modal':'true','aria-label':'Options for '+deck.name,tabIndex:-1}),panel=h('div',{class:'ak-editor-panel'});dlg.append(panel);
    const fields=[['newPerDay','New cards per day','int'],['reviewsPerDay','Maximum reviews per day','int'],['learnSteps','Learning steps (minutes, e.g. 1 10)','steps'],['relearnSteps','Relearning steps (minutes)','steps'],['gradGood','Graduating interval (days)','int'],['gradEasy','Easy interval (days)','int'],['initialEase','Starting ease (2.5)','float'],['easyMult','Easy bonus (1.3)','float'],['intervalMult','Interval modifier (1.0)','float'],['hardMult','Hard interval (1.2)','float'],['maxInterval','Maximum interval (days)','int'],['lapseMult','New interval after a lapse (0 to 1)','float'],['minLapseInterval','Minimum interval after a lapse (days)','int'],['leechThreshold','Leech threshold (lapses)','int']];
    const form=h('div',{class:'ak-fields'}),message=h('p',{class:'ak-error',role:'alert'}),sel=h('select',{'aria-label':'Preset'});
    const inputs=new Map();const fill=()=>{const p=m.presets.get(presetId)||{...K.ANKI_DEFAULT_PRESET};form.replaceChildren();inputs.clear();const users=m.decks.filter(d=>d.presetId===presetId).length;
-    form.append(h('p',{class:'ak-muted',text:'Used by '+users+' deck'+(users===1?'':'s')+'. Changing a value changes it for all of them.'}));
+    form.append(h('p',{class:'ak-muted',text:shared?'Yours alone, for this shared deck.':'Used by '+users+' deck'+(users===1?'':'s')+'. Changing a value changes it for all of them.'}));
     for(const [key,label,kind] of fields){const inp=h('input',{type:'text',inputmode:kind==='steps'?'text':'decimal','aria-label':label,value:kind==='steps'?(p[key]||[]).join(' '):String(p[key]??'')});inputs.set(key,[inp,kind]);form.append(h('label',{},label,inp));}
     form.append(h('label',{},'How new cards mix with reviews',(()=>{const s=h('select',{'aria-label':'New card mix'});for(const [v,t] of [[0,'Mixed with reviews'],[1,'After reviews'],[2,'Before reviews']])s.append(h('option',{value:String(v),selected:(p.newMix||0)===v,text:t}));inputs.set('newMix',[s,'int']);return s;})()));};
-   const refreshSel=()=>{sel.replaceChildren();for(const p of model().presets.values())sel.append(h('option',{value:p.id,selected:p.id===presetId,text:p.name}));};refreshSel();sel.onchange=()=>{presetId=sel.value;fill();};
+   const refreshSel=()=>{sel.replaceChildren();for(const p of model().presets.values())if(!Sharing.is(p.id)||p.id===shared)sel.append(h('option',{value:p.id,selected:p.id===presetId,text:p.name}));};refreshSel();sel.onchange=()=>{presetId=sel.value;fill();};
    const save=()=>{try{const out={};for(const [key,[inp,kind]] of inputs){const v=inp.value.trim();if(kind==='steps'){const steps=v.split(/[\s,]+/).filter(Boolean).map(Number);if(steps.some(x=>!(x>0)))throw Error('Steps are positive numbers of minutes.');out[key]=steps;}else{const n=Number(v);if(!Number.isFinite(n)||n<0)throw Error('"'+inp.getAttribute('aria-label')+'" needs a number.');out[key]=kind==='int'?Math.round(n):n;}}
-     if(out.maxInterval<1)throw Error('The maximum interval is at least 1 day.');savePreset(presetId,out);if(deck.presetId!==presetId)setDeckPreset(deck.id,presetId);this.closeEditor();this.render();}catch(e){message.textContent=e.message;}};
+     if(out.maxInterval<1)throw Error('The maximum interval is at least 1 day.');if(shared)savePreset(shared,{...out,name:deck.name});else savePreset(presetId,out);if(!shared&&deck.presetId!==presetId)setDeckPreset(deck.id,presetId);this.closeEditor();this.render();}catch(e){message.textContent=e.message;}};
    const addPreset=()=>{const name=prompt('Name of the new preset (a copy of the current one)');if(!name)return;const id=String(now());const p=m.presets.get(presetId)||K.ANKI_DEFAULT_PRESET;write({['preset:'+id]:{...strip(p),name:name.trim()}},[],{now:true});m.presets.set(id,{...p,id,name:name.trim()});presetId=id;refreshSel();fill();};
    fill();
    panel.append(h('div',{class:'ak-editor-head'},h('strong',{text:'Options · '+deck.name}),h('button',{type:'button',class:'ak-close','aria-label':'Close',onclick:()=>this.closeEditor(),text:'×'})),
-    h('label',{},'Preset',h('div',{class:'ak-cloze-tools'},sel,h('button',{type:'button',onclick:addPreset,text:'New preset'}))),form,message,
+    h('label',{},'Preset',h('div',{class:'ak-cloze-tools'},sel,shared?null:h('button',{type:'button',onclick:addPreset,text:'New preset'}))),form,message,
     h('div',{class:'ak-editor-actions'},h('span',{style:'flex:1'}),h('button',{type:'button',onclick:()=>this.closeEditor(),text:'Cancel'}),h('button',{type:'button',class:'ak-primary',onclick:save,text:'Save'})));
    dlg.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();this.closeEditor();}});this.editor=dlg;this.host.append(dlg);sel.focus();},
   deckDialog(){const name=prompt('Deck name (use :: for a subdeck, like "Languages::Greek")');if(!name)return;const id=String(now());ensureBase();write({['deck:'+id]:{name:name.trim(),presetId:'1',description:'',created:now()}},[],{now:true});this.render();}};
 
  /* The images the notes name, those of the cards due first at the front: what the owner's devices share. */
  function wantedImages(){const m=model(),t=timing(m),soon=[],rest=[];const due=c=>c.queue===1||c.queue===2&&c.due<=t.daysElapsed+2||c.queue===3;
-  for(const n of m.notes.values()){const names=[...(n.kind==='occlusion'&&n.image&&!/^(https?:|data:)/.test(n.image)?[n.image]:[]),...(/<img/i.test(n.text||'')?Images.names(n.text):[]),...(/<img/i.test(n.extra||'')?Images.names(n.extra):[])];
+  const cardsPage=!!document.querySelector('meta[name=cards-build]'),notes=cardsPage?Sharing.sharedImages().map(id=>m.notes.get(id)).filter(Boolean):[...m.notes.values()].filter(n=>!Sharing.is(n.id));
+  for(const n of notes){const names=[...(n.kind==='occlusion'&&n.image&&!/^(https?:|data:)/.test(n.image)?[n.image]:[]),...(/<img/i.test(n.text||'')?Images.names(n.text):[]),...(/<img/i.test(n.extra||'')?Images.names(n.extra):[])];
    if(names.length)((m.cardsByNote.get(n.id)||[]).some(due)?soon:rest).push(...names);}
   return [...soon,...rest];}
 
+ /* The model changed from outside this screen (sync, another tab, a friend): shown, unless something is being written. */
+ function elsewhere(shared){if(shared&&pending.size)flush();if(pending.size||!UI.host||!stage2Workspaces.isActive('anki')||UI.editor)return;const had=UI.host.contains(document.activeElement),at=document.activeElement?.getAttribute?.('type')==='search';if(at)return;if(Session.active)Session.refresh();UI.render();if(had)UI.host.querySelector('.ak-review')?.focus({preventScroll:true});}
+ const copyShared=(noteId,deckId)=>Sharing.copyNote(noteId,deckId);
+
  /* ---- Start ---- */
  async function start(){for(let i=0;i<240&&!(ready()&&document.querySelector('.pos-launchers'));i++)await new Promise(r=>setTimeout(r,500));if(!ready()){stage2Workspaces?.release?.('anki');return;}
-  try{UI.install();Images.Share.start(Media,wantedImages);Images.Share.listeners.add(()=>{const line=UI.host?.querySelector('.ak-images');if(line)line.textContent=Images.Share.line();});if(typeof stage2Sync!=='undefined'&&stage2Sync?.subscribe){let last=null;stage2Sync.subscribe(()=>{const key=stage2Sync.status+'|'+(stage2Sync.error?.message||'');if(key===last)return;last=key;if(stage2Sync.status==='Up to date'&&Images.Share.state.stopped)Images.Share.soon();if(UI.host&&UI.view==='decks'&&stage2Workspaces.isActive('anki')&&!UI.editor)UI.render();});}
+  try{UI.install();Sharing.start({visible:()=>!!UI.host&&stage2Workspaces.isActive('anki'),h,model,raw,write,flush,ensureBase,Media,Images,cardFace,timing:()=>timing(model()),toast:t=>UI.host?UI.toast(t):null,watch:id=>UI.watch(id),decks:()=>{UI.view='decks';UI.render();},closeDialog:()=>UI.closeEditor(),dialog:(...a)=>UI.dialog(...a),noticed:id=>UI.noticed(id),changed:()=>elsewhere(true)});Images.Share.start(Media,wantedImages);Images.Share.listeners.add(()=>{const line=UI.host?.querySelector('.ak-images');if(line)line.textContent=Images.Share.line();});if(typeof stage2Sync!=='undefined'&&stage2Sync?.subscribe){let last=null;stage2Sync.subscribe(()=>{const key=stage2Sync.status+'|'+(stage2Sync.error?.message||'');if(key===last)return;last=key;if(stage2Sync.status==='Up to date'&&Images.Share.state.stopped)Images.Share.soon();if(UI.host&&UI.view==='decks'&&stage2Workspaces.isActive('anki')&&!UI.editor)UI.render();});}
    let workspace=repo().info().id;repo().subscribe((store,change)=>{try{if(Array.isArray(change?.changed)&&!change.changed.some(k=>k===KEY))return;Images.Share.noticed();const id=repo().info().id;if(id!==workspace){workspace=id;Session.end();UI.view='decks';}/* Our own commits re-render where they happen; only changes from elsewhere (sync, another tab) redraw here. */
    if(!writing&&repo().info().revision!==ownRevision&&!pending.size&&UI.host&&stage2Workspaces.isActive('anki')&&!UI.editor){const had=UI.host.contains(document.activeElement);if(Session.active)Session.refresh();UI.render();if(had)UI.host.querySelector('.ak-review')?.focus({preventScroll:true});}}catch{}});}
   catch(e){console.warn('Anki could not start',e);if(!UI.launcher)stage2Workspaces?.release?.('anki');}}

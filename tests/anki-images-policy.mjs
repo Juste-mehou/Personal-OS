@@ -31,9 +31,10 @@ r=await as(other,`delete from storage.objects where bucket_id='pos-anki-media' r
 r=await as(owner,`delete from storage.objects where bucket_id='pos-anki-media' returning name`);check('the owner deletes their images',Array.isArray(r)&&r.length===1,String(r));
 r=await put(owner,`${owner}/x/y/z`,'pos-companion-files');check('the companion files bucket keeps its own rules (no file row: refused)',typeof r==='string',String(r));
 
-/* A cards account (050) keeps its images on its device. */
+/* A cards account (050) has its own folder since 055, for the decks it shares (its room: tests/deck-sharing.mjs). */
 await db.exec(`insert into pos_private.cards_access(user_id) values('${other}');`);
-r=await put(other,`${other}/${key}.img`);check('a cards account adds nothing here',typeof r==='string'&&/row-level security/.test(r),String(r));
+r=await put(other,`${other}/${key}.img`);check('a cards account adds to its own folder',Array.isArray(r)&&r.length===1,String(r));
+r=await put(other,`${owner}/${key}.img`);check('and to no other',typeof r==='string'&&/row-level security/.test(r),String(r));
 
 const failedN=results.filter(x=>!x).length;
 console.log(failedN?`FAIL anki-images-policy: ${failedN} of ${results.length}`:`PASS anki-images-policy: ${results.length} checks (the owner alone, in their folder, well-named images, no updates)`);
