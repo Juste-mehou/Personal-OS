@@ -1426,6 +1426,18 @@ The owner's ask of 2026-12-29: "I can look at it and be doing something else wit
 
 Tests: `tests/voice-review-browser.cjs`, `tests/kernel-voice.mjs`.
 
+### 11.64 Decks shared between friends, live (v0.9.165, migration 055)
+
+The owner's ask of 2026-12-30: "share my decks with friends and allow them to share their decks they want with me. During the share we see each other's deck in real time." Chosen for each share: the cards held back, study or look only, who may change cards, progress, the review as it happens, and what remains when it stops.
+
+**Premises.** (1) What a card says can be shared; how well someone knows it cannot. (2) One source of truth: the owner's records, read through one function; the friend's records hold only their answers. (3) The server decides what is seen. (4) The live signal says that something changed, and the truth is asked for.
+
+**The shape.** Shared cards take their place in the Anki model under ids that start with `sh.` (`PersonalOSAnkiShare.merge`), so study, voice, search and image cards work on them unchanged. This is the first use of Supabase Realtime: one private channel per account, sent to by the database alone. Everything also works without it, by asking.
+
+**Changed from §11.61.** A Cards account may keep images in its own folder of `pos-anki-media` (50 MB), for the decks it shares.
+
+Details, limits and set-up: `docs/DECK_SHARING.md`.
+
 ## 12. Interface
 
 ### 12.1 Design system

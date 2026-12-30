@@ -153,3 +153,5 @@ screen sees the change before the commit lands. Measured: 14 ms per answer on th
 
 Suspend, bury, flags, custom study, statistics, filtered decks, FSRS, MathJax rendering (two
 notes use it; the markup shows as text), typing the answer, sync of sounds, per-deck options editing beyond the Options dialog, export of the whole collection at once (export is per deck).
+
+Decks shared between friends (v0.9.165): `DECK_SHARING.md`.

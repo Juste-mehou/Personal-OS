@@ -16,7 +16,8 @@ A page of its own with only the Anki part of Personal OS, for a person who has t
 | Records | One workspace, Anki records only, 30,000 notes and cards together (`max_records`) |
 | Voice clips | Its own folder, 200 MB (`voice_bytes`) of the 1 GB everyone shares. At the cap, pieces no longer planned are cleared (once a day) and the rest follows |
 | Not | Schedule, goals, Spirit, companions (so none of the owner's paid AI), calendars, files |
-| Who can read it | The person, and whoever administers the Supabase project. Settings says so |
+| Shared decks | Shared with and by other accounts that are let in, deck by deck (`DECK_SHARING.md`, migration 055). Images of the decks it shares: 50 MB |
+| Who can read it | The person, whoever administers the Supabase project, and for a shared deck the friend it is shared with. Settings says so |
 
 Images and sounds stay on the device where they were added or imported (images can be pasted, dropped or chosen since v0.9.161; only the owner's travel between devices, migration 053); to have them on another device, export the deck and import it there. The scheduler is SM-2, as in the OS: a collection that used FSRS keeps its dates and history, but new intervals are SM-2's. The page must be online to open; once open it works offline.
 

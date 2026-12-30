@@ -145,7 +145,8 @@ const PersonalOSAnkiImages=(()=>{
  const cardsPage=()=>!!document.querySelector('meta[name=cards-build]');
  const Share={Media:null,wanted:null,keys:new Map(),absent:new Map(),asking:new Map(),sent:null,refused:new Set(),who:null,job:null,again:false,timer:null,seen:null,tries:0,looked:'',lookedAt:0,
   state:{sending:0,taking:0,missing:0,unsent:0,stopped:null},listeners:new Set(),
-  on(){return !cardsPage()&&!!server()?.auth();},
+  /* A cards account keeps there only what its shared decks need (migration 055). */
+  on(){return (!cardsPage()||!!window.PersonalOSAnkiShare?.sharedImages().length)&&!!server()?.auth();},
   say(patch){Object.assign(this.state,patch);for(const f of this.listeners)try{f(this.state);}catch{}},
   /* An object is named by a hash of the image's name: any name Anki allows, and nothing readable in the path. */
   async key(name){let k=this.keys.get(name);if(!k){const d=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(name)));k=[...d.subarray(0,20)].map(b=>b.toString(16).padStart(2,'0')).join('');this.keys.set(name,k);}return k;},
