@@ -70,8 +70,9 @@ const PersonalOSAnkiDrafts=(()=>{
 
  return {load,held,writer,flush,drop,newId:kind=>kind+'-'+token(),
   get:id=>all.get(id)||null,all:()=>[...all.values()],
-  /* Those an earlier page left, untouched by this one: the only ones a start may act on. */
-  behind:()=>[...behind].map(id=>all.get(id)).filter(Boolean),
+  /* Those an earlier page left, untouched by this one: the only ones a start may act on. In the order they were written:
+     two changes to one card that were both still on their way to the disk build on each other. */
+  behind:()=>[...behind].map(id=>all.get(id)).filter(Boolean).sort((a,b)=>a.at-b.at),
   /* What is waiting, the latest first. */
   waiting:()=>[...all.values()].filter(d=>!d.saved&&!d.discarded&&!hidden.has(d.id)).sort((a,b)=>b.at-a.at),
   /* On its way into a card: not offered again meanwhile. */

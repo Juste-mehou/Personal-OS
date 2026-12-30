@@ -94,6 +94,14 @@ const LONG=('The {{c1::proximal tubule}} takes back most of the sodium, because 
    await page.keyboard.press('e');await edit().waitFor();await text(edit()).fill('Saved at the {{c1::next start}}');await page.reload();await ready(page);
    await until(async()=>(await note()).text==='Saved at the {{c1::next start}}','the next start saves it in the card');await anki();await tab().getByText(/when the app closed is saved in its card/).waitFor();await tab().getByRole('button',{name:'Dismiss'}).click();await gone();
 
+   /* The disk is slower than the page: a card changed twice, and one added, none of it on the disk when the page goes. The next start
+      applies the changes in the order they were written, and the added card is back in Add; nothing twice. */
+   {const stall=()=>page.evaluate(()=>{stage2Test.repository.running=new Promise(()=>{});}),was=(await notes()).length;await gone();await page.evaluate(()=>stage2Test.repository.flush());
+    await stall();await open();await text(edit()).fill('Once {{c1::changed}}');await page.keyboard.press('Escape');await open();await text(edit()).fill('Twice {{c1::changed}}');await page.keyboard.press('Escape');await toAdd();await type(add(),'Added {{c1::too soon}}');await add().getByRole('button',{name:'Add',exact:true}).click();await add().waitFor({state:'detached'});
+    assert.equal((await notes()).length,was+1);assert.deepEqual(await kept(),[]);page.once('dialog',d=>d.accept());await page.reload();await ready(page);
+    await until(async()=>(await note()).text==='Twice {{c1::changed}}','both changes, in order');assert.equal((await notes()).length,was,'the added card had not reached the disk');await until(async()=>(await kept()).length===1,'so it waits');await anki();await toAdd();assert.equal(await text(add()).textContent(),'Added {{c1::too soon}}');
+    await add().getByRole('button',{name:'Discard'}).click();await tab().getByRole('button',{name:'Dismiss'}).click();await gone();}
+
    /* (4) Discard with Undo; another card beside the one that waits. */
    await toAdd();await type(add(),'First {{c1::one}}');await add().getByRole('button',{name:'Discard'}).click();await tab().locator('.ak-toast').getByRole('button',{name:'Undo'}).click();await add().waitFor();assert.equal(await text(add()).textContent(),'First {{c1::one}}','Undo brings it back');
    await add().getByRole('button',{name:'Start another card'}).click();assert.equal(await text(add()).textContent(),'');await type(add(),'Second {{c1::two}}');await page.keyboard.press('Escape');
