@@ -30,6 +30,8 @@
 .ak-review:focus-visible{box-shadow:0 0 0 2px var(--border2);border-radius:var(--rad-lg)}
 .ak-face{flex:1;padding:26px 8px;font-size:20px;line-height:1.5;text-align:center;overflow-wrap:anywhere}
 .ak-face img{max-width:100%;height:auto;border-radius:6px}
+/* A list reads from the left, in the middle of the card with the rest. */
+.ak-face :is(ul,ol),.ak-preview-card :is(ul,ol),.ak-rich :is(ul,ol){margin:4px 0;padding:0 0 0 1.5em}.ak-face :is(ul,ol){display:inline-block;text-align:left;max-width:100%;box-sizing:border-box;vertical-align:top}.ak-face li :is(ul,ol){display:block}
 .ak-face hr{border:0;border-top:1px solid var(--border);margin:18px auto;max-width:300px}
 .ak-extra{font-size:17px;color:var(--text)}
 .cloze{color:#2d7ff9;font-weight:600}.ak-face-back .cloze{color:#1d9e75}.cloze-inactive{color:inherit}
@@ -53,11 +55,30 @@
 .ak-occlusion-edit{cursor:crosshair;user-select:none;touch-action:none;border:1px solid var(--border);border-radius:6px}
 .ak-mask-edit{opacity:.85;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:12px;line-height:1;color:#000}
 .ak-mask-drawing{background:#f5c54266;border:1px dashed #c79a0a}
-/* Browse */
-.ak-search input,.ak-editor input[type=text],.ak-editor input[type=search],.ak-editor textarea,.ak-editor select{width:100%;box-sizing:border-box;font:14px var(--font);padding:8px 10px;border:1px solid var(--border2);border-radius:var(--rad);background:var(--bg);color:var(--text)}
-.ak-list{display:flex;flex-direction:column;gap:4px;margin-top:10px}
+/* Browse (src/anki-browse.js, v0.9.167) */
+.ak-search input,.ak-editor input[type=text],.ak-editor input[type=search],.ak-editor textarea,.ak-editor select,.ak-choice select,.ak-between input{width:100%;box-sizing:border-box;font:14px var(--font);padding:8px 10px;border:1px solid var(--border2);border-radius:var(--rad);background:var(--bg);color:var(--text)}
+.ak-search{display:flex;gap:8px}.ak-search input{flex:1;min-width:0}
+/* The band hides under its button; what is still asked for then stays in sight, on one line. */
+.ak-shell .ak-fold-filters{flex:none;min-width:96px}.ak-shell .ak-fold-filters.ak-on{border-color:#2d7ff9;color:#2d7ff9;font-weight:600}.ak-ask[data-open=false] .ak-filters,.ak-ask[data-open=false] .ak-between{display:none}
+.ak-active{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.ak-active[hidden]{display:none}
+.ak-filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px 10px;align-items:end;margin-top:10px}
+.ak-choice{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--text2);min-width:0}.ak-choice select{font-size:13px;padding:7px 8px;min-width:0;text-overflow:ellipsis}
+.ak-choice.ak-on{color:#2d7ff9;font-weight:600}.ak-choice.ak-on select{border-color:#2d7ff9;box-shadow:inset 0 0 0 1px #2d7ff9}
+.ak-between{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:8px;font-size:13px;color:var(--text2)}.ak-between[hidden]{display:none}.ak-between input{width:auto}
+.ak-found{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;min-height:34px}.ak-found p{margin:0}
+.ak-list{display:flex;flex-direction:column;gap:6px;margin-top:6px}
 .ak-row{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;white-space:normal!important;padding:8px 10px!important;border-color:var(--border)!important}
-.ak-row-text{font-size:14px}.ak-row-meta{font-size:12px}
+.ak-row-text{font-size:14px;overflow-wrap:anywhere}.ak-row-meta{font-size:12px}
+.ak-note{display:flex;align-items:flex-start;border:1px solid var(--border);border-radius:var(--rad)}.ak-note:hover{background:var(--bg2)}.ak-note.ak-picked{border-color:#2d7ff9;box-shadow:inset 0 0 0 1px #2d7ff9}
+.ak-tick{flex:none;display:flex;padding:11px 4px 11px 12px;cursor:pointer}.ak-tick input{width:18px;height:18px;margin:0;cursor:inherit}.ak-tick:has(:disabled){cursor:default;opacity:.4}
+.ak-note-in{flex:1;min-width:0;padding-bottom:8px}.ak-note .ak-row{width:100%;box-sizing:border-box;border:0!important;background:transparent!important;padding:8px 10px 4px!important}
+.ak-dates{font-size:12px}
+.ak-tags{display:flex;flex-wrap:wrap;gap:5px;padding:0 10px;font-size:12px}.ak-tags .ak-muted{font-size:12px}
+.ak-shell .ak-tag{font-size:12px;line-height:1.4;padding:2px 9px;border-radius:999px;border-color:var(--border2);background:var(--blue-bg);color:var(--blue-tc);white-space:normal;overflow-wrap:anywhere;text-align:left}.ak-shell .ak-tag:hover,.ak-shell .ak-tag[aria-pressed=true]{border-color:#2d7ff9;background:var(--blue-bg)}
+.ak-more{align-self:center;margin-top:6px}.ak-gap{flex:1}
+.ak-bulk{position:sticky;bottom:0;z-index:2;display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:10px;padding:10px 12px;background:var(--bg);border:1px solid #2d7ff9;border-radius:var(--rad-lg);box-shadow:0 -4px 18px rgba(0,0,0,.12)}.ak-bulk[hidden]{display:none}
+.ak-editor .ak-check{flex-direction:row;align-items:center;gap:9px;font-size:14px;color:var(--text);min-height:32px;cursor:pointer}.ak-check input{width:18px;height:18px;margin:0}.ak-checks{max-height:50vh;overflow:auto}
+.ak-said{position:sticky;top:calc(var(--ak-head,0px) + 6px);z-index:1;box-shadow:0 4px 18px rgba(0,0,0,.12)}
 /* Editor */
 .ak-editor{position:fixed;inset:0;z-index:12500;background:rgba(0,0,0,.35);display:flex;align-items:flex-start;justify-content:center;padding:4vh 12px;overflow:auto}
 .ak-editor-panel{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:var(--rad-lg);width:min(720px,100%);padding:16px;display:flex;flex-direction:column;gap:10px;box-sizing:border-box;font:14px/1.5 var(--font)}
@@ -67,6 +88,21 @@
 .ak-cloze-tools{display:flex;gap:6px;flex-wrap:wrap}.ak-fields{display:flex;flex-direction:column;gap:10px}
 .ak-preview{display:flex;flex-direction:column;gap:6px}.ak-preview-card{border:1px solid var(--border);border-radius:var(--rad);padding:8px 10px;font-size:14px}
 .ak-editor-actions{display:flex;gap:8px;align-items:center}
+/* Writing a card (v0.9.167): the tools above and Save below stay in sight; the card between them scrolls. */
+.ak-writer{overflow:hidden;box-sizing:border-box}.ak-writer .ak-editor-panel{max-height:100%;padding:0;gap:0;overflow:hidden}
+.ak-writer .ak-editor-head{flex:none;padding:12px 16px 8px}
+.ak-writer-body{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;gap:10px;padding:12px 16px 16px}.ak-writer-body>*{flex-shrink:0}.ak-writer-body :is(input,select){scroll-margin:26px 0 14px}
+.ak-writer-foot{flex:none;padding:6px 16px 12px;border-top:1px solid var(--border);background:var(--bg)}.ak-writer-foot .ak-error{margin:0 0 4px}
+.ak-writer-foot .ak-kept{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ak-writer-foot .ak-kept.ak-error{white-space:normal}.ak-writer-foot .ak-kept.ak-ok{color:var(--green-tc);font-weight:600}
+.ak-tight .ak-editor-head,.ak-tight .ak-kept,.ak-tight .ak-kind{display:none!important}.ak-tight .ak-editor-panel{min-height:0!important}.ak-tight .ak-writer-foot{padding:3px 12px!important}.ak-tight .ak-writer-foot button{min-height:0!important;padding:5px 12px}.ak-tight .ak-bar{padding:3px 8px}
+.ak-bar{position:relative;flex:none;display:flex;align-items:center;gap:2px;padding:0 12px 8px;border-bottom:1px solid var(--border)}
+.ak-editor .ak-tool{min-width:34px;height:34px;padding:0 6px;border-color:transparent;font-size:15px;line-height:1;display:inline-flex;align-items:center;justify-content:center}.ak-editor .ak-tool[hidden]{display:none}.ak-tool svg{width:20px;height:20px}
+.ak-editor .ak-tool:hover{background:var(--bg2)}.ak-editor .ak-tool[aria-pressed=true],.ak-editor .ak-tool[aria-expanded=true]{background:var(--blue-bg);color:var(--blue-tc);border-color:#2d7ff9}
+.ak-editor .ak-tool-wide{font-size:13.5px;gap:6px;border-color:var(--border2)}.ak-tool-wide sup{font-size:11px;line-height:0;font-weight:700}
+.ak-bar-line{width:1px;height:20px;margin:0 6px;background:var(--border2)}.ak-bar-line[hidden]{display:none}
+.ak-face-mark{padding:1px 5px;border-radius:3px;background:rgba(255,213,0,.55)}.ak-face-color{padding:0 3px 1px;border-bottom:3px solid #d64541}
+.ak-swatches{position:absolute;top:calc(100% - 4px);z-index:3;display:flex;align-items:center;gap:6px;padding:8px;background:var(--bg);border:1px solid var(--border2);border-radius:var(--rad);box-shadow:0 6px 24px rgba(0,0,0,.18)}
+.ak-editor .ak-swatch{width:34px;height:34px;padding:0;font-size:16px;font-weight:600}.ak-editor .ak-no-color{font-size:12.5px;padding:7px 9px;white-space:nowrap}
 /* What is kept while it is written, and what waits (v0.9.166). */
 .ak-editor .ak-kept{display:block;margin:0;min-height:1.5em}.ak-editor button.ak-discard{color:var(--text2)}
 .ak-left{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
@@ -80,7 +116,13 @@
     voice's strip stay where they are. */
  .ak-shell[data-view=review]{display:flex;flex-direction:column;padding-bottom:10px}.ak-shell[data-view=review] .ak-body{flex:1;display:flex;flex-direction:column}.ak-shell[data-view=review] .ak-review{flex:1;min-height:0}
  .ak-answers .ak-show{flex:1;min-height:60px}
-.ak-face{font-size:19px;padding:18px 2px}.ak-four{gap:6px}.ak-ans{min-height:60px}.ak-review-bar .ak-review-tools button{padding:7px 9px}.ak-editor{padding:0}.ak-editor-panel{min-height:100%;border-radius:0}.ak-editor textarea,.ak-editor input{font-size:16px}}
+ /* Browse: the filters two beside each other; the ticked cards' bar on two lines. */
+ .ak-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.ak-search input,.ak-choice select,.ak-between input{font-size:16px}.ak-bulk strong{flex-basis:100%}.ak-bulk .ak-gap{display:none}.ak-bulk button{flex:1 1 auto;padding:8px 9px}
+ .ak-shell .ak-tag{padding:4px 10px}.ak-tick{padding:12px 6px 12px 12px}.ak-tick input{width:20px;height:20px}
+.ak-face{font-size:19px;padding:18px 2px}.ak-four{gap:6px}.ak-ans{min-height:60px}.ak-review-bar .ak-review-tools button{padding:7px 9px}.ak-editor{padding:0}.ak-editor-panel{min-height:100%;border-radius:0}
+ .ak-writer .ak-editor-head{padding:max(8px,env(safe-area-inset-top)) 12px 6px}.ak-bar{padding:0 8px 6px;gap:0}.ak-editor .ak-tool{flex:1 1 0;min-width:30px;height:38px;padding:0}.ak-editor .ak-tool-wide{flex:1.35 1 0;margin-right:4px}.ak-wide-only,.ak-bar-line{display:none}
+ .ak-writer-body{padding:10px 12px 14px}.ak-writer-foot{padding:4px 12px max(10px,env(safe-area-inset-bottom))}.ak-keys .ak-writer-foot{padding-bottom:6px}.ak-writer-foot button{min-height:40px}.ak-swatches{flex-wrap:wrap}.ak-editor .ak-swatch{width:40px;height:40px}
+ .ak-editor textarea,.ak-editor input{font-size:16px}}
 .ak-gear{min-width:32px;width:32px;height:32px;padding:0!important;border-color:transparent!important;background:transparent!important;color:var(--text3);font-size:15px;flex-shrink:0}.ak-deck:hover .ak-gear,.ak-gear:focus-visible{color:var(--text)}
 .ak-menu{position:absolute;z-index:12600;min-width:160px;background:var(--bg);border:1px solid var(--border2);border-radius:var(--rad);box-shadow:0 6px 24px rgba(0,0,0,.14);padding:4px;display:flex;flex-direction:column}
 .ak-menu button{font:13px var(--font);text-align:left;padding:8px 12px;border:0;border-radius:4px;background:transparent;color:var(--text);cursor:pointer}.ak-menu button:hover,.ak-menu button:focus-visible{background:var(--bg2);outline:none}.ak-menu .ak-danger{color:var(--red-tc)}

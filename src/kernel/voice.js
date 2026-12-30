@@ -16,9 +16,9 @@
 import { ankiParseCloze, ankiBuildQueue, ankiTiming, ankiDeckParents } from './anki.js';
 
 const VOICE_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
-// Note HTML to text to say: line breaks kept, tags dropped, entities decoded.
+// Note HTML to text to say: line breaks kept (a list begins on a line of its own), tags dropped, entities decoded.
 export function voicePlain(html) {
-  return String(html || '').replace(/<br\s*\/?>|<\/(?:p|div|li|h\d)>/gi, '\n').replace(/<[^>]+>/g, '')
+  return String(html || '').replace(/<br\s*\/?>|<\/(?:p|div|li|h\d)>|<[uo]l\b[^>]*>/gi, '\n').replace(/<[^>]+>/g, '')
     .replace(/&(#\d+|#x[\da-f]+|[a-z]+);/gi, (m, e) => e[0] === '#' ? String.fromCodePoint(/^#x/i.test(e) ? parseInt(e.slice(2), 16) : +e.slice(1)) : VOICE_ENTITIES[e.toLowerCase()] ?? m)
     .replace(/[ \t ]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{2,}/g, '\n').trim();
 }

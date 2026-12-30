@@ -10,9 +10,9 @@
       once, and "which are missing" is a comparison of names.
    3. What cannot be made again is not deleted by itself: no image is ever removed from the storage here.
    4. Shrinking cannot be undone, so it stops where small labels are still readable (1600 px wide).
-   5. The note's text stays what it was, Anki's HTML as written: the editor shows its <img> as pictures and its
-      <br> as line breaks and gives everything else back letter for letter; a text nobody changed is given back
-      exactly. */
+   5. The note's text stays what it was, Anki's HTML as written: the editor shows its <img> as pictures, its <br> as
+      line breaks and, since v0.9.167, its formatting and lists as they look, and gives the rest back letter for
+      letter; a text nobody changed is given back exactly. */
 const PersonalOSAnkiImages=(()=>{
  const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  const lab=()=>{try{return JSON.parse(localStorage.getItem('pos:anki-images:lab')||'null')||{};}catch{return {};}};
@@ -61,57 +61,126 @@ const PersonalOSAnkiImages=(()=>{
  function pick(onFiles){const i=document.createElement('input');i.type='file';i.accept='image/*';i.multiple=true;i.style.display='none';i.setAttribute('aria-label','Choose pictures');i.onchange=()=>{const f=[...i.files];i.remove();if(f.length)onFiles(f);};i.oncancel=()=>i.remove();document.body.append(i);i.click();}
 
  /* ---- A text box that shows its pictures ---- */
- const TAG=/<img\b(?:"[^"]*"|'[^']*'|[^'">])*>|<br\s*\/?>|\r?\n/gi;
  const srcOf=tag=>{const t=document.createElement('template');t.innerHTML=tag;return t.content.querySelector('img')?.getAttribute('src')||'';};
+ const SOURCE='text/x-pos-card';
  const tagFor=name=>'<img src="'+name.replace(/&/g,'&amp;').replace(/"/g,'&quot;')+'">';
  const names=html=>[...String(html||'').matchAll(/<img\b(?:"[^"]*"|'[^']*'|[^'">])*>/gi)].map(m=>srcOf(m[0])).filter(n=>n&&!/^(https?:|data:|blob:)/i.test(n));
- /* look(name): a promise of an address to show it from, or null. add(blob): the name of a new picture. The box
-    speaks the source's language: value, sel() and select() count in the note's own text. */
+ /* What the box shows as it looks (v0.9.167): these tags, where each has its end. Anything else (a table, a link, an end
+    without a beginning) stays in sight as it is written, as before. Of a style only what the owner's own tools make is
+    shown. A tag that says more than that is kept and given back: its element carries it (data-tag), with how it looked
+    then (data-was). One that says no more carries nothing, because the browser's own commands treat an element with
+    any attribute they do not know as a stranger, and put things inside it that belong beside it. */
+ const INLINE=new Set('B STRONG I EM U S STRIKE DEL INS SUB SUP SPAN FONT MARK SMALL BIG CODE'.split(' ')),BLOCKS=new Set('DIV P UL OL LI'.split(' '));
+ const LOOKS=['color','background-color','font-weight','font-style','text-decoration-line','vertical-align'];
+ const TOKEN=/<(\/?)([a-z][a-z0-9]*)\b(?:"[^"]*"|'[^']*'|[^'">])*>|\r?\n|&nbsp;/gi;
+ const inert=document.implementation.createHTMLDocument('');
+ const parse=tag=>{const t=document.createElement('template');t.innerHTML=tag;return t.content.firstElementChild;};
+ const looks=el=>el.tagName+'|'+(el.tagName==='FONT'&&el.getAttribute('color')||'')+'|'+LOOKS.map(p=>el.style.getPropertyValue(p)).join('|');
+ function shown(tag){const from=parse(tag),el=document.createElement(from.tagName);for(const p of LOOKS){const v=from.style.getPropertyValue(p);if(v)el.style.setProperty(p,v);}
+  if(from.tagName==='FONT'&&from.getAttribute('color'))el.setAttribute('color',from.getAttribute('color'));if(!el.getAttribute('style'))el.removeAttribute('style');const more=[...from.attributes].some(a=>a.name!=='style'&&!(a.name==='color'&&from.tagName==='FONT'))||[...from.style].some(p=>!LOOKS.includes(p)&&!/^text-decoration/.test(p))||from.getAttribute('style')&&!from.style.length;
+  if(more||/^(DIV|P)$/.test(from.tagName)){el.dataset.tag=tag;el.dataset.was=looks(el);}return el;}
+ /* The source in pieces, each beginning of a shown element knowing its end. */
+ function pieces(source){const out=[];let at=0;const text=t=>{if(t)out.push({text:t});};
+  for(const m of source.matchAll(TOKEN)){text(source.slice(at,m.index));at=m.index+m[0].length;const name=(m[2]||'').toUpperCase();
+   if(!name)out.push(/^&/.test(m[0])?{text:'\u00a0'}:{line:true});else if(name==='IMG'||name==='BR')m[1]?text(m[0]):out.push({tag:m[0],name});
+   else if(INLINE.has(name)||BLOCKS.has(name))out.push({tag:m[0],name,end:!!m[1]});else text(m[0]);}
+  text(source.slice(at));
+  const open=[];out.forEach((p,i)=>{if(p.end===undefined)return;if(!p.end){if(!/\/>$/.test(p.tag))open.push(i);return;}
+   const from=open.findLastIndex(j=>out[j].name===p.name);if(from<0)return;out[open[from]].to=i;p.from=open[from];open.length=from;});
+  for(const p of out)if(p.end!==undefined&&(p.end?p.from:p.to)===undefined){p.text=p.tag;delete p.name;delete p.end;}
+  return out;}
+ /* look(name): a promise of an address to show it from, or null. add(blob): the name of a new picture. sel() and
+    select() count what is in the box: a letter, a line break and a picture are one each, a tag is nothing. */
  function field({label,value='',rows=3,placeholder='',look,add,onInput=()=>{},onError=()=>{}}){
   const box=document.createElement('div');box.className='ak-rich';box.contentEditable='true';box.setAttribute('role','textbox');box.setAttribute('aria-multiline','true');box.setAttribute('aria-label',label);box.dataset.placeholder=placeholder;box.style.minHeight=(rows*1.5+1.2)+'em';box.spellcheck=true;
   /* Inside <pre> a line break is a line break; elsewhere in HTML it is a space, and Enter means <br>. */
   const pre=/<pre\b/i.test(value),NL=pre?'\n':'<br>';
   function picture(tag){const img=document.createElement('img'),src=srcOf(tag);img.dataset.tag=tag;img.alt='';
    Promise.resolve(look(src)).then(u=>{if(u)img.src=u;else{img.alt='[image not on this device]';img.classList.add('ak-rich-missing');}});return img;}
-  function build(source){const f=document.createDocumentFragment();let at=0;source=String(source||'');
-   for(const m of source.matchAll(TAG)){if(m.index>at)f.append(source.slice(at,m.index));at=m.index+m[0].length;
-    if(/^<img/i.test(m[0]))f.append(picture(m[0]));else if(/^<br/i.test(m[0])){const br=document.createElement('br');br.dataset.tag=m[0];f.append(br);}else f.append(pre?'\n':' ');}
-   if(at<source.length)f.append(source.slice(at));return f;}
+  function build(source){const all=pieces(String(source||'')),top=document.createDocumentFragment(),stack=[top];
+   /* Between lists and lines a line break or spaces of the source show nothing on the card, so nothing here. */
+   const edge=p=>!p||BLOCKS.has(p.name),quiet=i=>edge(all[i-1])&&edge(all[i+1]);
+   all.forEach((p,i)=>{const here=stack[stack.length-1];
+    if(p.line){if(pre)here.append('\n');else if(!edge(all[i-1])&&!edge(all[i+1])&&all[i-1].name!=='BR')here.append(' ');}
+    else if(p.text!==undefined){if(pre||p.text.includes('\u00a0')||p.text.trim()||!quiet(i)||!all[i-1]&&!all[i+1])here.append(p.text);}
+    else if(p.name==='IMG')here.append(picture(p.tag));else if(p.name==='BR'){const br=document.createElement('br');br.dataset.tag=p.tag;here.append(br);}
+    else if(p.end)stack.pop();else{const el=shown(p.tag);here.append(el);stack.push(el);}});
+   top.normalize();return top;}
+  /* An element's tags now: as they were if it looks as it did; else the ones it came with, changed by what it shows. */
+  function tags(el){const own=el.dataset.tag;if(own&&el.dataset.was===looks(el))return [own,'</'+/^<([a-z0-9]+)/i.exec(own)[1]+'>'];
+   const from=own?parse(own):null,name=el.tagName.toLowerCase(),out=inert.createElement(name);if(from)for(const a of from.attributes)try{out.setAttribute(a.name,a.value);}catch{}
+   for(const p of LOOKS){const v=el.style.getPropertyValue(p);out.style.removeProperty(p);if(v&&!(p==='background-color'&&/^(transparent|rgba\(.*, ?0\))$/.test(v))&&!(p==='color'&&v===getComputedStyle(box).color))out.style.setProperty(p,v);}
+   if(name==='font'){if(el.getAttribute('color'))out.setAttribute('color',el.getAttribute('color'));else out.removeAttribute('color');}
+   if(!out.getAttribute('style'))out.removeAttribute('style');if(/^(span|font)$/.test(name)&&!out.attributes.length)return ['',''];
+   const html=out.outerHTML,end='</'+name+'>';return [html.slice(0,-end.length),end];}
   /* The source of what a node holds. */
-  function write(node){let out='';for(const n of node.childNodes){
-    if(n.nodeType===3)out+=n.data.replace(/\n/g,NL);
-    else if(n.nodeType!==1)continue;
-    else if(n.tagName==='BR')out+=n.dataset.tag||NL;
-    else if(n.tagName==='IMG')out+=n.dataset.tag||'';
-    else{if(/^(DIV|P)$/.test(n.tagName)&&out&&!/(<br\s*\/?>|\n)$/i.test(out))out+=NL;out+=write(n);}}
+  const ENDS=/(?:<br\s*\/?>|\n|<\/(?:div|p|ul|ol|li)>)$/i,STARTS=/^<(?:div|p|ul|ol|li)\b/i;
+  const same=(el,open)=>{if(!/^<(?:(?:b|strong|i|em|u|s)|(?:span style|font color)="[^"]*")>$/.test(open))return false;for(let e=el.parentElement;e&&e!==box&&INLINE.has(e.tagName);e=e.parentElement)if(tags(e)[0]===open)return true;return false;};
+  function write(node){let out='',owed=false,last=null;
+   /* A line the browser made ends where it ends: what follows it begins on a line of its own. */
+   const put=s=>{if(!s)return;if(owed&&!STARTS.test(s))out+=NL;owed=false;out+=s;last=null;};
+   for(const n of node.childNodes){
+    if(n.nodeType===3){put(n.data.replace(/\n/g,NL).replace(/\u00a0/g,'&nbsp;'));continue;}if(n.nodeType!==1)continue;const name=n.tagName,own=n.dataset.tag;
+    if(name==='BR')put(own||NL);else if(name==='IMG')put(own||'');
+    else if(/^(DIV|P)$/.test(name)&&!own){if(owed||out&&!ENDS.test(out))out+=NL;out+=within(n);owed=true;last=null;}
+    else if(INLINE.has(name)||BLOCKS.has(name)){const block=BLOCKS.has(name);let [open,end]=tags(n);if(!block&&same(n,open))open=end='';let inner=block?within(n):write(n);
+     if(!inner&&(name==='LI'?n===node.lastElementChild:name==='UL'||name==='OL'||!block&&!(own&&!n.childNodes.length&&n.dataset.was===looks(n))))continue;if(!inner&&/^(DIV|P)$/.test(name)&&n.firstChild)inner=NL;
+     /* Two of the same side by side, as the browser leaves them after a change in the middle, are one. */
+     if(!block&&open&&last?.open===open){out=out.slice(0,-end.length)+inner+end;continue;}
+     put(open+inner+end);if(!block)last={open};}
+    else put(write(n));}
    return out;}
+  /* What a line holds, without the break a browser keeps at the end of one that is empty or was just broken. */
+  function within(n){const last=n.lastChild;let out=write(n);if(last?.tagName==='BR'&&!last.dataset.tag||last?.nodeType===3&&/\n$/.test(last.data))while(out.endsWith(NL))out=out.slice(0,-NL.length);return out;}
   /* A browser keeps an empty last line as one break more than is seen. */
   const read=()=>write(box).replace(/(?:<br\s*\/?>|\n)+$/i,'');
   let original=String(value||''),first='';
   function set(v){original=String(v||'');box.replaceChildren(build(original));first=read();empty();}
-  const empty=()=>box.classList.toggle('ak-rich-empty',!box.textContent&&!box.querySelector('img'));
+  const empty=()=>box.classList.toggle('ak-rich-empty',!box.textContent&&!box.querySelector('img,li'));
   const get=()=>{const now=read();return now===first?original:now;};
-  /* Where the cursor is, counted in the source; kept when a button takes the focus. */
+  /* Where the cursor is, counted in the box; kept when a button takes the focus. */
   let kept=null;
-  const lengthTo=(node,offset)=>{const r=document.createRange();r.selectNodeContents(box);r.setEnd(node,offset);const d=document.createElement('div');d.append(r.cloneContents());return write(d).length;};
+  const size=n=>n.nodeType===3?n.data.length:n.tagName==='BR'||n.tagName==='IMG'?1:[...n.childNodes].reduce((k,c)=>k+size(c),0);
+  const lengthTo=(node,offset)=>{const r=document.createRange();r.selectNodeContents(box);r.setEnd(node,offset);return size(r.cloneContents());};
   function note(){const s=getSelection();if(!s.rangeCount)return;const r=s.getRangeAt(0);if(box.contains(r.startContainer)&&box.contains(r.endContainer))kept=r.cloneRange();}
   const watch=()=>{if(!box.isConnected){document.removeEventListener('selectionchange',watch);return;}note();};
   box.addEventListener('focus',()=>{document.removeEventListener('selectionchange',watch);document.addEventListener('selectionchange',watch);});
-  const range=()=>{if(kept&&box.contains(kept.startContainer)&&box.contains(kept.endContainer))return kept;const r=document.createRange();r.selectNodeContents(box);r.collapse(false);return r;};
+  const range=()=>{note();if(kept&&box.contains(kept.startContainer)&&box.contains(kept.endContainer))return kept;const r=document.createRange();r.selectNodeContents(box);r.collapse(false);return r;};
   const sel=()=>{const r=range();return [lengthTo(r.startContainer,r.startOffset),lengthTo(r.endContainer,r.endOffset)];};
-  function point(at){let left=at,found=null;(function walk(node){for(const n of [...node.childNodes]){if(found)return;
-     if(n.nodeType===3){let used=0;for(let i=0;i<=n.data.length;i++){if(used>=left){found=[n,i];return;}if(i<n.data.length)used+=n.data[i]==='\n'?NL.length:1;}left-=used;}
-     else if(n.tagName==='BR'||n.tagName==='IMG'){const size=n.tagName==='IMG'?(n.dataset.tag||'').length:(n.dataset.tag||NL).length;if(left<=0){found=[node,[...node.childNodes].indexOf(n)];return;}left-=size;if(left<=0&&n===node.lastChild){found=[node,node.childNodes.length];return;}}
-     else walk(n);}})(box);return found||[box,box.childNodes.length];}
-  function select(a,b=a){box.focus({preventScroll:true});const r=document.createRange(),p=point(a),q=point(b);r.setStart(...p);r.setEnd(...q);const s=getSelection();s.removeAllRanges();s.addRange(r);kept=r.cloneRange();}
-  /* Put this source in place of the selection, as typing would (the browser's own undo keeps working). */
-  function insert(source){const r=range();if(!box.isConnected){r.deleteContents();r.insertNode(build(source));changed();return;}box.focus({preventScroll:true});const s=getSelection();s.removeAllRanges();s.addRange(r);
-   const d=document.createElement('div');d.append(build(source));const at=lengthTo(r.startContainer,r.startOffset);
-   let ok=false;try{ok=document.execCommand('insertHTML',false,d.innerHTML);}catch{}
+  /* forward: where one line ends and the next begins is one place in the count; a selection begins in the next. */
+  function point(at,forward=false){let left=at,found=null,ended=null;(function walk(node){for(const n of [...node.childNodes]){if(found)return;
+     if(n.nodeType===3){if(left<n.data.length||left===n.data.length&&!forward){found=[n,left];return;}left-=n.data.length;ended=left?null:[n,n.data.length];}
+     else if(n.tagName==='BR'||n.tagName==='IMG'){if(left<=0){found=[node,[...node.childNodes].indexOf(n)];return;}left--;if(left<=0&&n===node.lastChild){found=[node,node.childNodes.length];return;}}
+     else walk(n);}})(box);return found||ended||[box,box.childNodes.length];}
+  function select(a,b=a){box.focus({preventScroll:true});const r=document.createRange(),p=point(a,b>a),q=point(b);r.setStart(...p);r.setEnd(...q);const s=getSelection();s.removeAllRanges();s.addRange(r);kept=r.cloneRange();}
+  /* Put this source in place of the selection, as typing would (the browser's own undo keeps working). Words alone, put
+     among formatted ones, look like them; a command that puts in HTML would break out of the formatting. */
+  const dressed=n=>{const out=[];for(let e=n.nodeType===1?n:n.parentElement;e&&e!==box&&!BLOCKS.has(e.tagName);e=e.parentElement)if(INLINE.has(e.tagName))out.push(e);return out;};
+  function insert(source,at=range()){const r=at,what=build(source),long=size(what);if(!box.isConnected){r.deleteContents();r.insertNode(what);changed();return;}
+   const from=lengthTo(r.startContainer,r.startOffset),words=dressed(r.commonAncestorContainer).length&&!/[<&\n]/.test(source);
+   box.focus({preventScroll:true});const s=getSelection();s.removeAllRanges();s.addRange(r);
+   const d=document.createElement('div');d.append(what);
+   let ok=false;try{ok=words?document.execCommand('insertText',false,source):document.execCommand('insertHTML',false,d.innerHTML);}catch{}
    if(!ok){r.deleteContents();r.insertNode(build(source));}
    /* A picture put in by its HTML is a copy: ask again for what it shows. */
    for(const img of box.querySelectorAll('img[data-tag]:not([src]):not(.ak-rich-missing)'))img.addEventListener('load',()=>follow(),{once:true}),look(srcOf(img.dataset.tag))&&Promise.resolve(look(srcOf(img.dataset.tag))).then(u=>{if(u)img.src=u;else{img.alt='[image not on this device]';img.classList.add('ak-rich-missing');}});
-   select(at+source.length);changed();}
+   select(from+long);changed();}
+  /* The selection between two marks, a deletion's {{c1:: and }}, with its formatting around them. In a list each line has
+     marks of its own: marks that begin in one line and end in another would take the list apart. */
+  const line=n=>{const li=(n.nodeType===1?n:n.parentElement).closest('li');return li&&box.contains(li)?li:null;};
+  function wrap(open,close,blank='…'){const r=range(),parts=[];
+   if(line(r.startContainer)!==line(r.endContainer)){const w=document.createTreeWalker(box,NodeFilter.SHOW_ALL,n=>n.nodeType===3?n.data.trim()?NodeFilter.FILTER_ACCEPT:NodeFilter.FILTER_REJECT:n.tagName==='IMG'?NodeFilter.FILTER_ACCEPT:NodeFilter.FILTER_SKIP);
+    while(w.nextNode()){const n=w.currentNode;if(!r.intersectsNode(n))continue;const text=n.nodeType===3,at=text?n:n.parentNode,i=text?0:[...at.childNodes].indexOf(n),a=n===r.startContainer?r.startOffset:i,b=n===r.endContainer?r.endOffset:text?n.data.length:i+1;if(a>=b)continue;
+     const its=line(n),part=parts[parts.length-1];if(part&&part.line===its)part.end=[at,b];else parts.push({line:its,start:[at,a],end:[at,b]});}}
+   const each=(range,single)=>{const d=document.createElement('div');d.append(range.cloneContents());const around=dressed(range.commonAncestorContainer).map(tags),inner=write(d)||blank,from=lengthTo(range.startContainer,range.startOffset);
+    insert(around.reduceRight((t,[a])=>t+a,'')+open+inner+close+around.map(([,b])=>b).join(''),range);if(single)select(from+open.length,from+open.length+size(build(inner)));};
+   if(!parts.length)return each(r,true);
+   const places=parts.map(p=>[lengthTo(...p.start),lengthTo(...p.end)]);for(const [a,b] of places.reverse()){select(a,b);each(getSelection().getRangeAt(0).cloneRange(),places.length===1);}}
+  /* Bold, a list, a color: the browser's own commands, so its undo knows them. A selection already in the box is left
+     alone: putting it back would forget a bold just turned on for the next letters. */
+  function format(command,value=null,css=false){const s=getSelection();if(document.activeElement!==box||!s.rangeCount||!box.contains(s.anchorNode)){const r=range();box.focus({preventScroll:true});s.removeAllRanges();s.addRange(r);}
+   try{document.execCommand('styleWithCSS',false,css);document.execCommand(command,false,value);document.execCommand('styleWithCSS',false,false);}catch{}empty();note();follow();}
+  const on=command=>{try{return document.activeElement===box&&document.queryCommandState(command);}catch{return false;}};
   /* The cursor stays in sight (v0.9.166). What is put in by a command, as Enter and a paste are here, is not scrolled
      to by the browser: the cursor went on below the box until the next letter. Looked at once per frame, as it is
      drawn, and against what is seen: the box, the panel around it, and the screen above a phone's keyboard. */
@@ -136,11 +205,15 @@ const PersonalOSAnkiImages=(()=>{
   function addAll(blobs){const job=async()=>{for(const b of blobs)try{box.classList.add('ak-rich-adding');const name=await add(typeof b==='string'?await fetched(b):b);insert(tagFor(name));onError('');}catch(e){onError(e.message||String(e));}finally{box.classList.remove('ak-rich-adding');}jobs--;};
    jobs++;return adding=adding.then(job);}
   box.addEventListener('input',changed);
-  box.addEventListener('beforeinput',e=>{if(/^format/.test(e.inputType))e.preventDefault();else if(e.inputType==='insertParagraph'){e.preventDefault();document.execCommand('insertLineBreak');}});
-  const source=()=>{const s=getSelection();if(!s.rangeCount||s.isCollapsed||!box.contains(s.anchorNode))return null;const d=document.createElement('div');d.append(s.getRangeAt(0).cloneContents());return write(d);};
-  const copy=e=>{const t=source();if(t==null)return;e.preventDefault();e.clipboardData.setData('text/plain',t);if(e.type==='cut'){document.execCommand('delete');changed();}};
+  /* Enter is a line break, and in a list the next line of the list. */
+  box.addEventListener('beforeinput',e=>{if(/^format(?!Bold$|Italic$|Underline$)/.test(e.inputType))e.preventDefault();else if(e.inputType==='insertParagraph'&&!line(getSelection().anchorNode||box)){e.preventDefault();document.execCommand('insertLineBreak');}});
+  box.addEventListener('keydown',e=>{if(!(e.ctrlKey||e.metaKey)||e.altKey)return;const c=e.shiftKey?{Digit7:'insertOrderedList',Digit8:'insertUnorderedList'}[e.code]:e.code==='Backslash'?'removeFormat':null;if(c){e.preventDefault();format(c);}});
+  /* Copied: the source, for these boxes; plain words and what a page can show, for anywhere else. */
+  const source=()=>{const s=getSelection();if(!s.rangeCount||s.isCollapsed||!box.contains(s.anchorNode))return null;const r=s.getRangeAt(0),d=document.createElement('div');d.append(r.cloneContents());const at=r.commonAncestorContainer,around=(/^(UL|OL)$/.test(at.tagName)?[at]:dressed(at)).map(tags);return around.reduceRight((t,[a])=>t+a,'')+write(d)+around.map(([,b])=>b).join('');};
+  const words=html=>{const d=document.createElement('div');d.append(build(html));for(const n of d.querySelectorAll('br'))n.replaceWith('\n');for(const n of d.querySelectorAll('div,p,li'))if(n.nextSibling||n.parentElement.nextSibling)n.append('\n');return d.textContent;};
+  const copy=e=>{const t=source();if(t==null)return;e.preventDefault();e.clipboardData.setData(SOURCE,t);e.clipboardData.setData('text/plain',words(t));e.clipboardData.setData('text/html',t);if(e.type==='cut'){document.execCommand('delete');changed();}};
   box.addEventListener('copy',copy);box.addEventListener('cut',copy);
-  box.addEventListener('paste',e=>{const dt=e.clipboardData;if(!dt)return;e.preventDefault();note();
+  box.addEventListener('paste',e=>{const dt=e.clipboardData;if(!dt)return;e.preventDefault();note();const own=dt.getData(SOURCE);if(own){insert(own);return;}
    const pics=picturesIn(dt);if(pics.length){addAll(pics);return;}
    const text=dt.getData('text/plain');if(text){insert(pre?text:text.replace(/\r?\n/g,'<br>'));return;}
    const url=addressIn(dt);if(url)addAll([url]);});
@@ -154,7 +227,7 @@ const PersonalOSAnkiImages=(()=>{
    if(r&&box.contains(r.startContainer))kept=r;
    if(pics.length)addAll(pics);else if(url)addAll([url]);else if(text)insert(text.replace(/\r?\n/g,NL));});
   set(value);
-  return {node:box,get value(){return get();},set value(v){set(v);},sel,select,insert,addAll,idle:()=>adding,busy:()=>jobs>0,focus:()=>box.focus()};}
+  return {node:box,get value(){return get();},set value(v){set(v);},sel,select,insert,wrap,format,on,follow,addAll,idle:()=>adding,busy:()=>jobs>0,focus:()=>box.focus()};}
 
  /* ---- The owner's images on every device ---- */
  const BUCKET='pos-anki-media',CAP=700e6,MAX=5e6;

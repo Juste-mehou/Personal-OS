@@ -218,8 +218,10 @@ const PersonalOSDictation=window.PersonalOSDictation=(()=>{
   const vv=window.visualViewport,vt=vv?vv.offsetTop:0,vh=vv?vv.height:innerHeight;
   if(!target?.isConnected){root.style.left='50%';root.style.top=(vt+vh-56)+'px';root.dataset.free='';placed='';return;}
   delete root.dataset.free;
-  const r=target.getBoundingClientRect(),line=target.tagName==='INPUT',size=root.offsetHeight||28,hi=vt+vh-size-8;
-  const key=[r.top,r.right,r.bottom,vt,vh,size,root.dataset.state,root.parentNode===document.body].join();if(key===placed)return;placed=key;
+  /* In a card's editor (v0.9.167) what is seen of a field ends at the bar with Save. */
+  const seen=target.closest('.ak-writer-body')?.getBoundingClientRect();
+  const r=target.getBoundingClientRect(),line=target.tagName==='INPUT',size=root.offsetHeight||28,hi=Math.min(vt+vh-size-8,seen?seen.bottom-size-4:Infinity);
+  const key=[r.top,r.right,r.bottom,vt,vh,hi,size,root.dataset.state,root.parentNode===document.body].join();if(key===placed)return;placed=key;
   /* In the field's corner; a message with choices, taller than the field, goes just under it (or over it if
      there is no room). If the field runs under the keyboard or off screen, staying visible wins. */
   const tall='long' in root.dataset&&size>r.height-2;

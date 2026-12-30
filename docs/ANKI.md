@@ -94,9 +94,10 @@ file or pasted, in Anki's own text format, so the same file also imports in Anki
   Deck: the card alone; the note's own deck follows when all its cards end up there); a card moved
   out of the studied decks leaves the session. Learning cards come back within the session when their time comes, or
   up to 20 minutes early when nothing else is left (Anki's learn-ahead).
-- **Editor**: cloze text with a "[…] New cloze" button (Ctrl+Shift+C wraps the selection; Alt
+- **Editor**: cloze text with a "[…]⁺ New" button (Ctrl+Shift+C wraps the selection; "[…] Same", or Alt,
   reuses the number), extra, deck, tags, a preview of every card's front; or an image with masks
-  drawn by dragging. Pictures are pasted, dropped or chosen (camera or library on a phone) in both,
+  drawn by dragging. The tools above and **Save** below stay in sight while the card between them scrolls,
+  over a phone's keyboard too (v0.9.167, see *Writing*). Pictures are pasted, dropped or chosen (camera or library on a phone) in both,
   and show inside the text where they sit (v0.9.161); Text and Extra each have an image button (v0.9.163). They are made small when added: at most
   1600 px wide and 2400 tall, WebP (JPEG in Safari); Discard keeps nothing. Enter is `<br>`, and the box follows
   the cursor (v0.9.166); a text
@@ -110,15 +111,46 @@ file or pasted, in Anki's own text format, so the same file also imports in Anki
   difference in creation dates), *Reset* (Anki's Forget: every card in the deck and its subdecks becomes new
   again in its original order; history kept with a reset entry; counts of reviews and lapses reset
   only if asked), *Delete* (the deck, its subdecks, their cards, and notes left without cards).
-- **Browse**: plain-text search over text, extra, tags and deck; each row shows the cards' state.
+- **Browse** (v0.9.167, see *Browse*): search and filters; each row shows the cards' state, the tags, and when the
+  card was added and last edited; several cards can be moved, tagged or deleted at once.
+
+## Writing (v0.9.167)
+
+One bar of tools serves Text and Extra, whichever the cursor is in: new and same cloze, **bold** (Ctrl+B), *italic* (Ctrl+I), underline (Ctrl+U), bulleted list (Ctrl+Shift+8), numbered list (Ctrl+Shift+7), highlight (four colors), text color (five), clear formatting (Ctrl+\\). Pressing one leaves the cursor in the text. Code: the box in `src/anki-images.js`, the bar in `writingTools` (`src/anki.js`).
+
+- **What a card says stays Anki's HTML.** Bold is `<b>`, a list `<ul><li>`, a color `<span style="color: …">`, so an export looks the same in Anki. The box shows formatting and lists as they look; what it does not know (a table, a link, a tag without its end) is shown as written. A text nobody changed is given back letter for letter; in one that was changed, a tag that says more than the box shows (a class, a size) is kept.
+- **Enter** is a line break, and in a list the next line of the list; twice leaves the list.
+- **A deletion over several lines of a list** gets its marks on each line, with one number: one card, every line hidden.
+- **Highlights are veils** (partly transparent), so the same card reads on white and on the dark theme; the text colors have about the same contrast on both.
+- **Copied** text goes to other apps as plain words, and between these boxes with its formatting and pictures. A paste from elsewhere is plain text.
+- **Save** is the word on new and existing cards. A new card saved leaves an empty editor of the same type with the same deck and tags, and says what was saved; those tags alone are not a draft. An existing card saved closes.
+
+## Browse (v0.9.167)
+
+Code: `src/kernel/ankibrowse.js` (what is shown and what a change writes, pure), `src/anki-browse.js` (the screen).
+
+| Filter | Choices |
+|---|---|
+| Deck | one deck with its subdecks |
+| Tag | one tag with the tags under it (`a` holds `a::b`), or no tag; a tag on a row is a filter too |
+| Personal or shared | Personal; Shared by me (in a deck with a friend on its Share, or under it; a card held back from them is personal); Shared with me |
+| Study state | New, Learning, Due today, Suspended, Hard (forgotten 2 times or more; the most forgotten first) |
+| Date added, Last edited | Today, last 7 or 30 days, last 12 months, or chosen dates (both days whole) |
+| Order | last edited, edited longest ago, newest, oldest, most forgotten |
+
+All filters hold together, with the words typed. Deck, owner and state must be true of one and the same card of the note. The dates are the note's `created` and `modified`, there since the import; answering a card does not change them, moving or tagging it does. The list comes back as it was, at the same place, after a card is opened, saved or closed; it is forgotten when the app is reloaded.
+
+**Hide filters** beside the search hides the band and **Filters** shows it again; each device keeps it as it was left (at first shown, hidden on a phone). While it is hidden the button counts the filters in use, and each is named under the search with × to remove it.
+
+**Several at once**: tick cards (Shift and a click ticks all between), then Move, Add tag, Remove tag (each at once, with Undo, which leaves alone what was changed since) or Delete (asked first: the history goes too). A friend's cards cannot be ticked; they are opened one by one.
 
 ## What is written is kept (v0.9.166)
 
 Nothing written in **Add**, in a card's editor or in **Import text** is lost by leaving it. It is kept on the device as it is written: 0.3 s after a change, and at once when the page is hidden, reloaded or closed. Code: `src/anki-drafts.js` (the store) and the editors in `src/anki.js`; the architecture is §11.65.
 
-| Left without Save or Add (×, Close, Escape, another tab, a reload, a crash) | What happens |
+| Left without Save (×, Close, Escape, another tab, a reload, a crash) | What happens |
 |---|---|
-| A new card | Waits in **Add** as it was: text, extra, tags, deck, pictures, masks. The decks show it under "Not finished yet". It becomes a card only with Add. *Start another card* leaves it waiting and opens an empty one. |
+| A new card | Waits in **Add** as it was: text, extra, tags, deck, pictures, masks. The decks show it under "Not finished yet". It becomes a card only with Save. *Start another card* leaves it waiting and opens an empty one. |
 | A card that exists | Its changes are saved in the card, with Undo. After a reload or a crash, at the next start. |
 | A card that cannot be saved (no deletion left, changed or deleted elsewhere meanwhile, a friend's deck out of reach) | The card stays as it was; the changes wait under "Not finished yet", which says why. |
 | Text to import | Waits in **Import text**. |

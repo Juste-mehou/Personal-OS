@@ -90,6 +90,13 @@ const PEOPLE={'juste@x.test':['11111111-1111-4111-8111-111111111111','Juste'],'a
   /* Pictures: hers to see, from his storage. */
   await ana.until(async()=>(await PersonalOSAnki.Media.names()).some(n=>/^shared:.*:heart\.png$/.test(n)),null,'the picture kept here');pass('the picture of a shared card is on the friend\'s device');
 
+  /* Whose cards, in Browse (v0.9.167): hers are to see, with their tags and dates, and not to tick. */
+  await ana.shell.getByRole('tab',{name:'Browse'}).click();const found=async d=>(await d.shell.locator('.ak-row-text').allTextContents()).sort().join(' | '),whose=async(d,v)=>{const s=d.shell.getByLabel('Personal or shared',{exact:true});if(await s.isHidden())await d.shell.getByRole('button',{name:/^Filters/}).click();await s.selectOption({label:v});return found(d);};
+  assert.match(await whose(ana,'Shared with me'),/^A ribosome.* \| The mitochondria .* \| \[image\] The heart /);assert.equal(await whose(ana,'Personal'),'');assert.equal(await whose(ana,'Shared by me'),'');await ana.text('You share no deck yet.');
+  await whose(ana,'All');assert.equal(await ana.shell.getByRole('checkbox',{name:'Tick this card'}).first().isDisabled(),true);assert.equal(await ana.shell.getByRole('button',{name:/^Tick all/}).count(),0);assert.match(await ana.shell.locator('.ak-dates').first().textContent(),/^Added today, .* · Edited today, /);
+  await juste.shell.getByRole('tab',{name:'Browse'}).click();assert.match(await whose(juste,'Shared by me'),/^A ribosome.* \| The mitochondria .* \| \[image\] The heart /);assert.equal(await whose(juste,'Personal'),'My private mnemonic. | Nobody sees this.','the card held back is personal');assert.equal(await whose(juste,'Shared with me'),'');await juste.text('No deck is shared with you yet.');await whose(juste,'All');await juste.decks();
+  pass('Browse tells personal cards, those shared by me and those shared with me apart; a friend’s are not to tick');
+
   /* She may not change it until he says so. */
   await ana.shell.getByRole('tab',{name:'Browse'}).click();await A.getByRole('listitem').filter({hasText:'mitochondria'}).click();let look=A.getByRole('dialog',{name:'Bio · Juste'});await look.getByText('Only Juste can change this card.').waitFor();await ana.shot('7-look');
   await A.evaluate(()=>{const d=PersonalOSAnki;d.write({'deck:77':{name:'Mine',presetId:'1',description:'',created:1}},[],{now:true});});await look.getByRole('button',{name:'Copy to my deck'}).click();const to=A.getByRole('dialog',{name:'Copy this card to my deck'});await to.getByLabel('Deck to move to').selectOption({label:'Mine'});await to.getByRole('button',{name:'Copy',exact:true}).click();
