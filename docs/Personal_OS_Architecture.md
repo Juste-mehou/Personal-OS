@@ -1438,6 +1438,20 @@ The owner's ask of 2026-12-30: "share my decks with friends and allow them to sh
 
 Details, limits and set-up: `docs/DECK_SHARING.md`.
 
+### 11.65 What is written in Anki is kept (v0.9.166, no migration)
+
+The owner's ask of 2026-12-30, after losing a long card: "When I'm writing in any text editor in anki and leave it unsaved the text needs to be saved. It must be saved." The long notes of the day had this (§11.16); the Anki editors had nothing. Escape, ×, Cancel, a reload and closing the tab each dropped the text, and so did pressing the Anki button over an open editor, because `UI.open` drew the whole screen again.
+
+**Premises.** (1) A text is safe only once it is out of the page. (2) A closing page gives no time to a database, so the last write is synchronous (localStorage); a browser may clear or refuse that, so IndexedDB (`personal-os-anki-drafts`) holds it too and the newer is read. (3) A draft ends when its card is on the disk or when the owner discards it, never because an editor closed. (4) A draft never writes over what changed elsewhere.
+
+**The owner's choice.** A card that exists, left without Save, takes its changes (over: they wait as a draft).
+
+**The shape.** `PersonalOSAnkiDrafts` keeps drafts and decides nothing. Every way out of an editor goes through its `leave()`: `UI.closeEditor` calls it, so code that closes an editor cannot lose what is in it, and `UI.render` leaves an open editor in place. `base` (what the card said when opened) tells a change made elsewhere. A new card's draft remembers the note it became until that note is on the disk, so a crash between the two neither loses nor doubles it. At a start only drafts an earlier page left are acted on (`behind()`), and not those another page holds (Web Locks; only Cards opens in two tabs).
+
+**The cursor.** Enter and a paste are put in the box by a command, and a browser does not scroll to those: the cursor went on below the box until the next letter. `reveal()` in `src/anki-images.js` follows it, once per frame, in the box, the panel and above a phone's keyboard.
+
+Tests: `tests/anki-drafts-browser.cjs`, in the OS and on the Cards page.
+
 ## 12. Interface
 
 ### 12.1 Design system

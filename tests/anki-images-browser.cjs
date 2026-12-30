@@ -1,7 +1,7 @@
 // Images in cards (v0.9.161, src/anki-images.js), in the built app: a computer and a phone of the owner, with the
 // owner's storage stood in (bucket pos-anki-media, in memory, answering as Storage does). (1) The cloze box: a big
 // picture pasted, dropped and chosen goes in small, where the cursor is, and shows there; a paste with words stays
-// words; a picture can be the hidden part; undo; cancel keeps nothing. (2) A text nobody changed is given back letter
+// words; a picture can be the hidden part; undo; discard keeps nothing. (2) A text nobody changed is given back letter
 // for letter; Enter is a line break. (3) The image card: paste, drag a mask, save. (4) Every image is sent once, under
 // <owner>/<hash>.img, and the phone takes it, shows it in a review and keeps it offline. (5) Images arriving after
 // their card take their place on screen. (6) Without the bucket the decks page says so; signed out nothing is asked.
@@ -68,7 +68,7 @@ async function storage(route){
   const flat=await size(page,names[1]);assert.equal(flat.w,600);
   console.log(`PASS cloze box: pasted, dropped and chosen pictures go in at the cursor; 3000x2000 became ${big.w}x${big.h}, ${Math.round(big.bytes/1000)} KB; words stay words; nothing kept before saving`);
 
-  /* A picture as the hidden part, by the cloze button; undo; cancel. */
+  /* A picture as the hidden part, by the cloze button; undo; discard. */
   d=await c.add();const t2=d.getByLabel('Text',{exact:true});await t2.click();await page.keyboard.type('Krebs cycle: ');await t2.evaluate(async el=>give(el,'paste',[await pic(500,300,false)]));await t2.locator('img').waitFor();
   await page.keyboard.press('Shift+ArrowLeft');await d.getByRole('button',{name:'New cloze'}).click();
   assert.match(await t2.evaluate(e=>[...e.childNodes].map(n=>n.nodeType===3?n.data:'<'+n.tagName+'>').join('')),/^Krebs cycle: \{\{c1::<IMG>\}\}$/);assert.ok(await seen(t2.locator('img')));
@@ -76,8 +76,8 @@ async function storage(route){
   await t2.focus();await page.keyboard.press('Control+z');assert.ok(!/c1/.test(await t2.textContent()),'undo takes the deletion off');
   /* Copied and pasted within the box, picture and all. */
   await page.keyboard.press('Control+a');await page.keyboard.press('Control+c');await page.keyboard.press('End');await page.keyboard.press('Control+End');await page.keyboard.press('Control+v');await page.waitForFunction(()=>document.querySelectorAll('.ak-rich[aria-label=Text] img').length===2);
-  await d.getByRole('button',{name:'Cancel'}).click();assert.equal((await c.media()).length,3,'cancel keeps nothing');
-  console.log('PASS a picture can be the hidden part, undo and copy work on pictures, cancel keeps nothing');
+  await d.getByRole('button',{name:'Discard'}).click();assert.equal((await c.media()).length,3,'discard keeps nothing');
+  console.log('PASS a picture can be the hidden part, undo and copy work on pictures, discard keeps nothing');
 
   /* (2) Text not touched is given back exactly; a change keeps the rest; Enter is a line break. */
   const old='<div><b>Rate</b> &lt; 5</div>\n<ul>\n<li>{{c1::a &amp; b::hint}}</li></ul>x<br />y&nbsp;<img class="z" src="a b\'s.png" width=20><br><br>';

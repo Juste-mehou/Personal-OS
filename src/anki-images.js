@@ -105,18 +105,36 @@ const PersonalOSAnkiImages=(()=>{
      else walk(n);}})(box);return found||[box,box.childNodes.length];}
   function select(a,b=a){box.focus({preventScroll:true});const r=document.createRange(),p=point(a),q=point(b);r.setStart(...p);r.setEnd(...q);const s=getSelection();s.removeAllRanges();s.addRange(r);kept=r.cloneRange();}
   /* Put this source in place of the selection, as typing would (the browser's own undo keeps working). */
-  function insert(source){const r=range();box.focus({preventScroll:true});const s=getSelection();s.removeAllRanges();s.addRange(r);
+  function insert(source){const r=range();if(!box.isConnected){r.deleteContents();r.insertNode(build(source));changed();return;}box.focus({preventScroll:true});const s=getSelection();s.removeAllRanges();s.addRange(r);
    const d=document.createElement('div');d.append(build(source));const at=lengthTo(r.startContainer,r.startOffset);
    let ok=false;try{ok=document.execCommand('insertHTML',false,d.innerHTML);}catch{}
    if(!ok){r.deleteContents();r.insertNode(build(source));}
    /* A picture put in by its HTML is a copy: ask again for what it shows. */
-   for(const img of box.querySelectorAll('img[data-tag]:not([src]):not(.ak-rich-missing)'))look(srcOf(img.dataset.tag))&&Promise.resolve(look(srcOf(img.dataset.tag))).then(u=>{if(u)img.src=u;else{img.alt='[image not on this device]';img.classList.add('ak-rich-missing');}});
+   for(const img of box.querySelectorAll('img[data-tag]:not([src]):not(.ak-rich-missing)'))img.addEventListener('load',()=>follow(),{once:true}),look(srcOf(img.dataset.tag))&&Promise.resolve(look(srcOf(img.dataset.tag))).then(u=>{if(u)img.src=u;else{img.alt='[image not on this device]';img.classList.add('ak-rich-missing');}});
    select(at+source.length);changed();}
-  const changed=()=>{empty();onInput(get());};
-  let adding=Promise.resolve();
+  /* The cursor stays in sight (v0.9.166). What is put in by a command, as Enter and a paste are here, is not scrolled
+     to by the browser: the cursor went on below the box until the next letter. Looked at once per frame, as it is
+     drawn, and against what is seen: the box, the panel around it, and the screen above a phone's keyboard. */
+  function cursor(){const s=getSelection(),at=s.focusNode,o=s.focusOffset;if(!at||!box.contains(at))return null;
+   const place=(n,from,to)=>{const r=document.createRange();r.setStart(n,from);r.setEnd(n,to);const c=r.getClientRects();return c[c.length-1]?.height?c[c.length-1]:null;};
+   const seen=place(at,o,o);if(seen)return seen;
+   /* On an empty line the cursor has no place of its own: it is on the line of what follows it (the break that ends this
+      line, a <br> or a newline), or under the break before it. */
+   const text=at.nodeType===3,blank=n=>n?.nodeType===3&&!n.data;let next=text?at.nextSibling:at.childNodes[o],last=text?at.previousSibling:at.childNodes[o-1];
+   while(blank(next))next=next.nextSibling;while(blank(last))last=last.previousSibling;
+   const after=text&&o<at.data.length?place(at,o,o+1):!next?null:next.nodeType===3?place(next,0,1):next.getBoundingClientRect();if(after?.height)return after;
+   const from=text&&o?[at,o]:last?.nodeType===3?[last,last.data.length]:null,before=from?place(from[0],from[1]-1,from[1]):last?.getBoundingClientRect?.();if(!before?.height)return null;
+   return (from?from[0].data[from[1]-1]==='\n':last.tagName==='BR')?{top:before.bottom,bottom:before.bottom+before.height}:before;}
+  function reveal(){if(document.activeElement!==box)return;const c=cursor();if(!c)return;const v=window.visualViewport,high=v?v.offsetTop:0,low=v?v.offsetTop+v.height:innerHeight,room=10;let moved=0;
+   for(let n=box;n&&n!==document.body;n=n.parentElement){if(n.scrollHeight<=n.clientHeight||!/auto|scroll/.test(getComputedStyle(n).overflowY))continue;
+    const r=n.getBoundingClientRect(),under=c.bottom-moved-(Math.min(r.bottom,low)-room),over=Math.max(r.top,high)+room-(c.top-moved),by=under>0?under:over>0?-over:0;
+    if(by){const was=n.scrollTop;n.scrollTop=was+by;moved+=n.scrollTop-was;}}}
+  let frame=0;const follow=()=>{frame||=requestAnimationFrame(()=>{frame=0;reveal();});};
+  const changed=()=>{empty();onInput(get());follow();};
+  let adding=Promise.resolve(),jobs=0;
   /* Pictures one after the other, in the order they came, each at the cursor. */
-  function addAll(blobs){const job=async()=>{for(const b of blobs)try{box.classList.add('ak-rich-adding');const name=await add(typeof b==='string'?await fetched(b):b);insert(tagFor(name));onError('');}catch(e){onError(e.message||String(e));}finally{box.classList.remove('ak-rich-adding');}};
-   return adding=adding.then(job);}
+  function addAll(blobs){const job=async()=>{for(const b of blobs)try{box.classList.add('ak-rich-adding');const name=await add(typeof b==='string'?await fetched(b):b);insert(tagFor(name));onError('');}catch(e){onError(e.message||String(e));}finally{box.classList.remove('ak-rich-adding');}jobs--;};
+   jobs++;return adding=adding.then(job);}
   box.addEventListener('input',changed);
   box.addEventListener('beforeinput',e=>{if(/^format/.test(e.inputType))e.preventDefault();else if(e.inputType==='insertParagraph'){e.preventDefault();document.execCommand('insertLineBreak');}});
   const source=()=>{const s=getSelection();if(!s.rangeCount||s.isCollapsed||!box.contains(s.anchorNode))return null;const d=document.createElement('div');d.append(s.getRangeAt(0).cloneContents());return write(d);};
@@ -136,7 +154,7 @@ const PersonalOSAnkiImages=(()=>{
    if(r&&box.contains(r.startContainer))kept=r;
    if(pics.length)addAll(pics);else if(url)addAll([url]);else if(text)insert(text.replace(/\r?\n/g,NL));});
   set(value);
-  return {node:box,get value(){return get();},set value(v){set(v);},sel,select,insert,addAll,idle:()=>adding,focus:()=>box.focus()};}
+  return {node:box,get value(){return get();},set value(v){set(v);},sel,select,insert,addAll,idle:()=>adding,busy:()=>jobs>0,focus:()=>box.focus()};}
 
  /* ---- The owner's images on every device ---- */
  const BUCKET='pos-anki-media',CAP=700e6,MAX=5e6;
