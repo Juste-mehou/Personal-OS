@@ -60,7 +60,7 @@ async function storage(route){
   await chooser.setFiles({name:'IMG_1.jpg',mimeType:'image/jpeg',buffer:file});await extra.locator('img').nth(1).waitFor();await c.shot('1-cloze');
   { /* Text's own button puts it in the text, wherever the cursor was. */
    const [t]=await Promise.all([page.waitForEvent('filechooser'),d.getByRole('button',{name:'Add image to Text'}).click()]);await t.setFiles({name:'IMG_2.jpg',mimeType:'image/jpeg',buffer:file});await text.locator('img').nth(1).waitFor();assert.equal(await extra.locator('img').count(),2);await text.focus();await page.keyboard.press('Control+z');assert.equal(await text.locator('img').count(),1);}
-  await d.getByLabel('Text',{exact:true}).focus();await page.keyboard.press('Control+Enter');await d.getByText(/^Saved: /).waitFor();await page.keyboard.press('Escape');await d.waitFor({state:'detached'});
+  await d.getByLabel('Text',{exact:true}).focus();await page.keyboard.press('Control+Enter');await page.locator('.ak-cheer').waitFor();await page.keyboard.press('Escape');await d.waitFor({state:'detached'});
   let r=await c.records(),note=Object.values(r).find(x=>x.kind==='cloze'&&/organelle/.test(x.text||''));
   assert.match(note.text,/^This organelle <img src="os-[\w.-]+"> is the \{\{c1::mitochondria\}\}\.$/,note.text);assert.match(note.extra,/^Copied from Word<img src="os-[^"]+"><img src="os-[^"]+">$/,note.extra);
   const names=[...(note.text+note.extra).matchAll(/src="([^"]+)"/g)].map(m=>m[1]);assert.deepEqual((await c.media()).sort(),[...names].sort());
@@ -83,7 +83,7 @@ async function storage(route){
   const old='<div><b>Rate</b> &lt; 5</div>\n<ul>\n<li>{{c1::a &amp; b::hint}}</li></ul>x<br />y&nbsp;<img class="z" src="a b\'s.png" width=20><br><br>';
   const same=await page.evaluate(old=>{const f=PersonalOSAnkiImages.field({label:'t',value:old,look:async()=>null,add:null});document.body.append(f.node);const before=f.value;f.select(5);f.insert('Q');const after=f.value,sel=f.sel();f.node.remove();return {before,after,sel};},old);
   assert.equal(same.before,old,'letter for letter');assert.equal(same.after,'<div><b>Rate</b> Q&lt; 5</div><ul><li>{{c1::a &amp; b::hint}}</li></ul>x<br />y&nbsp;<img class="z" src="a b\'s.png" width=20>');assert.deepEqual(same.sel,[6,6]);
-  d=await c.add();const t3=d.getByLabel('Text',{exact:true});await t3.click();await page.keyboard.type('First line');await page.keyboard.press('Enter');await page.keyboard.type('{{c1::second}} line');await d.getByRole('button',{name:'Save'}).click();await d.getByText(/^Saved: /).waitFor();await page.keyboard.press('Escape');await d.waitFor({state:'detached'});
+  d=await c.add();const t3=d.getByLabel('Text',{exact:true});await t3.click();await page.keyboard.type('First line');await page.keyboard.press('Enter');await page.keyboard.type('{{c1::second}} line');await page.locator('.ak-cheer').waitFor({state:'detached'});await d.getByRole('button',{name:'Save'}).click();await page.locator('.ak-cheer').waitFor();await page.keyboard.press('Escape');await d.waitFor({state:'detached'});
   r=await c.records();assert.ok(Object.values(r).some(x=>x.text==='First line<br>{{c1::second}} line'),'Enter is <br>');
   console.log('PASS a text nobody changed comes back letter for letter; a change leaves the rest; Enter is a line break');
 
@@ -91,8 +91,12 @@ async function storage(route){
   d=await c.add();await d.getByRole('radio',{name:'Image'}).check();await d.getByText('Paste a picture, drop it here, or').waitFor();await c.shot('2-image-empty');
   await d.evaluate(async el=>give(el,'paste',[await pic(1200,800,false)]));const stage=d.locator('.ak-occlusion-edit');await stage.waitFor();assert.ok(await seen(stage.locator('img')));
   await stage.scrollIntoViewIfNeeded();const b=await stage.locator('img').boundingBox();await page.mouse.move(b.x+b.width*.42,b.y+b.height*.2);await page.mouse.down();await page.mouse.move(b.x+b.width*.95,b.y+b.height*.4,{steps:4});await page.mouse.up();assert.equal(await stage.locator('.ak-mask').count(),1);await c.shot('3-image-mask');
-  await d.getByRole('button',{name:'Save'}).click();await d.getByText(/^Saved: /).waitFor();await page.keyboard.press('Escape');await d.waitFor({state:'detached'});r=await c.records();const image=Object.values(r).find(x=>x.kind==='occlusion');assert.match(image.image,/^os-/);assert.equal(image.masks.length,1);
-  console.log('PASS image card: a pasted picture, a part hidden by dragging, saved');
+  await page.locator('.ak-cheer').waitFor({state:'detached'});await d.getByRole('button',{name:'Save'}).click();await page.locator('.ak-cheer').waitFor();await page.keyboard.press('Escape');await d.waitFor({state:'detached'});r=await c.records();const image=Object.values(r).find(x=>x.kind==='occlusion');assert.match(image.image,/^os-/);assert.equal(image.masks.length,1);
+  /* Its copy (v0.9.168): the same picture and hidden part, a second part hidden, nothing stored twice. */
+  {const had=(await c.media()).length;await c.tab.getByRole('tab',{name:'Browse'}).click();await c.tab.locator('.ak-note').first().getByRole('button',{name:'Duplicate this card'}).click();const two=page.getByRole('dialog',{name:'Duplicate note'}),stage=two.locator('.ak-occlusion-edit');await stage.waitFor();assert.ok(await seen(stage.locator('img')));assert.equal(await stage.locator('.ak-mask').count(),1);await page.waitForTimeout(750);
+   await stage.scrollIntoViewIfNeeded();const b=await stage.locator('img').boundingBox();await page.mouse.move(b.x+b.width*.05,b.y+b.height*.55);await page.mouse.down();await page.mouse.move(b.x+b.width*.3,b.y+b.height*.7,{steps:4});await page.mouse.up();assert.equal(await stage.locator('.ak-mask').count(),2);await page.locator('.ak-cheer').waitFor({state:'detached'});await two.getByRole('button',{name:'Save'}).click();await two.waitFor({state:'detached'});
+   const twins=Object.values(await c.records()).filter(x=>x.kind==='occlusion');assert.equal(twins.length,2);assert.equal(twins[0].image,twins[1].image);assert.deepEqual(twins.map(x=>x.masks.length).sort(),[1,2]);assert.equal((await c.media()).length,had);await c.tab.getByRole('tab',{name:'Decks'}).click();}
+  console.log('PASS image card: a pasted picture, a part hidden by dragging, saved, and copied with its picture');
 
   /* (4) Sent once each; the phone takes them. */
   await page.waitForFunction(()=>/^All 4 images are on this device and in your storage/.test(document.querySelector('.ak-images')?.textContent||''),null,{timeout:10000});
@@ -113,7 +117,7 @@ async function storage(route){
   const [pc]=await Promise.all([p.page.waitForEvent('filechooser'),pd.getByRole('button',{name:'Choose image'}).tap()]);await pc.setFiles({name:'photo.jpg',mimeType:'image/jpeg',buffer:file});await pd.locator('.ak-occlusion-edit img').waitFor();
   await pd.locator('.ak-occlusion-edit').scrollIntoViewIfNeeded();await pd.locator('.ak-occlusion-edit').evaluate(el=>{const r=el.querySelector('img').getBoundingClientRect(),at=(x,y)=>new Touch({identifier:1,target:el,clientX:r.left+r.width*x,clientY:r.top+r.height*y});const go=(t,x,y)=>el.dispatchEvent(new TouchEvent(t,{touches:t==='touchend'?[]:[at(x,y)],changedTouches:[at(x,y)],bubbles:true,cancelable:true}));go('touchstart',.2,.2);go('touchmove',.6,.5);go('touchend',.6,.5);});
   {const [x]=await Promise.all([p.page.waitForEvent('filechooser'),pd.getByRole('button',{name:'Add image to Extra'}).tap()]);await x.setFiles({name:'extra.jpg',mimeType:'image/jpeg',buffer:file});await pd.getByLabel('Extra',{exact:true}).locator('img').waitFor();}
-  await p.shot('7-phone-mask');await pd.getByRole('button',{name:'Save'}).tap();await pd.getByText(/^Saved: /).waitFor();await pd.getByRole('button',{name:'Close',exact:true}).last().tap();await pd.waitFor({state:'detached'});
+  await p.shot('7-phone-mask');await pd.getByRole('button',{name:'Save'}).tap();await p.page.locator('.ak-cheer').waitFor();await pd.getByRole('button',{name:'Close',exact:true}).tap();await pd.waitFor({state:'detached'});
   for(let i=0;i<50&&server.objects.size<6;i++)await p.page.waitForTimeout(100);assert.equal(server.objects.size,6,'the phone sends its own, the one in the extra too');
   console.log('PASS phone: a picture from the library, a part hidden by finger, sent for the laptop');
 

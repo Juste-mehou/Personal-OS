@@ -93,7 +93,8 @@ file or pasted, in Anki's own text format, so the same file also imports in Anki
   "Edit" opens the note. D or "Move" moves the card on screen to another deck (as Anki's Change
   Deck: the card alone; the note's own deck follows when all its cards end up there); a card moved
   out of the studied decks leaves the session. Learning cards come back within the session when their time comes, or
-  up to 20 minutes early when nothing else is left (Anki's learn-ahead).
+  up to 20 minutes early when nothing else is left (Anki's learn-ahead). The bar over the card (Previous, Edit,
+  Move, Voice, Decks) stays in sight down a long one, and the next card begins at its beginning (v0.9.168).
 - **Editor**: cloze text with a "[…]⁺ New" button (Ctrl+Shift+C wraps the selection; "[…] Same", or Alt,
   reuses the number), extra, deck, tags, a preview of every card's front; or an image with masks
   drawn by dragging. The tools above and **Save** below stay in sight while the card between them scrolls,
@@ -123,7 +124,11 @@ One bar of tools serves Text and Extra, whichever the cursor is in: new and same
 - **A deletion over several lines of a list** gets its marks on each line, with one number: one card, every line hidden.
 - **Highlights are veils** (partly transparent), so the same card reads on white and on the dark theme; the text colors have about the same contrast on both.
 - **Copied** text goes to other apps as plain words, and between these boxes with its formatting and pictures. A paste from elsewhere is plain text.
-- **Save** is the word on new and existing cards. A new card saved leaves an empty editor of the same type with the same deck and tags, and says what was saved; those tags alone are not a draft. An existing card saved closes.
+- **Save** is the word on new and existing cards. A new card saved leaves an empty editor of the same type with the same deck and tags, and says what was saved; those tags alone are not a draft, and the window keeps its height so that Save stays where it was. An existing card saved closes. What was saved is said large in the middle for about two seconds (v0.9.168): a warm sentence, never the same twice in a row, and under it how many cards and where. It takes neither the cursor nor a click, and goes sooner when the writing goes on.
+
+- **Preview** (v0.9.168): when a text makes several cards, each front has its number in a colored band, "Card 1", "Card 2"; a deletion whose own number is another one (c1 and c3) says that too.
+- **Ways out** (v0.9.168): × (or Escape) and Save. Discard shows once something is changed. There is no Close beside them.
+- **Size** (v0.9.168): ⤢ gives the window all the room there is, and back; its left, right and lower edges and lower corners drag, and a double click on one gives the usual size. The text, or the picture, takes the room. Kept on each device. A phone gives the editor the whole screen, so it has none of this.
 
 ## Browse (v0.9.167)
 
@@ -143,6 +148,8 @@ All filters hold together, with the words typed. Deck, owner and state must be t
 **Hide filters** beside the search hides the band and **Filters** shows it again; each device keeps it as it was left (at first shown, hidden on a phone). While it is hidden the button counts the filters in use, and each is named under the search with × to remove it.
 
 **Several at once**: tick cards (Shift and a click ticks all between), then Move, Add tag, Remove tag (each at once, with Undo, which leaves alone what was changed since) or Delete (asked first: the history goes too). A friend's cards cannot be ticked; they are opened one by one.
+
+**Duplicate** (v0.9.168), on each of one's own cards: the copy comes out of the row as a second sheet and opens as "Duplicate", with the text, extra, pictures, hidden parts, tags and deck, and none of the review history. It is a new card once it is saved, and then stands under the card it came from, marked Copy, until something else is asked of the list. Left unchanged it leaves nothing; changed and left, it waits in Add. A friend's card has *Copy to my deck* instead.
 
 ## What is written is kept (v0.9.166)
 

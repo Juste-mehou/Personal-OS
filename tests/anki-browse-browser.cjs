@@ -2,7 +2,8 @@
 // it was added and when it was last edited. (2) The filters, alone, together and with the words typed; a tag on a card is one
 // too; Clear; the band hidden and shown. (3) The order, the most forgotten first among them. (4) A card opened, saved or closed comes back to the same
 // list at the same place. (5) Several ticked: moved, tagged, untagged, each with Undo; deleted once asked. (6) A large
-// collection: 200 at a time, all of them ticked and moved at once, told to sync. Whose cards: deck-sharing-browser.cjs.
+// collection: 200 at a time, all of them ticked and moved at once, told to sync. (7) A card duplicated: its copy is
+// opened to be changed, and is added only when saved, beside the first. Whose cards: deck-sharing-browser.cjs.
 const assert=require('assert/strict'),path=require('path'),http=require('http'),fs=require('fs'),{chromium}=require('playwright');
 const shots=process.env.SHOTS;
 (async()=>{
@@ -33,6 +34,8 @@ const shots=process.env.SHOTS;
   assert.match(await row('proximal').textContent(),/Med::Renal · 2 cards · new, due today · forgotten 5 times/);assert.equal(await row('proximal').locator('.ak-dates').textContent(),'Added today, 9:00 AM · Edited today, 2:05 PM');assert.deepEqual(await row('proximal').locator('.ak-tag').allTextContents(),['renal::pct','high-yield']);
   assert.equal(await row('Loop').locator('.ak-dates').textContent(),'Added Dec 26 · Edited yesterday');assert.equal(await row('Amazi').locator('.ak-dates').textContent(),'Added May 4, 2025 · Edited May 4, 2025');assert.match(await row('Murindi').locator('.ak-tags').textContent(),/^No tag$/);assert.match(await row('Causes').textContent(),/Causes: low K gout/,'the lines of a list do not run together');
   assert.ok(await page.evaluate(()=>{const p=document.querySelector('.ak-shell');return p.scrollWidth<=p.clientWidth;}),'nothing wider than the screen');await shot('1-all');
+
+  {const [deck,line,text]=await row('proximal').evaluate(r=>['.ak-row-deck','.ak-row-meta','.ak-row-text'].map(s=>{const c=getComputedStyle(r.querySelector(s));return [parseFloat(c.fontSize),+c.fontWeight,c.color];}));assert.ok(deck[0]>line[0]&&deck[1]>=700&&deck[2]!==line[2]&&deck[2]!==text[2],'the deck is bold, larger than its line, and in a color of its own');}
 
   /* (2) */
   for(const [label,value,want] of [['Deck',{label:'Med'},'The Loop Causes Preload'],['Tag','renal','The Loop Causes'],['Tag',{label:'No tag'},'Plain Murindi'],['Study state','new','The Plain'],['Study state','learning','Murindi'],['Study state','due','The Preload'],['Study state','suspended','Amazi'],['Date added','today','The'],['Date added','7','The Loop Causes'],['Date added','30','The Loop Causes Plain Preload'],['Last edited','today','The'],['Last edited','30','The Loop Causes Plain Murindi Preload']]){
@@ -65,6 +68,16 @@ const shots=process.env.SHOTS;
   await page.clock.runFor(5);await page.evaluate(()=>{const n=PersonalOSAnki.model().notes.get('1005');PersonalOSAnki.saveNote({...n,tags:['mine']},'1005');});await press(tab.locator('.ak-said').getByRole('button',{name:'Undo'}));await said('Undone, but for what was changed since.').waitFor();assert.deepEqual([(await note('1000')).tags,(await note('1005')).tags],[['renal::pct','high-yield'],['mine']]);
   if(!phone){/* Shift and a click: all between. */await tick('proximal').click();await tick('Plain').click({modifiers:['Shift']});assert.match(await bar.textContent(),/^3 ticked/);await press(bar.getByRole('button',{name:'Untick all'}));}
   await tick('Amazi').check();page.once('dialog',d=>{assert.match(d.message(),/Delete 1 note and its 1 card, with the review history\? This cannot be undone\.$/);d.dismiss();});await press(bar.getByRole('button',{name:'Delete'}));assert.ok(await note('1004'));page.once('dialog',d=>d.accept());await press(bar.getByRole('button',{name:'Delete'}));await said('1 note deleted.').waitFor();assert.equal(await disk('1004'),undefined);assert.equal(await count(),'6 notes · 7 cards');
+  /* (7) Duplicate. The copy comes out of the row as a sheet, and is a new card only once it is saved. */
+  {const dup=page.getByRole('dialog',{name:'Duplicate note'}),size=()=>page.evaluate(()=>PersonalOSAnki.model().notes.size),before=await size(),was=await disk('1002'),waits=()=>page.evaluate(()=>PersonalOSAnkiDrafts.waiting().length),order=async()=>(await tab.locator('.ak-row-text').allTextContents());
+   await press(row('Preload').getByRole('button',{name:'Duplicate this card'}));assert.equal(await page.locator('.ak-sheet').count(),1,'a second sheet comes out of the card');await dup.waitFor();await page.locator('.ak-sheet').waitFor({state:'detached'});assert.match(await dup.locator('.ak-copy-of').textContent(),/^Copy of Preload: Frank-Starling$/);await shot('6-copy');
+   assert.equal(await dup.getByLabel('Text',{exact:true}).textContent(),'Preload: {{c1::Frank-Starling}}');assert.equal(await dup.getByLabel('Tags').inputValue(),'cardio');assert.equal(await dup.getByLabel('Deck').inputValue(),'2');assert.equal(await dup.getByRole('button',{name:'Discard'}).count(),0);assert.equal(await size(),before,'nothing is added by looking');
+   await press(dup.getByRole('button',{name:'Close',exact:true}));await dup.waitFor({state:'detached'});assert.equal(await waits(),0,'a copy nobody changed leaves nothing');assert.equal(await size(),before);
+   await press(row('Preload').getByRole('button',{name:'Duplicate this card'}));await dup.getByLabel('Text',{exact:true}).click();await page.keyboard.press('Control+End');await page.keyboard.insertText(' law');await press(dup.getByRole('button',{name:'Close',exact:true}));assert.equal(await waits(),1,'changed and left, it waits in Add');assert.equal(await size(),before);await page.evaluate(()=>{for(const d of PersonalOSAnkiDrafts.waiting())PersonalOSAnkiDrafts.drop(d.id);});
+   await press(row('Preload').getByRole('button',{name:'Duplicate this card'}));await dup.getByLabel('Text',{exact:true}).click();await page.keyboard.press('Control+End');await page.keyboard.insertText(' and {{c2::Laplace}}');await press(dup.getByRole('button',{name:'Save'}));await dup.waitFor({state:'detached'});assert.equal(await page.locator('.ak-cheer').count(),1);assert.match(await page.locator('.ak-cheer').textContent(),/2 new cards in Med$/);await shot('7-copied');
+   const list=await order(),at=list.indexOf('Preload: Frank-Starling');assert.equal(list[at+1],'Preload: Frank-Starling and Laplace','under the card it came from, in any order');assert.equal(await tab.locator('.ak-twin').getByText('Copy',{exact:true}).count(),1);assert.equal(await size(),before+1);assert.deepEqual(await disk('1002'),was,'the first is as it was');
+   const twin=await page.evaluate(()=>{const m=PersonalOSAnki.model(),n=[...m.notes.values()].find(n=>/Laplace/.test(n.text));return {tags:n.tags,deckId:n.deckId,today:n.created>new Date('2026-12-30T00:00:00-05:00').getTime(),cards:m.cardsByNote.get(n.id).map(c=>[c.type,c.reps,c.lapses,c.history.length])};});assert.deepEqual(twin,{tags:['cardio'],deckId:'2',today:true,cards:[[0,0,0,0],[0,0,0,0]]},'a new card, with no past');
+   await tab.getByLabel('Search cards').fill('preload');assert.equal(await tab.locator('.ak-twin').count(),0,'once something else is asked it is a card as the others');await tab.getByLabel('Search cards').fill('');page.once('dialog',d=>d.accept());await row('Laplace').getByRole('checkbox').check();await press(bar.getByRole('button',{name:'Delete'}));await said('1 note deleted.').waitFor();}
   assert.deepEqual(errors,[]);
 
   /* (4) and (6) */
@@ -78,6 +91,6 @@ const shots=process.env.SHOTS;
   assert.deepEqual(await page.evaluate(()=>stage2Test.sync?window.__bulk:[2408]),[2408],'sync is told that many are coming');assert.equal(await deckOf('91199'),'4,4');
   await tab.locator('.ak-note').nth(100).scrollIntoViewIfNeeded();assert.ok(await page.evaluate(()=>{const r=document.querySelector('.ak-said').getBoundingClientRect(),h=document.querySelector('.ak-head').getBoundingClientRect();return r.top>=h.bottom-1&&r.bottom<innerHeight;}),'what was done, and its Undo, stay in sight down the list');await shot('4-said');
   assert.deepEqual(errors,[]);await ctx.close();
-  console.log('PASS '+name+': each card shows its tags and dates; the filters alone and together; the orders; back to the same place; several moved, tagged, untagged with Undo and deleted; 1,200 at once');}
+  console.log('PASS '+name+': each card shows its tags and dates; the filters alone and together; the orders; back to the same place; several moved, tagged, untagged with Undo and deleted; a copy beside its card; 1,200 at once');}
  }finally{await browser.close();server.close();}
 })().catch(e=>{console.error(e);process.exit(1);});
