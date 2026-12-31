@@ -1480,6 +1480,22 @@ The owner's asks of 2026-12-30, after §11.66: duplicate a card in Browse; the d
 
 Tests: the same three files, and a copied picture in `tests/anki-images-browser.cjs`.
 
+### 11.68 A card written in a window over any tab (v0.9.169, no migration)
+
+The owner's ask of 2026-12-31: while a note is edited or added, still click on other tabs, the schedule for one, and resize the window.
+
+**The owner's choices.** The window floats over the other tabs (over waiting in the Anki tab); the next card's opens where and as large as the last one stood, also after closing (over the middle each time); on the iPhone a sheet from the bottom, as the entry's text editor (over full screen).
+
+**Premises.** (1) As in §11.59, modality was the block, not size: a wall over the whole page stood between the owner and the tabs. (2) What is over every tab cannot live in one: the panel of a tab that is not open is hidden and inert. The window stands in a layer of its own on the page (`UI.layer`), which has the tab's look and takes no room. (3) Once a card can change behind its editor, Save must not write back what the editor only happened to show. Fields nobody touched follow the card; a field touched here is the owner's word, as before (§11.65). (4) A message must be where the eyes are: with the Anki tab out of sight, what was saved and its Undo are said at the bottom of the screen. (5) A key belongs to what is seen: Ctrl+Z in the window or in the Anki tab is never the day's.
+
+**The shape.** `src/note-window.js` holds several windows (`open`, back to front; the one pressed or written in is in front, and the app's own dialogs are over all). `attach` takes `usual` (where it stands until moved; height null is as tall as its content), `placed` and `moved`; `big` fills the room under the tabs. `UI.writer` is the card's window, `UI.editor` a dialog in front of the Anki tab: only the second holds up redraws, the review's keys and what comes from sync. `dlg.follow` takes a change made behind it (the card's deck and tags, the list of decks), `dlg.quit` closes it when another workspace opens. `pos:anki:editor-size` keeps `{box, sheet, big}`; a size kept by v0.9.168 is read. The Cards page has the same window.
+
+**Decided in building.** It opens under the tabs, so they are clear of it, also when enlarged. Not resized, it gets lower as it is moved down, so Save stays in sight. The lower right corner shows it can be pulled. The same card asked for again brings its window forward. Closing the Anki tab closes the window; the writing is kept as always.
+
+**Found on the way, fixed.** Ctrl+Z in a review ("Previous") also took back the last change of the day, unseen. After Share was pressed in the Share dialog, Escape did nothing: the button pressed was disabled and the cursor left the dialog with it (this also failed `tests/deck-sharing-browser.cjs` now and then).
+
+Test: `tests/card-window-browser.cjs` (laptop and phone, and on the Cards page; the keyboard is simulated, no iPhone has been tried).
+
 ## 12. Interface
 
 ### 12.1 Design system

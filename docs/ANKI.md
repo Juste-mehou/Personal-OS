@@ -128,7 +128,10 @@ One bar of tools serves Text and Extra, whichever the cursor is in: new and same
 
 - **Preview** (v0.9.168): when a text makes several cards, each front has its number in a colored band, "Card 1", "Card 2"; a deletion whose own number is another one (c1 and c3) says that too.
 - **Ways out** (v0.9.168): × (or Escape) and Save. Discard shows once something is changed. There is no Close beside them.
-- **Size** (v0.9.168): ⤢ gives the window all the room there is, and back; its left, right and lower edges and lower corners drag, and a double click on one gives the usual size. The text, or the picture, takes the room. Kept on each device. A phone gives the editor the whole screen, so it has none of this.
+- **A window** (v0.9.169): the editor stands over whatever tab is open and holds nothing up: the tabs, the schedule, Browse and a review work behind it. Its title moves it, its edges and corners resize it (340 by 240 px at least), a double click on an edge gives the usual size, and ⤢ gives it all the room under the tabs, and back. Until it is moved it stands in the middle under the tabs, as tall as what is in it. The place and the size are kept on each device, for the next card and after a reload, and brought onto a smaller screen. The text, or the picture, takes the room. Escape closes it only from inside it.
+- **On a phone** it is a sheet from the bottom, 60% of the screen until its top edge or title sets another height, which is kept. Lists and a review's answers end above it, and it steps down to its title while the keyboard is up for a field elsewhere.
+- **One window**: another card asked for takes it over where it stands, and the first is kept as when it is closed; the same card asked for again brings it forward. A dialog of the Anki tab (Options, Import text, Share) comes in front of it and leaves it as it was.
+- **A card changed behind it**: moved or tagged in Browse, the window follows, unless that field was changed in it too, so Save does not put it back. Deleted: the window says so, and Save makes it again as a new card. The deck chosen deleted: another is taken, and named. Another workspace opened: the window closes, and what was written stays a draft of the first. What was done is said over the tab that is seen, with its Undo.
 
 ## Browse (v0.9.167)
 
