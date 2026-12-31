@@ -4,9 +4,9 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { ROOT, kernelSource } from './assemble.mjs';
 
-export const CARDS_MODULES = ['storage.js', 'writing.js', 'busy.js', 'speech.js', 'dictation.js', 'voice-review.js', 'graph.js', 'sync-store.js', 'sync.js', 'audio.js', 'anki-images.js', 'anki-share.js', 'anki-drafts.js', 'anki-browse.js', 'anki.js'];
+export const CARDS_MODULES = ['storage.js', 'writing.js', 'busy.js', 'speech.js', 'dictation.js', 'voice-review.js', 'graph.js', 'sync-store.js', 'sync.js', 'audio.js', 'note-window.js', 'anki-images.js', 'anki-share.js', 'anki-drafts.js', 'anki-browse.js', 'anki.js'];
 export const CARDS_KERNEL = ['anki.js', 'ankiimport.js', 'ankitext.js', 'ankibrowse.js', 'voice.js'];
-export const CARDS_STYLES = ['anki.css', 'dictation.css', 'voice-review.css'];
+export const CARDS_STYLES = ['note-window.css', 'anki.css', 'dictation.css', 'voice-review.css'];
 const read = p => readFileSync(path.join(ROOT, p), 'utf8').replace(/\r\n?/g, '\n');
 
 // Where the source speaks of the OS around it.

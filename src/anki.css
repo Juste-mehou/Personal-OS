@@ -80,7 +80,7 @@
 .ak-shell .ak-tag{font-size:12px;line-height:1.4;padding:2px 9px;border-radius:999px;border-color:var(--border2);background:var(--blue-bg);color:var(--blue-tc);white-space:normal;overflow-wrap:anywhere;text-align:left}.ak-shell .ak-tag:hover,.ak-shell .ak-tag[aria-pressed=true]{border-color:#2d7ff9;background:var(--blue-bg)}
 .ak-shell .ak-dup{flex:none;display:inline-flex;align-items:center;gap:6px;align-self:flex-start;margin:8px 10px 0 0;padding:5px 10px;font-size:12.5px;color:var(--text2)}.ak-shell .ak-dup:hover{color:var(--ak-deck);border-color:var(--ak-deck);background:var(--bg)}.ak-dup svg{width:16px;height:16px;flex:none}
 /* A copy (v0.9.168): a sheet that comes out of its card, in the list and as an editor; once saved it stands under the card. */
-.ak-sheet{position:fixed!important;z-index:2;margin:0;box-sizing:border-box;background:var(--bg);box-shadow:0 14px 34px rgba(0,0,0,.28);pointer-events:none;overflow:hidden}
+.ak-sheet{position:fixed!important;z-index:11001;margin:0;box-sizing:border-box;background:var(--bg);box-shadow:0 14px 34px rgba(0,0,0,.28);pointer-events:none;overflow:hidden}
 body:has(.ak-sheet) .pos-dict{visibility:hidden}
 .ak-copy .ak-editor-panel{box-shadow:9px 9px 0 -1px var(--bg2),9px 9px 0 0 var(--border2),18px 18px 0 -2px var(--bg3),18px 18px 0 -1px var(--border2)}
 .ak-copy .ak-editor-head{justify-content:flex-start;gap:10px}.ak-copy-of{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;padding:2px 10px;border-radius:999px;background:var(--blue-bg);color:var(--blue-tc)}
@@ -110,19 +110,33 @@ body:has(.ak-sheet) .pos-dict{visibility:hidden}
 .ak-preview-one{display:flex;border:1px solid var(--border2);border-radius:var(--rad);overflow:clip}.ak-preview-one>.ak-preview-card{flex:1;min-width:0;border:0;border-radius:0}
 .ak-preview-no{flex:none;width:76px;box-sizing:border-box;padding:8px 6px;text-align:center;background:var(--blue-bg);color:var(--blue-tc);border-right:1px solid var(--border2);white-space:nowrap}.ak-preview-no strong{display:block;position:sticky;top:-4px;font-size:14px;line-height:1.5}.ak-preview-no small{font-size:12px}.ak-preview-card{border:1px solid var(--border);border-radius:var(--rad);padding:8px 10px;font-size:14px}
 .ak-editor-actions{display:flex;gap:8px;align-items:center}
-/* Writing a card (v0.9.167): the tools above and Save below stay in sight; the card between them scrolls. */
-.ak-writer{overflow:hidden;box-sizing:border-box}.ak-writer .ak-editor-panel{position:relative;max-height:100%;padding:0;gap:0}
+/* Writing a card (v0.9.167): the tools above and Save below stay in sight; the card between them scrolls. It is a window over
+   whatever tab is open, not a wall in front of it (v0.9.169, src/note-window.js, which places it): as the entry's text editor,
+   over the day and under what the day opens. The layer it stands in is outside the tabs and has the tab's own look. */
+.ak-layer{display:contents}
+.ak-writer{inset:auto;z-index:11000;padding:0;background:none;overflow:visible;flex-direction:column;align-items:stretch;justify-content:flex-start;border-radius:var(--rad-lg);outline:none}
+.ak-writer .ak-editor-panel{position:relative;flex:1 1 auto;width:100%;min-height:0;padding:0;gap:0;border:0;container-type:inline-size}
+.ak-writer .ak-editor-head{cursor:move;user-select:none;-webkit-user-select:none;touch-action:none}
+.ak-writer[data-mode=sheet]{background:var(--bg)}.ak-writer[data-mode=sheet] .ak-editor-panel{border-radius:0}.ak-writer[data-mode=sheet] .ak-editor-head{padding-top:0;cursor:ns-resize}.ak-writer[data-mode=sheet] .ak-enlarge{display:none}.ak-writer[data-mode=sheet] .ak-writer-foot{border-radius:0}
+/* The edges are taken from outside, clear of the scroll bar; the corner that is pulled most shows it can be. */
+.ak-writer>.an-grip[data-edge=e]{right:-7px;width:10px}.ak-writer>.an-grip[data-edge=w]{left:-7px;width:10px}.ak-writer>.an-grip[data-edge=n]{top:-7px;height:10px}.ak-writer>.an-grip[data-edge=s]{bottom:-7px;height:10px}
+.ak-writer>.an-grip:is([data-edge=ne],[data-edge=nw],[data-edge=se],[data-edge=sw]){width:22px;height:22px}.ak-writer>.an-grip[data-edge*=n]{top:-7px}.ak-writer>.an-grip:is([data-edge=se],[data-edge=sw]){bottom:-7px}.ak-writer>.an-grip:is([data-edge=ne],[data-edge=se]){right:-7px}.ak-writer>.an-grip:is([data-edge=nw],[data-edge=sw]){left:-7px}
+.ak-writer>.an-grip[data-edge=se]::after{content:'';position:absolute;right:10px;bottom:10px;width:9px;height:9px;opacity:.55;background:linear-gradient(135deg,transparent 0 50%,var(--text2) 50% 60%,transparent 60% 76%,var(--text2) 76% 86%,transparent 86%)}
+/* Narrow: the tools without their words, so that all of them fit. */
+@container(max-width:520px){.ak-writer .ak-bar{padding:0 8px 6px;gap:0}.ak-editor.ak-writer .ak-tool{flex:1 1 0;min-width:28px;padding:0}.ak-editor.ak-writer .ak-tool-wide{flex:1.35 1 0;margin-right:4px}.ak-writer .ak-wide-only,.ak-writer .ak-bar-line,.ak-writer .ak-kind small{display:none}}
+/* Behind a phone's sheet, the last card of a list and a review's answers can still be reached. */
+html[data-pos-note-sheet] #pos-panel-anki .ak-shell{padding-bottom:calc(16px + var(--pos-note-sheet))}html[data-pos-note-sheet] :is(.ak-dock,.ak-bulk){bottom:var(--pos-note-sheet)}
+/* What was done, said over another tab. */
+.ak-afar{position:fixed;z-index:12650;left:0;right:0;bottom:max(20px,env(safe-area-inset-bottom));width:max-content;max-width:calc(100vw - 32px);box-sizing:border-box;margin:0 auto;box-shadow:0 8px 30px rgba(0,0,0,.24)}
 .ak-head-buttons{display:flex;gap:6px;flex:none;margin-left:auto}.ak-editor .ak-enlarge{display:inline-flex;align-items:center;justify-content:center;padding:2px 8px}.ak-enlarge svg{width:16px;height:16px}
-.ak-edge{position:absolute;z-index:4;touch-action:none}.ak-edge[data-edge=l]{left:-8px;top:12px;bottom:12px;width:9px;cursor:ew-resize}.ak-edge[data-edge=r]{right:-8px;top:12px;bottom:12px;width:9px;cursor:ew-resize}.ak-edge[data-edge=b]{left:16px;right:16px;bottom:-8px;height:9px;cursor:ns-resize}
-.ak-edge[data-edge=bl]{left:-8px;bottom:-8px;width:22px;height:22px;cursor:nesw-resize}.ak-edge[data-edge=br]{right:-8px;bottom:-8px;width:22px;height:22px;cursor:nwse-resize}
 /* A larger window is for the writing: the text (or the picture) takes what room there is. */
-.ak-sized .ak-fields{flex:1 0 auto}.ak-sized .ak-field:has(>.ak-rich[aria-label=Text]){flex:1 0 auto}.ak-sized .ak-rich[aria-label=Text]{flex:1 0 auto;min-height:calc(var(--ak-h)*.36)!important;max-height:none}.ak-sized .ak-occlusion-edit img{max-height:calc(var(--ak-h)*.68)}
+.ak-sized .ak-fields{flex:1 0 auto}.ak-sized .ak-field:has(>.ak-rich[aria-label=Text]){flex:1 0 auto}.ak-sized .ak-rich[aria-label=Text]{flex:1 0 auto;min-height:calc(var(--ak-h)*.42)!important;max-height:none}.ak-sized .ak-occlusion-edit img{max-height:calc(var(--ak-h)*.68)}
 .ak-writer .ak-editor-head{flex:none;padding:12px 16px 8px}
 .ak-writer-body{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;gap:10px;padding:12px 16px 16px}.ak-writer-body>*{flex-shrink:0}.ak-writer-body :is(input,select){scroll-margin:26px 0 14px}
 .ak-writer-foot{flex:none;padding:6px 16px 12px;border-top:1px solid var(--border);background:var(--bg);border-radius:0 0 var(--rad-lg) var(--rad-lg)}.ak-writer-foot .ak-error{margin:0 0 4px}
 .ak-writer-foot .ak-kept{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ak-writer-foot .ak-kept.ak-error{white-space:normal}
 .ak-bar .ak-tool.ak-bar-close{display:none;margin-left:auto;font-size:20px}.ak-tight .ak-bar .ak-tool.ak-bar-close{display:inline-flex}
-.ak-tight .ak-editor-head,.ak-tight .ak-kept,.ak-tight .ak-kind{display:none!important}.ak-tight .ak-editor-panel{min-height:0!important}.ak-tight .ak-writer-foot{padding:3px 12px!important}.ak-tight .ak-writer-foot button{min-height:0!important;padding:5px 12px}.ak-tight .ak-bar{padding:3px 8px}
+.ak-tight .ak-editor-head,.ak-tight .ak-kept,.ak-tight .ak-kind{display:none!important}.ak-tight .ak-writer-foot{padding:3px 12px!important}.ak-tight .ak-writer-foot button{min-height:0!important;padding:5px 12px}.ak-tight .ak-bar{padding:3px 8px}
 .ak-bar{position:relative;flex:none;display:flex;align-items:center;gap:2px;padding:0 12px 8px;border-bottom:1px solid var(--border)}
 .ak-editor .ak-tool{min-width:34px;height:34px;padding:0 6px;border-color:transparent;font-size:15px;line-height:1;display:inline-flex;align-items:center;justify-content:center}.ak-editor .ak-tool[hidden]{display:none}.ak-tool svg{width:20px;height:20px}
 .ak-editor .ak-tool:hover{background:var(--bg2)}.ak-editor .ak-tool[aria-pressed=true],.ak-editor .ak-tool[aria-expanded=true]{background:var(--blue-bg);color:var(--blue-tc);border-color:#2d7ff9}
@@ -147,11 +161,10 @@ body:has(.ak-sheet) .pos-dict{visibility:hidden}
  /* Browse: the filters two beside each other; the ticked cards' bar on two lines. */
  .ak-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.ak-search input,.ak-choice select,.ak-between input{font-size:16px}.ak-bulk strong{flex-basis:100%}.ak-bulk .ak-gap{display:none}.ak-bulk button{flex:1 1 auto;padding:8px 9px}
  .ak-shell .ak-dup{width:40px;height:40px;padding:0;margin:4px 4px 0 0;justify-content:center;border-color:transparent}.ak-dup span{display:none}.ak-dup svg{width:20px;height:20px}.ak-twin{margin-left:16px}.ak-twin::before{left:-11px;width:10px}
- .ak-copy .ak-editor-panel{box-shadow:none;border-top:4px solid var(--ak-deck)}.ak-cheer{padding:20px 22px 18px}.ak-cheer strong{font-size:24px}
+ .ak-copy[data-mode=sheet]{border-top:4px solid var(--ak-deck)}.ak-copy .ak-editor-panel{box-shadow:none}.ak-cheer{padding:20px 22px 18px}.ak-cheer strong{font-size:24px}
  .ak-shell .ak-tag{padding:4px 10px}.ak-tick{padding:12px 6px 12px 12px}.ak-tick input{width:20px;height:20px}
 .ak-face{font-size:19px;padding:18px 2px}.ak-four{gap:6px}.ak-ans{min-height:60px}.ak-review-bar .ak-review-tools button{padding:7px 9px}.ak-editor{padding:0}.ak-editor-panel{min-height:100%;border-radius:0}
- .ak-writer .ak-editor-head{padding:max(8px,env(safe-area-inset-top)) 12px 6px}.ak-bar{padding:0 8px 6px;gap:0}.ak-editor .ak-tool{flex:1 1 0;min-width:30px;height:38px;padding:0}.ak-editor .ak-tool-wide{flex:1.35 1 0;margin-right:4px}.ak-wide-only,.ak-bar-line{display:none}
- .ak-enlarge.ak-enlarge,.ak-edge{display:none}.ak-writer-foot{border-radius:0}
+ .ak-writer .ak-editor-head{padding:0 12px 6px}.ak-bar{padding:0 8px 6px;gap:0}.ak-editor .ak-tool{flex:1 1 0;min-width:30px;height:38px;padding:0}.ak-editor .ak-tool-wide{flex:1.35 1 0;margin-right:4px}.ak-wide-only,.ak-bar-line{display:none}
  .ak-preview-one{flex-direction:column}.ak-preview-no{position:sticky;top:-10px;width:auto;display:flex;align-items:baseline;gap:8px;padding:3px 10px;border-right:0;border-bottom:1px solid var(--border2)}
  .ak-writer-body{padding:10px 12px 14px}.ak-writer-foot{padding:4px 12px max(10px,env(safe-area-inset-bottom))}.ak-keys .ak-writer-foot{padding-bottom:6px}.ak-writer-foot button{min-height:40px}.ak-swatches{flex-wrap:wrap}.ak-editor .ak-swatch{width:40px;height:40px}
  .ak-editor textarea,.ak-editor input{font-size:16px}}
