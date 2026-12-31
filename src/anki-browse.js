@@ -23,6 +23,8 @@ const PersonalOSAnkiBrowse=(()=>{
  /* When a card was added and last changed, for a row and for the card's own window. */
  const dates=(h,note)=>h('span',{class:'ak-dates ak-muted'},note.created?h('span',{title:full(note.created),text:'Added '+said(note.created)}):null,note.created?' · ':null,h('span',{title:full(note.modified||note.created),text:'Edited '+said(note.modified||note.created)}));
 
+ /* Two sheets, one behind the other. */
+ const sheets=()=>{const s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('viewBox','0 0 20 20');s.setAttribute('aria-hidden','true');s.innerHTML='<g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M13 4.5V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h.5"/></g>';return s;};
  /* Whose a card is: a friend's, mine and shared with someone (under a shared deck too), or mine alone, as one held back
     from everybody its deck is shared with. */
  function owners(m,Sharing){const top=m.decks.filter(d=>!d.shared).map(d=>[d.name,Sharing.people(d.id)]).filter(([,p])=>p.length),out=new Map();
@@ -34,8 +36,8 @@ const PersonalOSAnkiBrowse=(()=>{
   const lookOnly=c=>Sharing.is(c.id)&&!Sharing.studyable(c.id),list=h('div',{class:'ak-list',role:'list','aria-label':'Cards found'}),info=h('div',{class:'ak-found'}),bulk=h('div',{class:'ak-bulk',role:'toolbar','aria-label':'With the ticked cards',hidden:true});let rows=[],first=true;
 
   /* What is asked for. The hard ones are asked for to see the worst of them, so they come in that order. */
-  function ask(key,value){b[key]=value;if(key==='state'&&value==='hard'&&b.sort==='edited')b.sort='forgotten';if(key==='state'&&value!=='hard'&&b.sort==='forgotten')b.sort='edited';marks();find();}
-  const input=h('input',{type:'search',value:b.text,placeholder:'Search cards (text, extra, tags, deck)…','aria-label':'Search cards',oninput:e=>{b.text=e.target.value;find();}});
+  function ask(key,value){b[key]=value;b.twin=null;if(key==='state'&&value==='hard'&&b.sort==='edited')b.sort='forgotten';if(key==='state'&&value!=='hard'&&b.sort==='forgotten')b.sort='edited';marks();find();}
+  const input=h('input',{type:'search',value:b.text,placeholder:'Search cards (text, extra, tags, deck)…','aria-label':'Search cards',oninput:e=>{b.text=e.target.value;b.twin=null;find();}});
   const choice=(key,label,options)=>{const s=h('select',{'aria-label':label,onchange:()=>ask(key,s.value)});
    for(const o of options)s.append(o.group?h('optgroup',{label:o.group},...o.of.map(([v,l])=>h('option',{value:v,text:l}))):h('option',{value:o[0],text:o[1]}));return {key,label,s,node:h('label',{class:'ak-choice'},h('span',{text:label}),s)};};
   const mine=m.decks.filter(d=>!d.shared),theirs=m.decks.filter(d=>d.shared),deck=d=>[d.id,d.name],time=[['','Any time'],['today','Today'],['7','Last 7 days'],['30','Last 30 days'],['365','Last 12 months'],['dates','Choose dates…']];
@@ -61,7 +63,10 @@ const PersonalOSAnkiBrowse=(()=>{
 
   /* What was found. */
   const own=r=>!Sharing.is(r.note.id);
-  function find(){if(!first)b.shown=PAGE;first=false;rows=K.ankiBrowse(m,b,{now:Date.now(),daysElapsed:t.daysElapsed,whose,lookOnly});draw();}
+  function find(){if(!first)b.shown=PAGE;first=false;rows=K.ankiBrowse(m,b,{now:Date.now(),daysElapsed:t.daysElapsed,whose,lookOnly});
+   /* A copy just made stands under the card it came from, whatever the order, until something else is asked. */
+   if(b.twin){const at=rows.findIndex(r=>r.note.id===b.twin.id),from=rows.findIndex(r=>r.note.id===b.twin.of);if(at>=0&&from>=0){const [copy]=rows.splice(at,1);rows.splice(rows.findIndex(r=>r.note.id===b.twin.of)+1,0,copy);}}
+   draw();}
   function draw(){const cards=rows.reduce((k,r)=>k+r.cards.length,0),can=rows.filter(own),all=can.length&&can.every(r=>b.picked.has(r.note.id));
    info.replaceChildren(h('p',{class:'ak-muted',role:'status',text:rows.length?plural(rows.length,'note')+' · '+plural(cards,'card'):none()}),
     can.length?h('button',{type:'button',onclick:()=>{for(const r of can)if(all)b.picked.delete(r.note.id);else b.picked.add(r.note.id);draw();},text:all?'Untick all':'Tick all '+can.length}):'');
@@ -73,10 +78,11 @@ const PersonalOSAnkiBrowse=(()=>{
    for(const c of cards){const s=lookOnly(c)?'to look at':{suspended:'suspended',new:'new',learning:'learning',due:'due today'}[K.ankiStanding(c,t.daysElapsed)]||'due in '+K.ankiDaysLabel(c.due-t.daysElapsed);states.set(s,(states.get(s)||0)+1);}
    const where=[...new Set(cards.length?cards.map(c=>c.deckId):[note.deckId])].map(d=>m.deckById.get(d)?.name).filter(Boolean).join(', '),picture=note.kind==='occlusion'||/<img\b/i.test((note.text||'')+(note.extra||''));
    const box=h('input',{type:'checkbox',checked:b.picked.has(id),disabled:friend,'aria-label':'Tick this card',title:friend?'A friend’s card: open it to change or copy it':null,onclick:e=>tick(r,box.checked,e.shiftKey)});
-   return h('div',{class:'ak-note'+(b.picked.has(id)?' ak-picked':''),role:'listitem'},h('label',{class:'ak-tick'},box),h('div',{class:'ak-note-in'},
+   const twin=b.twin?.id===id,node=h('div',{class:'ak-note'+(b.picked.has(id)?' ak-picked':'')+(twin?' ak-twin'+(b.twin.fresh?' ak-twin-new':''):''),role:'listitem'},h('label',{class:'ak-tick'},box),h('div',{class:'ak-note-in'},
     h('button',{type:'button',class:'ak-row',onclick:()=>UI.openEditor(id)},h('span',{class:'ak-row-text',text:(picture?'[image] ':'')+(K.ankiPlainText(note.text||'')||K.ankiPlainText(note.extra||'')).slice(0,140)}),
-     h('span',{class:'ak-row-meta ak-muted',text:[where,plural(cards.length,'card'),[...states].map(([s,n])=>n>1?n+' '+s:s).join(', '),r.lapses?'forgotten '+(r.lapses===1?'once':r.lapses+' times'):''].filter(Boolean).join(' · ')}),h('span',{class:'ak-row-meta'},dates(h,note))),
-    h('div',{class:'ak-tags'},...((note.tags||[]).length?note.tags.map(x=>h('button',{type:'button',class:'ak-tag','aria-label':'Show cards tagged '+x,'aria-pressed':String(b.tag.toLowerCase()===x.toLowerCase()),onclick:()=>{const on=b.tag.toLowerCase()===x.toLowerCase();b.tag=on?'':K.ankiTags(m.notes.values()).find(y=>y.tag.toLowerCase()===x.toLowerCase())?.tag||x;marks();find();},text:x})):[h('span',{class:'ak-muted',text:'No tag'})]))));}
+     h('span',{class:'ak-row-meta ak-muted'},h('strong',{class:'ak-row-deck',text:where||'No deck'}),' · '+[plural(cards.length,'card'),[...states].map(([s,n])=>n>1?n+' '+s:s).join(', '),r.lapses?'forgotten '+(r.lapses===1?'once':r.lapses+' times'):''].filter(Boolean).join(' · ')),h('span',{class:'ak-row-meta'},dates(h,note))),
+    h('div',{class:'ak-tags'},...((note.tags||[]).length?note.tags.map(x=>h('button',{type:'button',class:'ak-tag','aria-label':'Show cards tagged '+x,'aria-pressed':String(b.tag.toLowerCase()===x.toLowerCase()),onclick:()=>{const on=b.tag.toLowerCase()===x.toLowerCase();b.tag=on?'':K.ankiTags(m.notes.values()).find(y=>y.tag.toLowerCase()===x.toLowerCase())?.tag||x;marks();find();},text:x})):[h('span',{class:'ak-muted',text:'No tag'})]),twin?h('span',{class:'ak-twin-word',text:'Copy'}):null)),
+    friend?null:h('button',{type:'button',class:'ak-dup','aria-label':'Duplicate this card',title:'Duplicate this card',onclick:()=>UI.openEditor(null,{copy:id,row:node})},sheets(),h('span',{text:'Duplicate'})));return node;}
   /* Shift and a click ticks everything from the one ticked before. */
   function tick(r,on,range){const at=rows.indexOf(r),from=range?rows.findIndex(x=>x.note.id===b.last):-1,some=from<0?[r]:rows.slice(Math.min(at,from),Math.max(at,from)+1).filter(own);
    for(const x of some)if(on)b.picked.add(x.note.id);else b.picked.delete(x.note.id);b.last=r.note.id;const active=[...list.children].findIndex(n=>n.contains(document.activeElement));draw();if(active>=0)list.children[active]?.querySelector('input')?.focus({preventScroll:true});}
@@ -106,7 +112,8 @@ const PersonalOSAnkiBrowse=(()=>{
   async function remove(){const ids=picked(),now=A.model(),cards=ids.flatMap(id=>now.cardsByNote.get(id)||[]),shared=ids.some(id=>(now.cardsByNote.get(id)||[]).some(c=>whose(c.deckId,id)==='by-me'));
    if(!confirm('Delete '+plural(ids.length,'note')+' and '+(ids.length===1?'its ':'their ')+plural(cards.length,'card')+', with the review history? This cannot be undone.'+(shared?' Some are in a deck you share: your friend loses them too.':'')))return;
    const keys=[...ids.map(id=>'note:'+id),...cards.map(c=>'card:'+c.id)];await send(keys.length);A.write({},keys,{now:true});b.picked.clear();UI.render();UI.toast(plural(ids.length,'note')+' deleted.');}
-  find();}
+  find();
+  if(b.twin?.fresh){b.twin.fresh=false;const n=list.querySelector('.ak-twin');requestAnimationFrame(()=>n?.scrollIntoView({block:'nearest'}));}}
  return {render,fresh,dates,said};
 })();
 window.PersonalOSAnkiBrowse=PersonalOSAnkiBrowse;

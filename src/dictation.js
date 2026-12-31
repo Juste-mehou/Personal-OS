@@ -216,7 +216,7 @@ const PersonalOSDictation=window.PersonalOSDictation=(()=>{
  function anchor(){
   const target=job?.el?.isConnected?job.el:field;if(!root||root.hidden)return;
   const vv=window.visualViewport,vt=vv?vv.offsetTop:0,vh=vv?vv.height:innerHeight;
-  if(!target?.isConnected){root.style.left='50%';root.style.top=(vt+vh-56)+'px';root.dataset.free='';placed='';return;}
+  if(!target?.isConnected){root.style.visibility='';root.style.left='50%';root.style.top=(vt+vh-56)+'px';root.dataset.free='';placed='';return;}
   delete root.dataset.free;
   /* In a card's editor (v0.9.167) what is seen of a field ends at the bar with Save. */
   const seen=target.closest('.ak-writer-body')?.getBoundingClientRect();
@@ -225,7 +225,9 @@ const PersonalOSDictation=window.PersonalOSDictation=(()=>{
   /* In the field's corner; a message with choices, taller than the field, goes just under it (or over it if
      there is no room). If the field runs under the keyboard or off screen, staying visible wins. */
   const tall='long' in root.dataset&&size>r.height-2;
-  const want=tall?(r.bottom+4<=hi?r.bottom+4:r.top-size-4):line?r.top+(r.height-size)/2:r.bottom-size-6,lo=tall?vt+4:Math.max(vt+4,r.top+2);
+  const want=tall?(r.bottom+4<=hi?r.bottom+4:r.top-size-4):line?r.top+(r.height-size)/2:r.bottom-size-6,lo=tall?vt+4:Math.max(vt+4,r.top+2,seen?seen.top+4:0);
+  /* Scrolled out of sight there, the field has no corner to stand in: over the bars it would cover the ×. */
+  root.style.visibility=seen&&root.dataset.state==='idle'&&(r.bottom<seen.top+size+6||r.top>seen.bottom-size-6)?'hidden':'';
   const x=Math.round(r.right-(line?4:6)),y=Math.round(Math.min(Math.max(want,lo),hi));root.style.left=x+'px';root.style.top=y+'px';
   /* Inside a dialog that is transformed, "fixed" is relative to the dialog: correct by what was measured. */
   const got=root.getBoundingClientRect(),dx=x-got.right,dy=y-got.top;

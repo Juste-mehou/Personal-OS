@@ -1468,6 +1468,18 @@ The owner's ask of 2026-12-30: Save floating while writing, basic editor tools, 
 
 Tests: `tests/kernel-anki-browse.mjs`, `tests/anki-writing-browser.cjs` and `tests/anki-browse-browser.cjs` (both also on the Cards page, which has no global `box-sizing`), and whose cards they are in `tests/deck-sharing-browser.cjs`. Not tried: a real iPhone, Safari.
 
+### 11.67 A card duplicated, what was saved said large, a window as large as wanted (v0.9.168, no migration)
+
+The owner's asks of 2026-12-30, after §11.66: duplicate a card in Browse; the deck bold and a little bigger; the saving message "big and disappears"; no Close beside ×; the review's bar floating down a long card; the editing window enlarged at will; the cards in the preview numbered.
+
+**The owner's choices.** Duplicate opens the copy to be changed (over making it at once), "but the way it appears should give a sense it was duplicated". The deck in a color too. The message warm, and not always the same.
+
+**Premises.** (1) A copy is worth making only to be changed: two cards that say the same ask the same twice. So it is a new card only once saved, and one nobody changed leaves nothing. (2) What is seen to come out of a thing is understood as its copy: a sheet leaves the row and grows into the editor, the editor has a second sheet behind it, and the saved copy stands under its card. The editor is there from the first moment, under the motion, so nothing typed is lost; with reduced motion there is none. (3) A message about something done is not something to answer: `UI.cheer` takes no pointer and no focus. (4) A button pressed again and again stays where it is: the next card's window is as tall as the last.
+
+**The shape.** `openEditor(null,{copy,row})`; `browse.twin` holds the pair until the list is asked something else; `UI.sizing` keeps `pos:anki:editor-size`; `--ak-head` is kept by a ResizeObserver for what is sticky under the tabs. `render()` keeps the scroll for the same card and starts the next one at its top (before, a card after a long one began in its middle).
+
+Tests: the same three files, and a copied picture in `tests/anki-images-browser.cjs`.
+
 ## 12. Interface
 
 ### 12.1 Design system

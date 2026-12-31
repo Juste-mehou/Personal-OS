@@ -25,7 +25,7 @@ const LONG=('The {{c1::proximal tubule}} takes back most of the sodium, because 
    const tab=()=>page.getByRole('tabpanel',{name:'Anki'}),add=()=>page.getByRole('dialog',{name:'Add note'}),edit=()=>page.getByRole('dialog',{name:'Edit note'}),text=d=>d.getByLabel('Text',{exact:true}),extra=d=>d.getByLabel('Extra',{exact:true});
    const anki=()=>page.getByRole('button',{name:'Anki',exact:true}).click(),toAdd=async()=>{await tab().getByRole('tab',{name:'Add'}).click();await add().waitFor();};
    /* A new card saved leaves an empty editor for the next one (v0.9.167), closed here. */
-   const saveNew=async()=>{await add().getByRole('button',{name:'Save'}).click();await add().getByText(/^Saved: /).waitFor();assert.equal(await text(add()).count()?await text(add()).textContent():'','');await page.keyboard.press('Escape');await add().waitFor({state:'detached'});};
+   const saveNew=async()=>{await page.locator('.ak-cheer').waitFor({state:'detached'});await add().getByRole('button',{name:'Save'}).click();await page.locator('.ak-cheer').waitFor();assert.equal(await text(add()).count()?await text(add()).textContent():'','');await page.keyboard.press('Escape');await add().waitFor({state:'detached'});};
    const type=async(d,t)=>{await text(d).click();await page.keyboard.insertText(t);};
    const again=async()=>{/* What was saved is on the disk first; a page that goes before that is tried on its own below. */await page.evaluate(()=>stage2Test.repository.flush());await page.reload();await ready(page);await anki();};
    const notes=()=>page.evaluate(()=>Object.entries(stage2Test.repository.read('anki-v1')||{}).filter(([k])=>k.startsWith('note:')).map(([k,v])=>({...v,id:k.slice(5)})));
@@ -40,22 +40,21 @@ const LONG=('The {{c1::proximal tubule}} takes back most of the sodium, because 
    const ways={
     'Escape':()=>page.keyboard.press('Escape'),
     '×':()=>add().locator('.ak-close').click(),
-    'Close':()=>add().locator('.ak-editor-actions').getByRole('button',{name:'Close'}).click(),
     'a reload the moment after the last key':()=>page.reload(),
     ...(onCards?{}:{'the workspace closed':()=>page.evaluate(()=>document.querySelector('[aria-label="Close workspace Anki"]').click())}),
     'a crash':async()=>{await page.waitForTimeout(450);const c=await ctx.newCDPSession(page);c.send('Page.crash').catch(()=>{});await new Promise(r=>page.once('crash',r));const old=page;page=await start();await old.close();}};
    for(const [way,leave] of Object.entries(ways)){
     await toAdd();await type(add(),LONG);await extra(add()).click();await page.keyboard.insertText('Written '+way);await add().getByLabel('Tags').fill('renal '+way.split(' ')[0]);
     await leave();await ready(page);assert.equal((await notes()).length,0,way+': no card is made by leaving');
-    await anki();if(way==='Close')await shot('1-waiting');
+    await anki();if(way==='×')await shot('1-waiting');
     assert.match(await tab().locator('.ak-unfinished').innerText(),/Not finished yet[\s\S]*proximal tubule[\s\S]*New card/,way+': the decks show what waits');
     await toAdd();assert.equal(await text(add()).textContent(),LONG,name+', '+way+': the whole text is back');assert.equal(await extra(add()).textContent(),'Written '+way);assert.equal(await add().getByLabel('Tags').inputValue(),'renal '+way.split(' ')[0]);
-    assert.match(await add().locator('.ak-left').innerText(),/As you left it/);if(way==='Close')await shot('2-back');
+    assert.match(await add().locator('.ak-left').innerText(),/As you left it/);if(way==='×')await shot('2-back');
     await add().getByRole('button',{name:'Discard'}).click();await add().waitFor({state:'detached'});assert.equal(await tab().locator('.ak-unfinished').count(),0);}
    /* The line that says it is kept comes while a button is being pressed: the button stays under the pointer. */
-   {await toAdd();const button=add().locator('.ak-editor-actions').getByRole('button',{name:'Close'}),y=async()=>Math.round((await button.boundingBox()).y);await text(add()).click();const at=await y();await extra(add()).click();await page.keyboard.type('x');assert.equal(await add().locator('.ak-kept').textContent(),'');assert.equal(await y(),at);
-    const b=await button.boundingBox();await page.mouse.move(b.x+b.width/2,b.y+b.height/2);await page.mouse.down();await page.waitForFunction(()=>/Kept on this device/.test(document.querySelector('.ak-kept').textContent));assert.equal(await y(),at,'nothing moved');await page.mouse.up();await add().waitFor({state:'detached'});
-    await toAdd();await add().getByRole('button',{name:'Discard'}).click();}
+   {await toAdd();const button=add().locator('.ak-editor-actions').getByRole('button',{name:'Save'}),y=async()=>Math.round((await button.boundingBox()).y);await text(add()).click();const at=await y();await extra(add()).click();await page.keyboard.type('x');assert.equal(await add().locator('.ak-kept').textContent(),'');assert.equal(await y(),at);
+    const b=await button.boundingBox();await page.mouse.move(b.x+b.width/2,b.y+b.height/2);await page.mouse.down();await page.waitForFunction(()=>/Kept on this device/.test(document.querySelector('.ak-kept').textContent));assert.equal(await y(),at,'nothing moved');await page.mouse.up();await add().getByText(/Add at least one cloze deletion/).waitFor();
+    await add().getByRole('button',{name:'Discard'}).click();}
    /* The Anki button, over an editor that is open: the very same one, cursor and all. */
    await toAdd();await type(add(),'Half a tho');await page.evaluate(()=>{document.querySelector('.ak-editor').__same=true;});
    if(!onCards)await page.evaluate(()=>document.querySelector('[data-workspace=daily]').click());
