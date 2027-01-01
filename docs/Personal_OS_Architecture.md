@@ -1496,6 +1496,16 @@ The owner's ask of 2026-12-31: while a note is edited or added, still click on o
 
 Test: `tests/card-window-browser.cjs` (laptop and phone, and on the Cards page; the keyboard is simulated, no iPhone has been tried).
 
+### 11.69 Tab writes in a card (v0.9.170, no migration)
+
+The owner's ask of 2027-01-01: while a card is written, Tab puts in a tab, or makes a bullet a bullet under the one above, and does not go to another field. Nothing handled the key in the card's boxes, so the browser moved to the next control. The day's long notes already had it.
+
+**Premises.** (1) In a text, Tab is writing; leaving is for the pointer and Escape. (2) The note is HTML, where a tab character shows as one space, and in Anki's text format it parts fields; so a tab is two em spaces (as wide as a browser's tab), which every place that shows a card draws, and which search and speech read as a space. (3) Shift+Tab undoes Tab and nothing more, so it does not take a line out of its list. (4) A key that moves text never writes over what is selected.
+
+**The shape.** `tab()` in `src/anki-images.js` uses the browser's own `indent` and `outdent`, so its undo knows them. They are right only where a list in a list stands beside the line it belongs to (`<ul><li>a</li><ul>…`), and take the other form apart (`<li>a<ul>…</ul></li>`, which is valid HTML). So the box always shows the first form and `write` gives the second; a card that came with the first (Anki's own editor writes it) keeps it. Where the command would quote a line instead of moving it, that is taken back and the line gets a tab. A card's face centers each line, where a tab at its beginning could not be seen, so a text with such a line stands from the left (`ak-tabbed`).
+
+Tests: `tests/anki-writing-browser.cjs` (also on the Cards page), `tests/anki-text-import-browser.cjs`. Not tried: a real iPhone, Safari.
+
 ## 12. Interface
 
 ### 12.1 Design system

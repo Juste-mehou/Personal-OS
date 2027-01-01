@@ -86,6 +86,8 @@ const PersonalOSAnki=(()=>{
  /* ---- Cards on screen ---- */
  // The front or back of a card as a DOM node. Cloze: the note text with deletion `ord` hidden or
  // shown, then the extra on the back. Occlusion: the image with masks over it.
+ /* Lines that begin with a tab (v0.9.170) are read from the left, as a list is: each centered by itself, a tab could not be seen. */
+ const tabbed=html=>/(?:^|>)\u2003/.test(html)?' ak-tabbed':'';
  function cardFace(m,card,side){const note=m.notes.get(card.noteId);if(!note)return h('p',{class:'ak-muted',text:'This card’s note is missing.'});
   const face=h('div',{class:'ak-face ak-face-'+side});
   if(note.kind==='occlusion'){const stage=h('div',{class:'ak-occlusion'}),img=h('img',{alt:'',draggable:false});stage.append(img);
@@ -94,8 +96,8 @@ const PersonalOSAnki=(()=>{
     if(!hidden&&!active)continue;const box=h('div',{class:'ak-mask'+(active?' ak-mask-active':'')+(hidden?'':' ak-mask-revealed'),style:`left:${mask.x*100}%;top:${mask.y*100}%;width:${mask.w*100}%;height:${mask.h*100}%;border-radius:${mask.shape==='ellipse'?'50%':'3px'}`});stage.append(box);}
    if((note.masks||[]).every(x=>x.shape==='pending'))stage.append(h('p',{class:'ak-missing',text:'Masks arrive with the media import.'}));
    face.append(stage);if(side==='back'&&note.extra){const ex=h('div',{class:'ak-extra'});face.append(ex);renderInto(ex,note.extra);}return face;}
-  const text=K.ankiRenderCloze(note.text||'',card.ord,side);renderInto(face.appendChild(h('div',{class:'ak-text'})),text);
-  if(side==='back'&&note.extra){face.append(h('hr'));renderInto(face.appendChild(h('div',{class:'ak-extra'})),note.extra);}
+  const text=K.ankiRenderCloze(note.text||'',card.ord,side);renderInto(face.appendChild(h('div',{class:'ak-text'+tabbed(text)})),text);
+  if(side==='back'&&note.extra){face.append(h('hr'));renderInto(face.appendChild(h('div',{class:'ak-extra'+tabbed(note.extra)})),note.extra);}
   return face;}
 
  /* ---- The review session ---- */
@@ -429,6 +431,8 @@ const PersonalOSAnki=(()=>{
    const w=Drafts.writer({id:draft?.id||Drafts.newId('import'),draft,say:s=>kept.say(s),snap:()=>area.value.trim()?{kind:'import',workspace:repo().info().id,note:{text:area.value,deckId:deckSel.value,fileName}}:null});
    const shut=()=>{left=true;clearTimeout(timer);w.stop();this.dropEditor(dlg);},leave=()=>{if(left)return;const d=w.flush(true);shut();if(d)this.render();};dlg.leave=leave;dlg.draft=w;
    if(draft){area.value=draft.note.text;fileLabel.textContent=fileName;kept.show('As you left it, '+when(draft.at)+'.');}
+   /* Tab parts the front of a line from its back (v0.9.170). Shift+Tab goes on leaving the box. */
+   area.addEventListener('keydown',e=>{if(e.key!=='Tab'||e.shiftKey||e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return;e.preventDefault();document.execCommand('insertText',false,'\t');});
    area.oninput=()=>{w.changed();clearTimeout(timer);timer=setTimeout(check,150);};deckSel.onchange=()=>w.changed();
    input.onchange=async()=>{const f=input.files?.[0];if(!f)return;fileName=f.name;fileLabel.textContent=f.name;area.value=await f.text();w.changed();check();};
    const run=async()=>{check();if(!parsed?.notes.length)return;go.disabled=true;
