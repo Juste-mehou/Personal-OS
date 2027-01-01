@@ -19,6 +19,9 @@ const TEXT=['#separator:tab','#notetype:Cloze','#deck:Biology::Cells','The {{c1:
    await tab.getByRole('button',{name:'Import text'}).click();
    await panel.waitFor();
    const box=await panel.locator('.ak-editor-panel').boundingBox();assert.ok(box.x>=0&&box.x+box.width<=opts.viewport.width+1,name+': the panel fits the screen');
+   // Tab parts the front of a line from its back (v0.9.170).
+   await panel.getByRole('textbox',{name:'Notes'}).click();await page.keyboard.insertText('Capital of Peru');await page.keyboard.press('Tab');await page.keyboard.insertText('Lima');
+   assert.equal(await panel.getByRole('textbox',{name:'Notes'}).inputValue(),'Capital of Peru\tLima');await page.waitForFunction(()=>/1 note, 1 card/.test(document.querySelector('.ak-text-summary')?.textContent||''));
    // Pasted text: the line under the box says what Import will add.
    await panel.getByRole('textbox',{name:'Notes'}).fill(TEXT);
    await page.waitForFunction(()=>/2 notes, 3 cards/.test(document.querySelector('.ak-text-summary')?.textContent||''));

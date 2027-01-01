@@ -63,6 +63,9 @@ const PersonalOSAnkiImages=(()=>{
  /* ---- A text box that shows its pictures ---- */
  const srcOf=tag=>{const t=document.createElement('template');t.innerHTML=tag;return t.content.querySelector('img')?.getAttribute('src')||'';};
  const SOURCE='text/x-pos-card';
+ /* What the Tab key writes (v0.9.170): two em spaces, as wide as a browser's own tab. HTML draws a tab character as one
+    space, and in Anki's text format it parts one field from the next. */
+ const TAB='\u2003\u2003',LIST=/^(UL|OL)$/;
  const tagFor=name=>'<img src="'+name.replace(/&/g,'&amp;').replace(/"/g,'&quot;')+'">';
  const names=html=>[...String(html||'').matchAll(/<img\b(?:"[^"]*"|'[^']*'|[^'">])*>/gi)].map(m=>srcOf(m[0])).filter(n=>n&&!/^(https?:|data:|blob:)/i.test(n));
  /* What the box shows as it looks (v0.9.167): these tags, where each has its end. Anything else (a table, a link, an end
@@ -102,10 +105,16 @@ const PersonalOSAnkiImages=(()=>{
    const edge=p=>!p||BLOCKS.has(p.name),quiet=i=>edge(all[i-1])&&edge(all[i+1]);
    all.forEach((p,i)=>{const here=stack[stack.length-1];
     if(p.line){if(pre)here.append('\n');else if(!edge(all[i-1])&&!edge(all[i+1])&&all[i-1].name!=='BR')here.append(' ');}
-    else if(p.text!==undefined){if(pre||p.text.includes('\u00a0')||p.text.trim()||!quiet(i)||!all[i-1]&&!all[i+1])here.append(p.text);}
+    else if(p.text!==undefined){if(pre||/[\u00a0\u2003]/.test(p.text)||p.text.trim()||!quiet(i)||!all[i-1]&&!all[i+1])here.append(p.text);}
     else if(p.name==='IMG')here.append(picture(p.tag));else if(p.name==='BR'){const br=document.createElement('br');br.dataset.tag=p.tag;here.append(br);}
     else if(p.end)stack.pop();else{const el=shown(p.tag);here.append(el);stack.push(el);}});
-   top.normalize();return top;}
+   top.normalize();
+   /* A list in a list stands after the line it belongs to, not in it: the only way the browser's own commands move a line
+      in and out. apart: the card had it so (Anki's editor writes it), and gets it back so; a property, not an attribute
+      (see shown). */
+   for(const l of top.querySelectorAll('ul,ol'))if(LIST.test(l.parentNode.tagName))l.apart=true;
+   for(const li of [...top.querySelectorAll('li')].reverse())while(LIST.test(li.lastChild?.tagName)&&li.firstChild!==li.lastChild&&LIST.test(li.parentNode.tagName))li.after(li.lastChild);
+   return top;}
   /* An element's tags now: as they were if it looks as it did; else the ones it came with, changed by what it shows. */
   function tags(el){const own=el.dataset.tag;if(own&&el.dataset.was===looks(el))return [own,'</'+/^<([a-z0-9]+)/i.exec(own)[1]+'>'];
    const from=own?parse(own):null,name=el.tagName.toLowerCase(),out=inert.createElement(name);if(from)for(const a of from.attributes)try{out.setAttribute(a.name,a.value);}catch{}
@@ -127,6 +136,7 @@ const PersonalOSAnkiImages=(()=>{
      if(!inner&&(name==='LI'?n===node.lastElementChild:name==='UL'||name==='OL'||!block&&!(own&&!n.childNodes.length&&n.dataset.was===looks(n))))continue;if(!inner&&/^(DIV|P)$/.test(name)&&n.firstChild)inner=NL;
      /* Two of the same side by side, as the browser leaves them after a change in the middle, are one. */
      if(!block&&open&&last?.open===open){out=out.slice(0,-end.length)+inner+end;continue;}
+     if(LIST.test(name)&&!n.apart&&LIST.test(node.tagName)&&/<\/li>$/i.test(out)){out=out.slice(0,-5)+open+inner+end+out.slice(-5);continue;}
      put(open+inner+end);if(!block)last={open};}
     else put(write(n));}
    return out;}
@@ -180,6 +190,39 @@ const PersonalOSAnkiImages=(()=>{
      alone: putting it back would forget a bold just turned on for the next letters. */
   function format(command,value=null,css=false){const s=getSelection();if(document.activeElement!==box||!s.rangeCount||!box.contains(s.anchorNode)){const r=range();box.focus({preventScroll:true});s.removeAllRanges();s.addRange(r);}
    try{document.execCommand('styleWithCSS',false,css);document.execCommand(command,false,value);document.execCommand('styleWithCSS',false,false);}catch{}empty();note();follow();}
+  /* Tab (v0.9.170) belongs to the writing and never leaves the box. In a list the line goes one level in, with Shift one
+     level out, as far as the outer list. Elsewhere it puts a tab at the cursor, and Shift takes one back. With words
+     selected, each of their lines moves from its beginning, and nothing selected is written over. */
+  const levels=n=>{let k=0;for(let e=n.nodeType===1?n:n.parentElement;e&&e!==box;e=e.parentElement)if(LIST.test(e.tagName))k++;return k;};
+  /* Each line that holds something: where it begins and ends, counted as sel() does; its first place; its words; how deep in
+     lists; whether a break ends it, so that what comes after is the next line. */
+  function lines(){const out=[];let at=0,now=null;
+   const more=(n,o,text,long)=>{if(!now)out.push(now={at,start:[n,o],text:'',deep:levels(n)});now.text+=text;now.end=at+=long;},stop=broken=>{if(broken)now.broken=true;now=null;};
+   (function walk(node){[...node.childNodes].forEach((n,i)=>{
+     if(n.nodeType===3){let o=0;for(const t of n.data.match(/[^\n]*\n|[^\n]+/g)||[]){more(n,o,t,t.length);o+=t.length;if(t.endsWith('\n'))stop(true);}}
+     else if(n.tagName==='IMG')more(node,i,'\ufffc',1);else if(n.tagName==='BR'){more(node,i,'',1);stop(true);}
+     else if(BLOCKS.has(n.tagName)){stop();walk(n);stop();}else walk(n);});})(box);
+   return out;}
+  const type=text=>document.execCommand('insertText',false,text);
+  /* Takes away the tab that ends at this place of the count. */
+  const untab=to=>{select(to-TAB.length,to);document.execCommand('delete');};
+  /* One level in or out, by the browser's own command. Where a line of a list holds a block of its own, the command would
+     quote it instead of moving it: that is taken back, and the line gets a tab. */
+  function shift(back){format(back?'outdent':'indent');if(!box.querySelector('blockquote'))return;document.execCommand('undo');if(!back){getSelection().collapseToStart();type(TAB);}}
+  function tab(back){const [a,b]=sel(),moves=deep=>deep>(back?1:0);let r=range();
+   /* After the last line of a list, but not in it: in that line, where the cursor is seen. */
+   if(r.collapsed&&(r.startContainer===box||LIST.test(r.startContainer.tagName))){select(a);r=range();}
+   if(r.collapsed){if(line(r.startContainer)&&moves(levels(r.startContainer)))return shift(back);if(!back)return void type(TAB);
+    const l=lines().findLast(l=>r.comparePoint(...l.start)<=0);if(!l||a>l.end||a===l.end&&l.broken)return;
+    if(l.text.slice(0,a-l.at).endsWith(TAB))untab(a);else if(l.text.startsWith(TAB)){untab(l.at+TAB.length);select(Math.max(l.at,a-TAB.length));}return;}
+   const runs=[];let run=null,from=a,to=b;
+   for(const l of lines().filter(l=>l.at<b&&l.end>a)){
+    if(moves(l.deep)){if(run)run.end=l.end;else runs.push(run={list:true,at:l.at,end:l.end});continue;}run=null;
+    if(back?!l.text.startsWith(TAB):!l.text.trim())continue;runs.push({at:l.at});
+    if(back){from-=Math.min(TAB.length,Math.max(0,a-l.at));to-=Math.min(TAB.length,b-l.at);}else{if(l.at<=a)from+=TAB.length;to+=TAB.length;}}
+   /* From the last to the first, so that the places counted still hold. */
+   for(const m of runs.reverse())if(m.list){select(m.at,m.end);shift(back);}else if(back)untab(m.at+TAB.length);else{select(m.at,m.at+1);getSelection().collapseToStart();type(TAB);}
+   if(runs.length)select(from,to);}
   const on=command=>{try{return document.activeElement===box&&document.queryCommandState(command);}catch{return false;}};
   /* The cursor stays in sight (v0.9.166). What is put in by a command, as Enter and a paste are here, is not scrolled
      to by the browser: the cursor went on below the box until the next letter. Looked at once per frame, as it is
@@ -206,7 +249,12 @@ const PersonalOSAnkiImages=(()=>{
    jobs++;return adding=adding.then(job);}
   box.addEventListener('input',changed);
   /* Enter is a line break, and in a list the next line of the list. */
-  box.addEventListener('beforeinput',e=>{if(/^format(?!Bold$|Italic$|Underline$)/.test(e.inputType))e.preventDefault();else if(e.inputType==='insertParagraph'&&!line(getSelection().anchorNode||box)){e.preventDefault();document.execCommand('insertLineBreak');}});
+  box.addEventListener('beforeinput',e=>{const s=getSelection(),at=s.anchorNode;if(e.inputType==='deleteContentBackward'&&s.isCollapsed&&box.contains(at)){
+    /* One press takes back what one press of Tab wrote; on an empty line of a list in a list, the level. */
+    if(at.nodeType===3&&at.data.slice(0,s.anchorOffset).endsWith(TAB)){e.preventDefault();untab(sel()[0]);return;}
+    const li=line(at);if(li&&levels(li)>1&&!li.textContent&&!li.querySelector('img,br+br')){e.preventDefault();shift(true);return;}}
+   if(/^format(?!Bold$|Italic$|Underline$)/.test(e.inputType))e.preventDefault();else if(e.inputType==='insertParagraph'&&!line(getSelection().anchorNode||box)){e.preventDefault();document.execCommand('insertLineBreak');}});
+  box.addEventListener('keydown',e=>{if(e.key!=='Tab'||e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return;e.preventDefault();tab(e.shiftKey);});
   box.addEventListener('keydown',e=>{if(!(e.ctrlKey||e.metaKey)||e.altKey)return;const c=e.shiftKey?{Digit7:'insertOrderedList',Digit8:'insertUnorderedList'}[e.code]:e.code==='Backslash'?'removeFormat':null;if(c){e.preventDefault();format(c);}});
   /* Copied: the source, for these boxes; plain words and what a page can show, for anywhere else. */
   const source=()=>{const s=getSelection();if(!s.rangeCount||s.isCollapsed||!box.contains(s.anchorNode))return null;const r=s.getRangeAt(0),d=document.createElement('div');d.append(r.cloneContents());const at=r.commonAncestorContainer,around=(/^(UL|OL)$/.test(at.tagName)?[at]:dressed(at)).map(tags);return around.reduceRight((t,[a])=>t+a,'')+write(d)+around.map(([,b])=>b).join('');};

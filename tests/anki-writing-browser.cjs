@@ -3,6 +3,7 @@
 // Anki's HTML, one undo each; what a card said before comes back letter for letter, and nothing in it runs. (2) The tools and
 // Save stay in sight over a long card, over a phone's keyboard too, and a press on them leaves the cursor in the text.
 // (3) A new card saved leaves an empty editor of the same type, with the deck and the tags; those alone are no draft.
+// (7) Tab writes a tab, or makes a bullet one of the line above it, and never leaves the text (v0.9.170).
 // (4) An existing card says Save, shows its dates, and closes. (5) The card in a review looks as written. (6) Down a long card the review's bar stays in sight.
 const assert=require('assert/strict'),path=require('path'),http=require('http'),fs=require('fs'),{chromium}=require('playwright');
 const onCards=!!globalThis.onCards,shots=process.env.SHOTS;
@@ -19,7 +20,7 @@ const onCards=!!globalThis.onCards,shots=process.env.SHOTS;
    assert.equal(await page.evaluate(()=>F.value),html,name+': untouched, letter for letter');
    if(sel)await page.evaluate(sel=>{const x=F.node,find=(t,end)=>{const w=document.createTreeWalker(x,NodeFilter.SHOW_TEXT);while(w.nextNode()){const i=w.currentNode.data.indexOf(t);if(i>=0)return [w.currentNode,i+(end?t.length:0)];}};const s=getSelection(),r=document.createRange();r.setStart(...find(sel[0],sel[2]));r.setEnd(...find(sel[1]||sel[0],true));s.removeAllRanges();s.addRange(r);},sel);else await page.evaluate(()=>F.select(1e6));
    for(const k of steps){if(Array.isArray(k))await page.evaluate(([m,...a])=>F[m](...a),k);else if(k.startsWith('t:'))await page.keyboard.insertText(k.slice(2));else await page.keyboard.press(k);}
-   assert.equal(await page.evaluate(()=>F.value),want,name);done++;};
+   assert.equal(await page.evaluate(()=>F.value),want,name);assert.equal(await page.evaluate(()=>document.activeElement===F.node),true,name+': the cursor is still in the box');done++;};
   const C=['wrap','{{c1::','}}'];
   await t('bold','one two three',['two'],[['format','bold']],'one <b>two</b> three');
   await t('bold undone','one two three',['two'],[['format','bold'],'Control+z'],'one two three');
@@ -74,6 +75,62 @@ const onCards=!!globalThis.onCards,shots=process.env.SHOTS;
   await t('mac nbsp','a',null,['t:\u00a0b'],'a&nbsp;b');
   await t('select all, type','<ul><li>a</li><li>b</li></ul>',null,['Control+a','t:q'],'<ul><li>q</li></ul>');
   await t('clear a list by selecting it','<ul><li>a</li></ul>',null,['Control+a','Backspace','Backspace','t:q'],'q');
+  /* Tab (v0.9.170): a tab, or in a list one level in; Shift takes it back; nothing selected is lost, and the cursor stays in the box. */
+  const T='\u2003\u2003',UL=['format','insertUnorderedList'];
+  await t('tab','ab',null,['Tab','t:c'],'ab'+T+'c');
+  await t('tab in the middle','ab',['a','a',true],['Tab','t:c'],'a'+T+'cb');
+  await t('tab is one undo','ab',null,['Tab','Control+z'],'ab');
+  await t('tab: typed, tab, undone','',null,['t:ab','Tab','Control+z'],'ab');
+  await t('tab, one backspace','ab',null,['Tab','Backspace','t:c'],'abc');
+  await t('tab, backspace, undone','ab',null,['Tab','Backspace','Control+z'],'ab'+T);
+  await t('tab and back','ab',null,['Tab','Shift+Tab','t:c'],'abc');
+  await t('tab: back from inside the line',T+'ab',null,['Shift+Tab','t:c'],'abc');
+  await t('tab: back with no tab','a<br>b',null,['Shift+Tab','t:c'],'a<br>bc');
+  await t('tab: back on an empty line','',null,['Tab','t:a','Enter','Shift+Tab','t:b'],T+'a<br>b');
+  await t('tab in bold','<b>ab</b>',null,['Tab','t:c'],'<b>ab'+T+'c</b>');
+  await t('tab on words keeps them','one two',['two'],['Tab'],T+'one two');
+  await t('tab on words, then type','one two',['two'],['Tab','t:X'],T+'one X');
+  await t('tab on lines','a<br>b<br><br>c<br>d',['b','c'],['Tab'],'a<br>'+T+'b<br><br>'+T+'c<br>d');
+  await t('tab on lines and back','a<br>b<br>c',['a','c'],['Tab','Shift+Tab'],'a<br>b<br>c');
+  await t('tab on lines, type over','a<br>b<br>c',['b','c'],['Tab','t:X'],'a<br>'+T+'X');
+  await t('tab on div lines','<div>a</div><div>b</div><div>c</div>',['b','c'],['Tab'],'<div>a</div><div>'+T+'b</div><div>'+T+'c</div>');
+  await t('tab: sub','<ul><li>a</li><li>b</li><li>c</li></ul>',['b','b',true],['Tab','t:x'],'<ul><li>a<ul><li>bx</li></ul></li><li>c</li></ul>');
+  await t('tab: sub at the end','<ul><li>a</li><li>b</li></ul>',null,['Tab','t:x'],'<ul><li>a<ul><li>bx</li></ul></li></ul>');
+  await t('tab: sub undone','<ul><li>a</li><li>b</li></ul>',null,['Tab','Control+z'],'<ul><li>a</li><li>b</li></ul>');
+  await t('tab: sub and back','<ul><li>a</li><li>b</li></ul>',null,['Tab','Shift+Tab','t:x'],'<ul><li>a</li><li>bx</li></ul>');
+  await t('tab: sub typed','',null,[UL,'t:one','Enter','Tab','t:two','Enter','Tab','t:three','Enter','Shift+Tab','t:four','Enter','Shift+Tab','t:five'],'<ul><li>one<ul><li>two<ul><li>three</li></ul></li><li>four</li></ul></li><li>five</li></ul>');
+  await t('tab: sub, enter twice','',null,[UL,'t:one','Enter','Tab','t:two','Enter','Enter','t:x','Enter','Enter','t:y'],'<ul><li>one<ul><li>two</li></ul></li><li>x</li></ul>y');
+  await t('tab: empty sub, backspace','',null,[UL,'t:one','Enter','Tab','Backspace','t:x'],'<ul><li>one</li><li>x</li></ul>');
+  await t('tab: first bullet','<ul><li>a</li><li>b</li></ul>',['a','a',true],['Tab'],'<ul><ul><li>a</li></ul><li>b</li></ul>');
+  await t('tab: outer bullet stays','<ul><li>a</li><li>b</li></ul>',null,['Shift+Tab','t:x'],'<ul><li>a</li><li>bx</li></ul>');
+  await t('tab: several bullets','<ul><li>a</li><li>b</li><li>c</li><li>d</li></ul>',['b','c'],['Tab'],'<ul><li>a<ul><li>b</li><li>c</li></ul></li><li>d</li></ul>');
+  await t('tab: several bullets and back','<ul><li>a</li><li>b</li><li>c</li><li>d</li></ul>',['b','c'],['Tab','Shift+Tab'],'<ul><li>a</li><li>b</li><li>c</li><li>d</li></ul>');
+  await t('tab: numbers','<ol><li>a</li><li>b</li><li>c</li></ol>',['b','b',true],['Tab'],'<ol><li>a<ol><li>b</li></ol></li><li>c</li></ol>');
+  await t('tab: words and bullets','x<ul><li>a</li><li>b</li></ul>y',['x','y'],['Tab'],T+'x<ul><ul><li>a</li><li>b</li></ul></ul>'+T+'y');
+  await t('tab: bullets and words','<ul><li>z</li><li>a</li><li>b</li></ul>y<br>w',['a','y'],['Tab'],'<ul><li>z<ul><li>a</li><li>b</li></ul></li></ul>'+T+'y<br>w');
+  await t('tab: and back','<ul><li>z</li><li>a</li><li>b</li></ul>y<br>w',['a','y'],['Tab','Shift+Tab'],'<ul><li>z</li><li>a</li><li>b</li></ul>y<br>w');
+  await t('tab: two lines in a bullet','<ul><li>a</li><li>b<br>c</li></ul>',null,['Tab'],'<ul><li>a<ul><li>b<br>c</li></ul></li></ul>');
+  await t('tab: bold, cloze','<ul><li>a</li><li>x <b>{{c1::b}}</b> <span style="color: red;">y</span></li></ul>',null,['Tab'],'<ul><li>a<ul><li>x <b>{{c1::b}}</b> <span style="color: red;">y</span></li></ul></li></ul>');
+  await t('tab: picture','<ul><li>a</li><li><img src="x.png"></li></ul>',null,['Tab'],'<ul><li>a<ul><li><img src="x.png"></li></ul></li></ul>');
+  await t('tab: class','<ul class="q"><li class="y">a</li><li class="z">b</li></ul>',null,['Tab'],'<ul class="q"><li class="y">a<ul><li class="z">b</li></ul></li></ul>');
+  await t('tab: in the line, kept','<ul><li>a<ul><li>b</li><li>c</li></ul></li><li>d</li></ul>',null,['t:x'],'<ul><li>a<ul><li>b</li><li>c</li></ul></li><li>dx</li></ul>');
+  await t('tab: beside, kept','<ul><li>a</li><ul><li>b</li><li>c</li></ul><li>d</li></ul>',null,['t:x'],'<ul><li>a</li><ul><li>b</li><li>c</li></ul><li>dx</li></ul>');
+  await t('tab: in the line, class and words after','<ul><li>a<ul class="k"><li>b</li></ul></li><li>c<ol><li>e</li></ol>after</li><li>d</li></ul>',null,['t:x'],'<ul><li>a<ul class="k"><li>b</li></ul></li><li>c<ol><li>e</li></ol>after</li><li>dx</li></ul>');
+  await t('tab: in the line, spaced','<ul>\n<li>a\n<ul>\n<li>b</li>\n</ul>\n</li>\n<li>d</li></ul>',null,['t:x'],'<ul><li>a<ul><li>b</li></ul></li><li>dx</li></ul>');
+  await t('tab: in the line, back','<ul><li>a<ul><li>b</li><li>c</li></ul></li><li>d</li></ul>',['b','b',true],['Shift+Tab'],'<ul><li>a</li><li>b<ul><li>c</li></ul></li><li>d</li></ul>');
+  await t('tab: in the line, back c','<ul><li>a<ul><li>b</li><li>c</li></ul></li><li>d</li></ul>',['c','c',true],['Shift+Tab'],'<ul><li>a<ul><li>b</li></ul></li><li>c</li><li>d</li></ul>');
+  await t('tab: joins the one above','<ul><li>a<ul><li>b</li></ul></li><li>d</li></ul>',null,['Tab'],'<ul><li>a<ul><li>b</li><li>d</li></ul></li></ul>');
+  await t('tab: a block in a bullet','<ul><li>a</li><li><div>b</div></li></ul>',null,['Tab','t:x'],'<ul><li>a</li><li><div>b'+T+'x</div></li></ul>');
+  await t('tab: empty list in line','<ul><li><ul><li>b</li></ul></li></ul>',null,['t:x'],'<ul><li><ul><li>bx</li></ul></li></ul>');
+  await t('tab: copy and paste sub','<ul><li>a</li><ul><li>b</li></ul></ul>x',['a','b'],['Control+c','Control+End','Control+v'],'<ul><li>a</li><ul><li>b</li></ul></ul>x<ul><li>a<ul><li>b</li></ul></li></ul>');
+  await t('tab: cloze over sub','<ul><li>a</li><li>b</li></ul>',null,['Tab','Control+a',C],'<ul><li>{{c1::a}}<ul><li>{{c1::b}}</li></ul></li></ul>');
+  await t('tab first','ab',null,['Home','Tab','t:c'],T+'cab');
+  await t('tab in an empty box','',null,['Tab','t:c'],T+'c');
+  await t('tab: bullet, cursor first','<ul><li>a</li><li>bb</li></ul>',['bb'],['Home','Tab','t:x'],'<ul><li>a<ul><li>xbb</li></ul></li></ul>');
+  await t('tab: whole words of a bullet','<ul><li>a</li><li>b c</li></ul>',['c'],['Tab','t:x'],'<ul><li>a<ul><li>b x</li></ul></li></ul>');
+  await t('tab: three deep and out','',null,[UL,'t:a','Enter','Tab','t:b','Enter','Tab','t:c','Shift+Tab','Shift+Tab','Shift+Tab','t:x'],'<ul><li>a<ul><li>b</li></ul></li><li>cx</li></ul>');
+  await t('tab: after a list','<ul><li>a</li></ul>b',null,['Tab','t:x'],'<ul><li>a</li></ul>b'+T+'x');
+  await t('tab: select all in a list','<ul><li>a</li><li>b</li></ul>',null,['Control+a','Tab','Shift+Tab'],'<ul><li>a</li><li>b</li></ul>');
   await page.evaluate(()=>F.node.remove());assert.deepEqual(errors,[]);await ctx.close();console.log('PASS the text box: '+done+' ways of writing, formatting, undoing and pasting give the text they should');}
 
   for(const [name,opts] of [['laptop',{viewport:{width:1280,height:800}}],['phone',{viewport:{width:390,height:844},isMobile:true,hasTouch:true}]]){
@@ -118,6 +175,14 @@ const onCards=!!globalThis.onCards,shots=process.env.SHOTS;
    assert.equal((await notes())[1].text,'Aldosterone acts on the {{c1::principal cells}}');await cheer.getByText('1 new card in Med::Renal').waitFor();said.push(await cheer.locator('strong').last().textContent());assert.notEqual(said[0],said[1],'not the same words twice in a row');if(phone)await keyboard(0);
    /* A double click on Save saves once, and the next card is not told off for being empty. */
    {await text(add).click();await page.keyboard.insertText('Twice {{c1::clicked}}');const b=await save.boundingBox();await page.mouse.dblclick(b.x+b.width/2,b.y+b.height/2);const next=await save.boundingBox();assert.ok(Math.abs(next.y-b.y)<2&&Math.abs(next.x-b.x)<2,'Save stays under the pointer for the next card');await page.waitForFunction(()=>PersonalOSAnki.model().notes.size===3);await page.waitForTimeout(150);assert.equal(await add.locator('.ak-error').first().textContent(),'');assert.equal(await cheer.count(),1);await cheer.waitFor({state:'detached',timeout:4000});assert.equal(await focused(),'Text','it came and went, and the cursor stayed');await page.evaluate(()=>PersonalOSAnki.deleteNote([...PersonalOSAnki.model().notes.values()].find(n=>/Twice/.test(n.text)).id));}
+   /* (7) Tab stays in Text and in Extra; the card shows the tab and the levels. */
+   {await text(add).click();await page.keyboard.insertText('Causes of {{c1::AKI}}:');await page.keyboard.press('Enter');await page.keyboard.press('Tab');await page.keyboard.insertText('by place');await page.keyboard.press('Enter');await press(tool(add,'Bulleted list'));await page.keyboard.insertText('Prerenal');await page.keyboard.press('Enter');await page.keyboard.press('Tab');assert.equal(await focused(),'Text','Tab stays in the text');
+    await page.keyboard.insertText('low volume');await page.keyboard.press('Enter');await page.keyboard.press('Shift+Tab');await page.keyboard.insertText('Postrenal');assert.equal(await focused(),'Text');await shot('9-tab');
+    const seen=await add.locator('.ak-preview-card').first().evaluate(c=>{const left=t=>{const w=document.createTreeWalker(c,NodeFilter.SHOW_TEXT);while(w.nextNode()){const i=w.currentNode.data.indexOf(t);if(i>=0){const r=document.createRange();r.setStart(w.currentNode,i);r.setEnd(w.currentNode,i+1);return r.getBoundingClientRect().left;}}};return ['Causes','by place','Prerenal','low volume','Postrenal'].map(left);});
+    assert.ok(seen[1]>seen[0]+15&&seen[3]>seen[2]+15&&seen[4]===seen[2],name+': seen on the card: '+seen);
+    await add.getByLabel('Extra',{exact:true}).click();await page.keyboard.insertText('a');await page.keyboard.press('Tab');await page.keyboard.insertText('b');assert.equal(await focused(),'Extra');
+    await press(save);await page.waitForFunction(()=>PersonalOSAnki.model().notes.size===3);const n=(await notes())[2];assert.deepEqual([n.text,n.extra],['Causes of {{c1::AKI}}:<br>\u2003\u2003by place<br><ul><li>Prerenal<ul><li>low volume</li></ul></li><li>Postrenal</li></ul>','a\u2003\u2003b']);
+    await page.evaluate(id=>PersonalOSAnki.deleteNote(id),n.id);await cheer.waitFor({state:'detached',timeout:4000});}
    if(phone){/* On its side, with the keyboard up. */await page.setViewportSize({width:844,height:390});await keyboard(200);await text(add).click();await page.keyboard.insertText('Side');await page.waitForTimeout(80);assert.ok(await inSight(save));assert.ok(await inSight(tool(add,'Bold')));assert.ok(await inSight(add.getByRole('button',{name:'Close',exact:true})),'and the way out');assert.ok(await page.evaluate(()=>document.querySelector('.ak-writer-body').clientHeight)>=70,'room for lines');await shot('5-side');await page.keyboard.press('Control+a');await page.keyboard.press('Delete');await keyboard(0);await page.setViewportSize({width:390,height:844});}
    await page.keyboard.press('Escape');await add.waitFor({state:'detached'});assert.equal(await page.evaluate(()=>PersonalOSAnkiDrafts.waiting().length),0,'an empty card with the last one\'s tags is not kept');
    /* A letter more, and it is. */
@@ -136,6 +201,12 @@ const onCards=!!globalThis.onCards,shots=process.env.SHOTS;
    await press(tab.getByRole('button',{name:'Study Default',exact:true}));const pane=()=>page.evaluate(()=>document.querySelector('.ak-shell').parentElement.scrollTop),to=y=>page.evaluate(y=>{document.querySelector('.ak-shell').parentElement.scrollTop=y;},y);await to(500);await page.waitForTimeout(80);
    for(const n of ['Edit','Move','Decks'])assert.ok(await inSight(tab.locator('.ak-review-bar').getByRole('button',{name:n,exact:true})),name+': '+n+' stays in sight down a long card');await shot('6-review-bar');
    await press(tab.locator('.ak-review-bar').getByRole('button',{name:'Edit',exact:true}));await edit.waitFor();await page.keyboard.press('Escape');await edit.waitFor({state:'detached'});assert.equal(await pane(),500,'edited, at the same place');await press(tab.getByRole('button',{name:'Show answer'}));assert.equal(await pane(),500,'turned, at the same place');await press(tab.getByRole('button',{name:/^Good/}));assert.equal(await pane(),0,'the next card from its beginning');
+   /* (7) In a review too the tab is seen, and the levels, in both ways a card may hold them. */
+   await page.evaluate(()=>{PersonalOSAnki.write({'deck:8':{name:'Tabs',presetId:'1',description:'',created:1}},[],{now:true});PersonalOSAnki.saveNote({kind:'cloze',text:'A longer first line, {{c1::AKI}}:<br>\u2003\u2003tabbed<br>flat<ul><li>in<ul><li>inner</li></ul></li><li>out</li><ul><li>beside</li></ul></ul>',extra:'',tags:[],deckId:'8'});PersonalOSAnki.Session.end?.();PersonalOSAnki.ui.view='decks';PersonalOSAnki.open('decks');});
+   await press(tab.getByRole('button',{name:'Study Tabs',exact:true}));await face.getByText('inner').waitFor();await cheer.waitFor({state:'detached',timeout:4000});await shot('10-tab-review');
+   assert.ok(await face.evaluate(c=>{const r=document.createRange(),t=[...c.querySelector('.ak-text').childNodes].find(n=>/^flat/.test(n.data||''));r.selectNode(t);return c.querySelector('li').getBoundingClientRect().top>=r.getBoundingClientRect().bottom-2;}),name+': the list is under the words before it');
+   const at=await face.evaluate(c=>Object.fromEntries(['A longer','tabbed','flat','in','inner','out','beside'].map(t=>{const w=document.createTreeWalker(c,NodeFilter.SHOW_TEXT);while(w.nextNode()){const s=w.currentNode.data,i=s.search(/\S/);if(s.trim().startsWith(t)&&(t!=='in'||s.trim()==='in')){const r=document.createRange();r.setStart(w.currentNode,i);r.setEnd(w.currentNode,i+1);return [t,Math.round(r.getBoundingClientRect().left)];}}return [t,null];})));
+   assert.equal(at.flat,at['A longer'],name+': '+JSON.stringify(at));assert.ok(at.tabbed>=at.flat+30&&at.inner>=at.in+20&&at.out===at.in&&at.beside===at.inner,name+': '+JSON.stringify(at));
    assert.deepEqual(errors,[]);await ctx.close();
    console.log('PASS '+name+': the tools and Save stay in sight'+(phone?', over the keyboard too':'')+'; the window as large as wanted; what was saved said large, and gone; the next card with the same deck and tags; formatting is on the card as written');}
  }finally{await browser.close();server.close();}
